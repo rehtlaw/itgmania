@@ -1,8 +1,6 @@
 #ifndef STEP_PARITY_COST_H
 #define STEP_PARITY_COST_H
 
-#include <vector>
-
 #include "StepParityDatastructs.h"
 
 namespace StepParity {
@@ -39,72 +37,68 @@ constexpr float SLOW_FOOTSWITCH_IGNORE = 0.4f;
 
 class StepParityCost {
  private:
-  const StageLayout* layout;
+  const StageLayout* layout_;
 
  public:
-  StepParityCost(const StageLayout* _layout) : layout(_layout) {}
+  StepParityCost(const StageLayout* layout) : layout_(layout) {}
 
   /// @brief Computes and returns a cost value for the player moving from
   /// initialState to resultState.
   /// @param initialState The starting position of the player
   /// @param resultState The end position of the player
-  /// @param rows
-  /// @param rowIndex The index of the row represented by resultState
+  /// @param row The row represented by resultState
+  /// @param previousRow The row preceding row, or nullptr if there is none
   /// @return The computed cost
   float getActionCost(
-      State* initialState, State* resultState, std::vector<Row>& rows,
-      const FootPlacement& columns, int rowIndex, float elapsedTime);
+      const State* initial_state, const State* result_state, const Row& row,
+      const Row* previous_row, const FootPlacement& columns,
+      float elapsed_time);
 
  private:
-  float calcMineCost(State* resultState, Row& row, int columnCount);
+  float calcMineCost(
+      const State* result_state, const Row& row, int column_count);
   float calcHoldSwitchCost(
-      State* initialState, State* resultState, Row& row, int columnCount);
+      const State* initial_state, const State* result_state, const Row& row,
+      int column_count);
   float calcBracketTapCost(
-      State* initialState, State* resultState, Row& row, int leftHeel,
-      int leftToe, int rightHeel, int rightToe, float elapsedTime,
-      int columnCount);
+      const State* initial_state, const Row& row, int left_heel, int left_toe,
+      int right_heel, int right_toe, float elapsed_time);
   float calcBracketJackCost(
-      State* initialState, State* resultState, std::vector<Row>& rows,
-      int rowIndex, bool movedLeft, bool movedRight, bool jackedLeft,
-      bool jackedRight, bool didJump, int columnCount);
+      const State* result_state, bool moved_left, bool moved_right,
+      bool jacked_left, bool jacked_right, bool did_jump);
   float calcDoublestepCost(
-      State* initialState, State* resultState, std::vector<Row>& rows,
-      int rowIndex, bool movedLeft, bool movedRight, bool jackedLeft,
-      bool jackedRight, bool didJump, int columnCount);
-  float calcJumpCost(
-      Row& row, bool movedLeft, bool movedRight, float elapsedTime,
-      int columnCount);
+      const State* initial_state, const State* result_state, const Row& row,
+      const Row* previous_row, bool moved_left, bool moved_right,
+      bool jacked_left, bool jacked_right, bool did_jump);
   float calcSlowBracketCost(
-      Row& row, bool movedLeft, bool movedRight, float elapsedTime);
-  float calcTwistedFootCost(State* resultState);
+      const Row& row, bool moved_left, bool moved_right, float elapsed_time);
+  float calcTwistedFootCost(const State* result_state);
   float calcMissedFootswitchCost(
-      Row& row, bool jackedLeft, bool jackedRight, int columnCount);
-  float calcFacingCosts(
-      State* initialState, State* resultState, int columnCount);
-  float calcSpinCosts(State* initialState, State* resultState, int columnCount);
+      const Row& row, bool jacked_left, bool jacked_right);
+  float calcFacingCosts(const State* result_state);
+  float calcSpinCosts(const State* initial_state, const State* result_state);
   float calcFootswitchCost(
-      State* initialState, const FootPlacement& columns, Row& row,
-      float elapsedTime, int columnCount);
+      const State* initial_state, const FootPlacement& columns, const Row& row,
+      float elapsed_time, int column_count);
   float calcSideswitchCost(
-      State* initialState, State* resultState, const FootPlacement& columns,
-      int columnCount);
+      const State* initial_state, const State* result_state,
+      const FootPlacement& columns);
   float calcJackCost(
-      bool movedLeft, bool movedRight, bool jackedLeft, bool jackedRight,
-      float elapsedTime, int columnCount);
+      bool moved_left, bool moved_right, bool jacked_left, bool jacked_right,
+      float elapsed_time);
   float calcBigMovementsQuicklyCost(
-      State* initialState, State* resultState, float elapsedTime,
-      int columnCount);
+      const State* initial_state, const State* result_state,
+      float elapsed_time);
 
   bool didDoubleStep(
-      State* initialState, State* resultState, std::vector<Row>& rows,
-      int rowIndex, bool movedLeft, bool jackedLeft, bool movedRight,
-      bool jackedRight, int columnCount);
+      const State* initial_state, const Row& row, const Row* previous_row,
+      bool moved_left, bool jacked_left, bool moved_right, bool jacked_right);
   bool didJackLeft(
-      State* initialState, State* resultState, int leftHeel, int leftToe,
-      bool movedLeft, bool didJump, int columnCount);
+      const State* initial_state, const State* result_state, int left_heel,
+      int left_toe, bool moved_left, bool did_jump);
   bool didJackRight(
-      State* initialState, State* resultState, int rightHeel, int rightToe,
-      bool movedRight, bool didJump, int columnCount);
+      const State* initial_state, const State* result_state, int right_heel,
+      int right_toe, bool moved_right, bool did_jump);
 };
 };  // namespace StepParity
 

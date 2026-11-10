@@ -14,16 +14,16 @@
 #include "XmlFile.h"
 #include "global.h"
 
-int TrailUtil::GetNumSongs(const Trail* pTrail) {
-  return pTrail->m_vEntries.size();
+int TrailUtil::GetNumSongs(const Trail* trail) {
+  return trail->entries_.size();
 }
 
-float TrailUtil::GetTotalSeconds(const Trail* pTrail) {
-  const auto& entries = pTrail->m_vEntries;
+float TrailUtil::GetTotalSeconds(const Trail* trail) {
+  const auto& entries = trail->entries_;
   return std::accumulate(
       entries.begin(), entries.end(), 0.f,
       [](float total, const TrailEntry& e) {
-        return total + e.pSong->m_fMusicLengthSeconds;
+        return total + e.song_->music_length_seconds_;
       });
 }
 
@@ -31,67 +31,45 @@ float TrailUtil::GetTotalSeconds(const Trail* pTrail) {
 
 void TrailID::FromTrail(const Trail* p) {
   if (p == nullptr) {
-    st = StepsType_Invalid;
-    cd = Difficulty_Invalid;
+    st_ = StepsType_Invalid;
+    cd_ = Difficulty_Invalid;
   } else {
-    st = p->m_StepsType;
-    cd = p->m_CourseDifficulty;
+    st_ = p->steps_type_;
+    cd_ = p->course_difficulty_;
   }
-}
-
-Trail* TrailID::ToTrail(const Course* p, bool bAllowNull) const {
-  ASSERT(p != nullptr);
-
-  Trail* pRet = nullptr;
-  if (st != StepsType_Invalid && cd != Difficulty_Invalid) {
-    pRet = p->GetTrail(st, cd);
-  }
-
-  if (!bAllowNull && pRet == nullptr) {
-    RageException::Throw(
-        "%i, %i, \"%s\"", st, cd, p->GetDisplayFullTitle().c_str());
-  }
-
-  return pRet;
 }
 
 XNode* TrailID::CreateNode() const {
-  XNode* pNode = new XNode("Trail");
+  XNode* node = new XNode("Trail");
 
-  pNode->AppendAttr("StepsType", GAMEMAN->GetStepsTypeInfo(st).szName);
-  pNode->AppendAttr("CourseDifficulty", DifficultyToString(cd));
+  node->AppendAttr("StepsType", GAMEMAN->GetStepsTypeInfo(st_).name_);
+  node->AppendAttr("CourseDifficulty", DifficultyToString(cd_));
 
-  return pNode;
+  return node;
 }
 
-void TrailID::LoadFromNode(const XNode* pNode) {
-  ASSERT(pNode->GetName() == "Trail");
+void TrailID::LoadFromNode(const XNode* node) {
+  ASSERT(node->GetName() == "Trail");
 
-  std::string sTemp;
+  std::string temp;
 
-  pNode->GetAttrValue("StepsType", sTemp);
-  st = GAMEMAN->StringToStepsType(sTemp);
+  node->GetAttrValue("StepsType", temp);
+  st_ = GAMEMAN->StringToStepsType(temp);
 
-  pNode->GetAttrValue("CourseDifficulty", sTemp);
-  cd = StringToDifficulty(sTemp);
-}
-
-std::string TrailID::ToString() const {
-  std::string s = GAMEMAN->GetStepsTypeInfo(st).szName;
-  s += " " + DifficultyToString(cd);
-  return s;
+  node->GetAttrValue("CourseDifficulty", temp);
+  cd_ = StringToDifficulty(temp);
 }
 
 bool TrailID::IsValid() const {
-  return st != StepsType_Invalid && cd != Difficulty_Invalid;
+  return st_ != StepsType_Invalid && cd_ != Difficulty_Invalid;
 }
 
 bool TrailID::operator<(const TrailID& rhs) const {
 #define COMP(a)               \
   if (a < rhs.a) return true; \
   if (a > rhs.a) return false;
-  COMP(st);
-  COMP(cd);
+  COMP(st_);
+  COMP(cd_);
 #undef COMP
   return false;
 }
@@ -101,15 +79,15 @@ bool TrailID::operator<(const TrailID& rhs) const {
 
 namespace {
 int GetNumSongs(lua_State* L) {
-  Trail* pTrail = Luna<Trail>::check(L, 1, true);
-  int iNum = TrailUtil::GetNumSongs(pTrail);
-  LuaHelpers::Push(L, iNum);
+  Trail* trail = Luna<Trail>::check(L, 1, true);
+  int num = TrailUtil::GetNumSongs(trail);
+  LuaHelpers::Push(L, num);
   return 1;
 }
 int GetTotalSeconds(lua_State* L) {
-  Trail* pTrail = Luna<Trail>::check(L, 1, true);
-  float fSecs = TrailUtil::GetTotalSeconds(pTrail);
-  LuaHelpers::Push(L, fSecs);
+  Trail* trail = Luna<Trail>::check(L, 1, true);
+  float secs = TrailUtil::GetTotalSeconds(trail);
+  LuaHelpers::Push(L, secs);
   return 1;
 }
 

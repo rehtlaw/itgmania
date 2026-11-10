@@ -15,16 +15,14 @@ class RageFileDriverTimeout : public RageFileDriver {
   virtual ~RageFileDriverTimeout();
 
   RageFileBasic* Open(const std::string& path, int mode, int& err);
-  void FlushDirCache(const std::string& sPath);
-  bool Move(const std::string& sOldPath, const std::string& sNewPath);
-  bool Remove(const std::string& sPath);
+  void FlushDirCache(const std::string& path);
+  bool Move(const std::string& old_path, const std::string& new_path);
+  bool Remove(const std::string& path);
 
-  static void SetTimeout(float fSeconds);
-  static void ResetTimeout() { SetTimeout(-1); }
+  void SetDeadline(float seconds);
 
  private:
-  RageFileDriver* m_pChild;
-  ThreadedFileWorker* m_pWorker;
+  ThreadedFileWorker* worker_;
 };
 
 #endif

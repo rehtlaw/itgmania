@@ -1,22 +1,18 @@
+#include "LightsDriver_Linux_Leds.h"
+
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 
 #include <cstring>
 
 #include "EnumHelper.h"
-#include "GameInput.h"
-#include "LightsManager.h"
-#include "StdString.h"
-
-#if defined(HAVE_FCNTL_H)
-#include <fcntl.h>
-#endif
-
-#include <errno.h>
-
 #include "Game.h"
+#include "GameInput.h"
 #include "GameState.h"
-#include "LightsDriver_Linux_Leds.h"
+#include "LightsManager.h"
 #include "RageLog.h"
+#include "StdString.h"
 
 bool LightsDriver_Linux_Leds::WriteLight(const char* filename, bool state) {
   // if we are setting a light that doesn't exist, let the caller know the
@@ -41,24 +37,24 @@ bool LightsDriver_Linux_Leds::WriteLight(const char* filename, bool state) {
   }
 
   // write and close the file.
-  fprintf(f, "%d", state ? LINUX_LED_STATE_ON : LINUX_LED_STATE_OFF);
+  fprintf(f, "%d", state ? kLinuxLedStateOn : kLinuxLedStateOff);
   fclose(f);
 
   return true;
 }
 
 bool LightsDriver_Linux_Leds::IsDance() {
-  pInput = &GAMESTATE->GetCurrentGame()->m_InputScheme;
-  sInputName = pInput->m_szName;
+  input_ = &GAMESTATE->GetCurrentGame()->input_scheme_;
+  input_name_ = input_->name_;
 
-  return EqualsNoCase(sInputName, "dance");
+  return EqualsNoCase(input_name_, "dance");
 }
 
 bool LightsDriver_Linux_Leds::IsPump() {
-  pInput = &GAMESTATE->GetCurrentGame()->m_InputScheme;
-  sInputName = pInput->m_szName;
+  input_ = &GAMESTATE->GetCurrentGame()->input_scheme_;
+  input_name_ = input_->name_;
 
-  return EqualsNoCase(sInputName, "pump");
+  return EqualsNoCase(input_name_, "pump");
 }
 
 void LightsDriver_Linux_Leds::SetLight(
@@ -70,30 +66,21 @@ void LightsDriver_Linux_Leds::SetLight(
 }
 
 void LightsDriver_Linux_Leds::SetCabinetLights(
-    const char* stringArray[], const LightsState* ls) {
-  FOREACH_CabinetLight(light) {
-    SetLight(
-        stringArray[light], previousLS.m_bCabinetLights[light],
-        ls->m_bCabinetLights[light]);
-  }
-}
+    const int int_array[], const LightsState* ls) {
+  const char* base_file_location = GetGameControllerLightFile();
 
-void LightsDriver_Linux_Leds::SetCabinetLights(
-    const int intArray[], const LightsState* ls) {
-  const char* baseFileLocation = GetGameControllerLightFile();
-
-  if (baseFileLocation != nullptr) {
-    char fileName[LINUX_LED_MAX_DIRECTORY_LENGTH];
+  if (base_file_location != nullptr) {
+    char file_name[kLinuxLedMaxDirectoryLength];
 
     FOREACH_CabinetLight(light) {
       // valid lights are zero and positive.
-      if (intArray[light] >= 0) {
+      if (int_array[light] >= 0) {
         // don't waste sprintf time if we don't need to change the light
-        if (previousLS.m_bCabinetLights[light] != ls->m_bCabinetLights[light]) {
-          sprintf(fileName, baseFileLocation, intArray[light]);
+        if (previous_ls_.cabinet_lights_[light] != ls->cabinet_lights_[light]) {
+          sprintf(file_name, base_file_location, int_array[light]);
           SetLight(
-              fileName, previousLS.m_bCabinetLights[light],
-              ls->m_bCabinetLights[light]);
+              file_name, previous_ls_.cabinet_lights_[light],
+              ls->cabinet_lights_[light]);
         }
       }
     }
@@ -101,46 +88,36 @@ void LightsDriver_Linux_Leds::SetCabinetLights(
 }
 
 void LightsDriver_Linux_Leds::SetCoinCounter(int index, const LightsState* ls) {
-  const char* baseFileLocation = GetGameControllerLightFile();
+  const char* base_file_location = GetGameControllerLightFile();
 
-  if (baseFileLocation != nullptr && index >= 0) {
-    char fileName[LINUX_LED_MAX_DIRECTORY_LENGTH];
+  if (base_file_location != nullptr && index >= 0) {
+    char file_name[kLinuxLedMaxDirectoryLength];
 
-    if (previousLS.m_bCoinCounter != ls->m_bCoinCounter) {
-      sprintf(fileName, baseFileLocation, index);
-      SetLight(fileName, previousLS.m_bCoinCounter, ls->m_bCoinCounter);
+    if (previous_ls_.coin_counter_ != ls->coin_counter_) {
+      sprintf(file_name, base_file_location, index);
+      SetLight(file_name, previous_ls_.coin_counter_, ls->coin_counter_);
     }
   }
 }
 
 void LightsDriver_Linux_Leds::SetGameControllerLights(
-    GameController gc, const char* stringArray[], const LightsState* ls) {
-  // iterate over all gamebuttons, including the menu/start/etc buttons.
-  FOREACH_ENUM(GameButton, gb) {
-    SetLight(
-        stringArray[gb], previousLS.m_bGameButtonLights[gc][gb],
-        ls->m_bGameButtonLights[gc][gb]);
-  }
-}
+    GameController gc, const int int_array[], const LightsState* ls) {
+  const char* base_file_location = GetGameControllerLightFile();
 
-void LightsDriver_Linux_Leds::SetGameControllerLights(
-    GameController gc, const int intArray[], const LightsState* ls) {
-  const char* baseFileLocation = GetGameControllerLightFile();
-
-  if (baseFileLocation != nullptr) {
-    char fileName[LINUX_LED_MAX_DIRECTORY_LENGTH];
+  if (base_file_location != nullptr) {
+    char file_name[kLinuxLedMaxDirectoryLength];
 
     // iterate over all gamebuttons, including the menu/start/etc buttons.
     FOREACH_ENUM(GameButton, gb) {
       // valid lights are zero and positive.
-      if (intArray[gb] >= 0) {
+      if (int_array[gb] >= 0) {
         // don't waste sprintf time if we don't need to change the light
-        if (previousLS.m_bGameButtonLights[gc][gb] !=
-            ls->m_bGameButtonLights[gc][gb]) {
-          sprintf(fileName, baseFileLocation, intArray[gb]);
+        if (previous_ls_.game_button_lights_[gc][gb] !=
+            ls->game_button_lights_[gc][gb]) {
+          sprintf(file_name, base_file_location, int_array[gb]);
           SetLight(
-              fileName, previousLS.m_bGameButtonLights[gc][gb],
-              ls->m_bGameButtonLights[gc][gb]);
+              file_name, previous_ls_.game_button_lights_[gc][gb],
+              ls->game_button_lights_[gc][gb]);
         }
       }
     }

@@ -18,21 +18,20 @@ class ActorFrame : public Actor {
 
   /** @brief Set up the initial state. */
   virtual void InitState();
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
   virtual ActorFrame* Copy() const;
 
   /**
    * @brief Add a new child to the ActorFrame.
    * @param pActor the new Actor to add. */
-  virtual void AddChild(Actor* pActor);
+  virtual void AddChild(Actor* actor);
   /**
    * @brief Remove the specified child from the ActorFrame.
    * @param pActor the Actor to remove. */
-  virtual void RemoveChild(Actor* pActor);
-  void TransferChildren(ActorFrame* pTo);
-  Actor* GetChild(const std::string& sName);
-  std::vector<Actor*> GetChildren() { return m_SubActors; }
-  int GetNumChildren() const { return m_SubActors.size(); }
+  virtual void RemoveChild(Actor* actor);
+  Actor* GetChild(const std::string& name);
+  std::vector<Actor*> GetChildren() { return sub_actors_; }
+  int GetNumChildren() const { return sub_actors_.size(); }
 
   /** @brief Remove all of the children from the frame. */
   void RemoveAllChildren();
@@ -40,56 +39,51 @@ class ActorFrame : public Actor {
    * @brief Move a particular actor to the tail.
    * @param pActor the actor to go to the tail.
    */
-  void MoveToTail(Actor* pActor);
-  /**
-   * @brief Move a particular actor to the head.
-   * @param pActor the actor to go to the head.
-   */
-  void MoveToHead(Actor* pActor);
+  void MoveToTail(Actor* actor);
   void SortByDrawOrder();
   void SetDrawByZPosition(bool b);
 
-  void SetDrawFunction(const LuaReference& DrawFunction) {
-    m_DrawFunction = DrawFunction;
+  void SetDrawFunction(const LuaReference& draw_function) {
+    draw_function_ = draw_function;
   }
-  void SetUpdateFunction(const LuaReference& UpdateFunction) {
-    m_UpdateFunction = UpdateFunction;
+  void SetUpdateFunction(const LuaReference& update_function) {
+    update_function_ = update_function;
   }
 
-  LuaReference GetDrawFunction() const { return m_DrawFunction; }
+  LuaReference GetDrawFunction() const { return draw_function_; }
   virtual bool AutoLoadChildren() const {
     return false;
   }  // derived classes override to automatically LoadChildrenFromNode
-  void DeleteChildrenWhenDone(bool bDelete = true) {
-    m_bDeleteChildren = bDelete;
+  void DeleteChildrenWhenDone(bool b_delete = true) {
+    delete_children_ = b_delete;
   }
   void DeleteAllChildren();
 
   // Commands
   virtual void PushSelf(lua_State* L);
   void PushChildrenTable(lua_State* L);
-  void PushChildTable(lua_State* L, const std::string& sName);
+  void PushChildTable(lua_State* L, const std::string& name);
   void PlayCommandOnChildren(
-      const std::string& sCommandName,
-      const LuaReference* pParamTable = nullptr);
+      const std::string& command_name,
+      const LuaReference* param_table = nullptr);
   void PlayCommandOnLeaves(
-      const std::string& sCommandName,
-      const LuaReference* pParamTable = nullptr);
+      const std::string& command_name,
+      const LuaReference* param_table = nullptr);
 
   virtual void RunCommandsRecursively(
-      const LuaReference& cmds, const LuaReference* pParamTable = nullptr);
+      const LuaReference& cmds, const LuaReference* param_table = nullptr);
   virtual void RunCommandsOnChildren(
       const LuaReference& cmds,
-      const LuaReference* pParamTable = nullptr); /* but not on self */
+      const LuaReference* param_table = nullptr); /* but not on self */
   void RunCommandsOnChildren(
-      const apActorCommands& cmds, const LuaReference* pParamTable = nullptr) {
-    this->RunCommandsOnChildren(*cmds, pParamTable);
+      const apActorCommands& cmds, const LuaReference* param_table = nullptr) {
+    this->RunCommandsOnChildren(*cmds, param_table);
   }  // convenience
   virtual void RunCommandsOnLeaves(
       const LuaReference& cmds,
-      const LuaReference* pParamTable = nullptr); /* but not on self */
+      const LuaReference* param_table = nullptr); /* but not on self */
 
-  virtual void UpdateInternal(float fDeltaTime);
+  virtual void UpdateInternal(float delta_time);
   virtual void BeginDraw();
   virtual void DrawPrimitives();
   virtual void EndDraw();
@@ -102,23 +96,20 @@ class ActorFrame : public Actor {
 
   void SetUpdateRate(float rate) {
     if (rate > 0.0f) {
-      m_fUpdateRate = rate;
+      update_rate_ = rate;
     }
   }
-  float GetUpdateRate() { return m_fUpdateRate; }
-  void SetFOV(float fFOV) { m_fFOV = fFOV; }
-  void SetVanishPoint(float fX, float fY) {
-    m_fVanishX = fX;
-    m_fVanishY = fY;
+  float GetUpdateRate() { return update_rate_; }
+  void SetFOV(float fov) { fov_ = fov; }
+  void SetVanishPoint(float x, float y) {
+    vanish_x_ = x;
+    vanish_y_ = y;
   }
 
-  void SetCustomLighting(bool bCustomLighting) {
-    m_bOverrideLighting = bCustomLighting;
-  }
-  void SetAmbientLightColor(RageColor c) { m_ambientColor = c; }
-  void SetDiffuseLightColor(RageColor c) { m_diffuseColor = c; }
-  void SetSpecularLightColor(RageColor c) { m_specularColor = c; }
-  void SetLightDirection(RageVector3 vec) { m_lightDirection = vec; }
+  void SetAmbientLightColor(RageColor c) { ambient_color_ = c; }
+  void SetDiffuseLightColor(RageColor c) { diffuse_color_ = c; }
+  void SetSpecularLightColor(RageColor c) { specular_color_ = c; }
+  void SetLightDirection(RageVector3 vec) { light_direction_ = vec; }
 
   virtual void SetPropagateCommands(bool b);
 
@@ -128,40 +119,40 @@ class ActorFrame : public Actor {
 
   virtual void HandleMessage(const Message& msg);
   virtual void RunCommands(
-      const LuaReference& cmds, const LuaReference* pParamTable = nullptr);
+      const LuaReference& cmds, const LuaReference* param_table = nullptr);
   void RunCommands(
-      const apActorCommands& cmds, const LuaReference* pParamTable = nullptr) {
-    this->RunCommands(*cmds, pParamTable);
+      const apActorCommands& cmds, const LuaReference* param_table = nullptr) {
+    this->RunCommands(*cmds, param_table);
   }  // convenience
 
  protected:
-  void LoadChildrenFromNode(const XNode* pNode);
+  void LoadChildrenFromNode(const XNode* node);
 
   /** @brief The children Actors used by the ActorFrame. */
-  std::vector<Actor*> m_SubActors;
-  bool m_bPropagateCommands;
-  bool m_bDeleteChildren;
-  bool m_bDrawByZPosition;
-  LuaReference m_UpdateFunction;
-  LuaReference m_DrawFunction;
+  std::vector<Actor*> sub_actors_;
+  bool propagate_commands_;
+  bool delete_children_;
+  bool draw_by_z_position_;
+  LuaReference update_function_;
+  LuaReference draw_function_;
 
   // state effects
-  float m_fUpdateRate;
-  float m_fFOV;  // -1 = no change
-  float m_fVanishX;
-  float m_fVanishY;
+  float update_rate_;
+  float fov_;  // -1 = no change
+  float vanish_x_;
+  float vanish_y_;
   /**
    * @brief A flad to see if an override for the lighting is needed.
    *
    * If true, set lightning to m_bLightning. */
-  bool m_bOverrideLighting;
-  bool m_bLighting;
+  bool override_lighting_;
+  bool lighting_;
 
   // lighting variables
-  RageColor m_ambientColor;
-  RageColor m_diffuseColor;
-  RageColor m_specularColor;
-  RageVector3 m_lightDirection;
+  RageColor ambient_color_;
+  RageColor diffuse_color_;
+  RageColor specular_color_;
+  RageVector3 light_direction_;
 };
 /** @brief an ActorFrame that handles deleting children Actors automatically. */
 class ActorFrameAutoDeleteChildren : public ActorFrame {

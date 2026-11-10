@@ -4,25 +4,25 @@
 #include "RageUtil.h"
 
 HIDDevice::HIDDevice()
-    : m_Interface(nullptr), m_Queue(nullptr), m_bRunning(false) {}
+    : interface_(nullptr), queue_(nullptr), running_(false) {}
 
 HIDDevice::~HIDDevice() {
-  if (m_Queue) {
-    CFRunLoopSourceRef runLoopSource;
+  if (queue_) {
+    CFRunLoopSourceRef run_loop_source;
 
-    if (m_bRunning) {
-      CALL(m_Queue, stop);
-      runLoopSource = CALL(m_Queue, getAsyncEventSource);
-      CFRunLoopSourceInvalidate(runLoopSource);
-      CFRelease(runLoopSource);
+    if (running_) {
+      CALL(queue_, stop);
+      run_loop_source = CALL(queue_, getAsyncEventSource);
+      CFRunLoopSourceInvalidate(run_loop_source);
+      CFRelease(run_loop_source);
     }
 
-    CALL(m_Queue, dispose);
-    CALL(m_Queue, Release);
+    CALL(queue_, dispose);
+    CALL(queue_, Release);
   }
-  if (m_Interface) {
-    CALL(m_Interface, close);
-    CALL(m_Interface, Release);
+  if (interface_) {
+    CALL(interface_, close);
+    CALL(interface_, Release);
   }
 }
 
@@ -41,15 +41,16 @@ bool HIDDevice::Open(io_object_t device) {
 
   object = CFDictionaryGetValue(properties, CFSTR(kIOHIDProductKey));
 
-  CFTypeRef vidRef = CFDictionaryGetValue(properties, CFSTR(kIOHIDVendorIDKey));
-  CFTypeRef pidRef =
+  CFTypeRef vid_ref =
+      CFDictionaryGetValue(properties, CFSTR(kIOHIDVendorIDKey));
+  CFTypeRef pid_ref =
       CFDictionaryGetValue(properties, CFSTR(kIOHIDProductIDKey));
   int vid, pid;
 
-  if (!IntValue(vidRef, vid)) {
+  if (!IntValue(vid_ref, vid)) {
     vid = 0;
   }
-  if (!IntValue(pidRef, pid)) {
+  if (!IntValue(pid_ref, pid)) {
     pid = 0;
   }
   if (!InitDevice(vid, pid)) {
@@ -61,12 +62,12 @@ bool HIDDevice::Open(io_object_t device) {
   if (object && CFGetTypeID(object) == CFStringGetTypeID()) {
     const char* str =
         CFStringGetCStringPtr(CFStringRef(object), CFStringGetSystemEncoding());
-    m_sDescription = str ? str : "";
+    description_ = str ? str : "";
   }
-  if (m_sDescription == "") {
-    m_sDescription = ssprintf("%04x:%04x", vid, pid);
+  if (description_ == "") {
+    description_ = ssprintf("%04x:%04x", vid, pid);
   }
-  LOG->Trace("\t\tDevice description: %s", m_sDescription.c_str());
+  LOG->Trace("\t\tDevice description: %s", description_.c_str());
 
   object = CFDictionaryGetValue(properties, CFSTR(kIOHIDElementKey));
   if (!object || CFGetTypeID(object) != CFArrayGetTypeID()) {
@@ -75,21 +76,21 @@ bool HIDDevice::Open(io_object_t device) {
     return false;
   }
 
-  CFArrayRef logicalDevices = CFArrayRef(object);
-  CFRange r = {0, CFArrayGetCount(logicalDevices)};
+  CFArrayRef logical_devices = CFArrayRef(object);
+  CFRange r = {0, CFArrayGetCount(logical_devices)};
 
-  CFArrayApplyFunction(logicalDevices, r, HIDDevice::AddLogicalDevice, this);
+  CFArrayApplyFunction(logical_devices, r, HIDDevice::AddLogicalDevice, this);
 
   CFRelease(properties);
 
   // Create the interface
-  IOCFPlugInInterface** plugInInterface;
+  IOCFPlugInInterface** plug_in_interface;
   HRESULT hresult;
   SInt32 score;
 
   ret = IOCreatePlugInInterfaceForService(
       device, kIOHIDDeviceUserClientTypeID, kIOCFPlugInInterfaceID,
-      &plugInInterface, &score);
+      &plug_in_interface, &score);
   if (ret != kIOReturnSuccess) {
     PrintIOErr(ret, "Failed to create plugin interface.");
     return false;
@@ -98,37 +99,37 @@ bool HIDDevice::Open(io_object_t device) {
   // Call a method of the plugin to create the device interface
   CFUUIDBytes bytes = CFUUIDGetUUIDBytes(kIOHIDDeviceInterfaceID);
 
-  hresult = CALL(plugInInterface, QueryInterface, bytes, (void**)&m_Interface);
+  hresult = CALL(plug_in_interface, QueryInterface, bytes, (void**)&interface_);
 
-  CALL(plugInInterface, Release);
+  CALL(plug_in_interface, Release);
 
   if (hresult != S_OK) {
     LOG->Warn("Couldn't get device interface from plugin interface.");
-    m_Interface = nullptr;
+    interface_ = nullptr;
     return false;
   }
 
   // open the interface
-  if ((ret = CALL(m_Interface, open, 0)) != kIOReturnSuccess) {
+  if ((ret = CALL(interface_, open, 0)) != kIOReturnSuccess) {
     PrintIOErr(ret, "Failed to open the interface.");
-    CALL(m_Interface, Release);
-    m_Interface = nullptr;
+    CALL(interface_, Release);
+    interface_ = nullptr;
     return false;
   }
 
   // alloc/create queue
-  m_Queue = CALL(m_Interface, allocQueue);
-  if (!m_Queue) {
+  queue_ = CALL(interface_, allocQueue);
+  if (!queue_) {
     LOG->Warn("Couldn't allocate a queue.");
     return false;
   }
 
-  if ((ret = CALL(m_Queue, create, 0, 32)) != kIOReturnSuccess) {
+  if ((ret = CALL(queue_, create, 0, 32)) != kIOReturnSuccess) {
     PrintIOErr(ret, "Failed to create the queue.");
-    CALL(m_Queue, Release);
-    m_Queue = nullptr;
-    CALL(m_Interface, Release);
-    m_Interface = nullptr;
+    CALL(queue_, Release);
+    queue_ = nullptr;
+    CALL(interface_, Release);
+    interface_ = nullptr;
     return false;
   }
 
@@ -138,21 +139,22 @@ bool HIDDevice::Open(io_object_t device) {
 }
 
 void HIDDevice::StartQueue(
-    CFRunLoopRef loopRef, IOHIDCallbackFunction callback, void* target) {
-  CFRunLoopSourceRef runLoopSource;
+    CFRunLoopRef loop_ref, IOHIDCallbackFunction callback, void* target) {
+  CFRunLoopSourceRef run_loop_source;
   // This creates a run loop source. It is released in the dtor.
-  IOReturn ret = CALL(m_Queue, createAsyncEventSource, &runLoopSource);
+  IOReturn ret = CALL(queue_, createAsyncEventSource, &run_loop_source);
 
   if (ret != kIOReturnSuccess) {
     PrintIOErr(ret, "Failed to create async event source.");
     return;
   }
 
-  if (!CFRunLoopContainsSource(loopRef, runLoopSource, kCFRunLoopDefaultMode)) {
-    CFRunLoopAddSource(loopRef, runLoopSource, kCFRunLoopDefaultMode);
+  if (!CFRunLoopContainsSource(
+          loop_ref, run_loop_source, kCFRunLoopDefaultMode)) {
+    CFRunLoopAddSource(loop_ref, run_loop_source, kCFRunLoopDefaultMode);
   }
 
-  ret = CALL(m_Queue, setEventCallout, callback, target, this);
+  ret = CALL(queue_, setEventCallout, callback, target, this);
 
   if (ret != kIOReturnSuccess) {
     PrintIOErr(ret, "Failed to set the call back.");
@@ -160,16 +162,16 @@ void HIDDevice::StartQueue(
   }
 
   // start the queue
-  ret = CALL(m_Queue, start);
+  ret = CALL(queue_, start);
 
   if (ret != kIOReturnSuccess) {
-    CFRunLoopSourceInvalidate(runLoopSource);
-    CFRelease(runLoopSource);
+    CFRunLoopSourceInvalidate(run_loop_source);
+    CFRelease(run_loop_source);
 
     PrintIOErr(ret, "Failed to start the queue.");
     return;
   }
-  m_bRunning = true;
+  running_ = true;
 }
 
 void HIDDevice::AddLogicalDevice(const void* value, void* context) {
@@ -178,13 +180,13 @@ void HIDDevice::AddLogicalDevice(const void* value, void* context) {
   }
 
   CFDictionaryRef properties = CFDictionaryRef(value);
-  HIDDevice* This = (HIDDevice*)context;
+  HIDDevice* self = (HIDDevice*)context;
   CFTypeRef object;
-  int usage, usagePage;
+  int usage, usage_page;
 
   // Get usage page
   object = CFDictionaryGetValue(properties, CFSTR(kIOHIDElementUsagePageKey));
-  if (!IntValue(object, usagePage)) {
+  if (!IntValue(object, usage_page)) {
     return;
   }
 
@@ -199,14 +201,14 @@ void HIDDevice::AddLogicalDevice(const void* value, void* context) {
     return;
   }
 
-  if (!This->AddLogicalDevice(usagePage, usage)) {
+  if (!self->AddLogicalDevice(usage_page, usage)) {
     return;
   }
 
   CFArrayRef elements = CFArrayRef(object);
   CFRange r = {0, CFArrayGetCount(elements)};
 
-  CFArrayApplyFunction(elements, r, HIDDevice::AddElement, This);
+  CFArrayApplyFunction(elements, r, HIDDevice::AddElement, self);
 }
 
 void HIDDevice::AddElement(const void* value, void* context) {
@@ -215,9 +217,9 @@ void HIDDevice::AddElement(const void* value, void* context) {
   }
 
   CFDictionaryRef properties = CFDictionaryRef(value);
-  HIDDevice* This = (HIDDevice*)context;
+  HIDDevice* self = (HIDDevice*)context;
   CFTypeRef object;
-  int usage, usagePage;
+  int usage, usage_page;
   long cookie;
 
   // Recursively add elements
@@ -231,7 +233,7 @@ void HIDDevice::AddElement(const void* value, void* context) {
 
   // Get usage page
   object = CFDictionaryGetValue(properties, CFSTR(kIOHIDElementUsagePageKey));
-  if (!IntValue(object, usagePage)) {
+  if (!IntValue(object, usage_page)) {
     return;
   }
 
@@ -246,7 +248,7 @@ void HIDDevice::AddElement(const void* value, void* context) {
   if (!LongValue(object, cookie)) {
     return;
   }
-  This->AddElement(usagePage, usage, IOHIDElementCookie(cookie), properties);
+  self->AddElement(usage_page, usage, IOHIDElementCookie(cookie), properties);
 }
 
 /*

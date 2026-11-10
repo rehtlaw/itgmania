@@ -30,8 +30,8 @@
 using namespace StringConversion;
 
 static void GetPrefsDefaultModifiers(PlayerOptions& po, SongOptions& so) {
-  po.FromString(PREFSMAN->m_sDefaultModifiers);
-  so.FromString(PREFSMAN->m_sDefaultModifiers);
+  po.FromString(PREFSMAN->default_modifiers_);
+  so.FromString(PREFSMAN->default_modifiers_);
 }
 
 static void SetPrefsDefaultModifiers(
@@ -47,7 +47,7 @@ static void SetPrefsDefaultModifiers(
   remove_empty_back();
 #undef remove_empty_back
 
-  PREFSMAN->m_sDefaultModifiers.Set(join(", ", as));
+  PREFSMAN->default_modifiers_.Set(join(", ", as));
 }
 
 /* Ugly: the input values may be a different type than the mapping.  For
@@ -56,7 +56,7 @@ static void SetPrefsDefaultModifiers(
  * between T and U can be represented as a float. */
 template <class T, class U>
 int FindClosestEntry(T value, const U* mapping, unsigned cnt) {
-  int iBestIndex = 0;
+  int best_index = 0;
   float best_dist = 0;
   bool have_best = false;
 
@@ -79,16 +79,16 @@ int FindClosestEntry(T value, const U* mapping, unsigned cnt) {
     have_best = true;
     best_dist = dist;
 
-    iBestIndex = i;
+    best_index = i;
   }
 
-  return iBestIndex;
+  return best_index;
 }
 
 template <class T>
 static void MoveMap(
-    int& sel, T& opt, bool ToSel, const T* mapping, unsigned cnt) {
-  if (ToSel) {
+    int& sel, T& opt, bool to_sel, const T* mapping, unsigned cnt) {
+  if (to_sel) {
     sel = FindClosestEntry(opt, mapping, cnt);
   } else {
     // sel -> opt
@@ -98,103 +98,122 @@ static void MoveMap(
 
 template <class T>
 static void MoveMap(
-    int& sel, IPreference& opt, bool ToSel, const T* mapping, unsigned cnt) {
-  if (ToSel) {
-    std::string sOpt = opt.ToString();
+    int& sel, IPreference& opt, bool to_sel, const T* mapping, unsigned cnt) {
+  if (to_sel) {
+    std::string s_opt = opt.ToString();
     // This should really be T, but we can't FromString an enum.
     float val;
-    FromString(sOpt, val);
+    FromString(s_opt, val);
     sel = FindClosestEntry(val, mapping, cnt);
   } else {
     // sel -> opt
-    std::string sOpt = ToString(mapping[sel]);
-    opt.FromString(sOpt);
+    std::string s_opt = ToString(mapping[sel]);
+    opt.FromString(s_opt);
   }
 }
 
 template <class T>
 static void MoveMap(
-    int& sel, const ConfOption* pConfOption, bool ToSel, const T* mapping,
+    int& sel, const ConfOption* conf_option, bool to_sel, const T* mapping,
     unsigned cnt) {
-  ASSERT(pConfOption != nullptr);
-  IPreference* pPref =
-      IPreference::GetPreferenceByName(pConfOption->m_sPrefName);
-  ASSERT_M(pPref != nullptr, pConfOption->m_sPrefName);
+  ASSERT(conf_option != nullptr);
+  IPreference* pref = IPreference::GetPreferenceByName(conf_option->pref_name_);
+  ASSERT_M(pref != nullptr, conf_option->pref_name_);
 
-  MoveMap(sel, *pPref, ToSel, mapping, cnt);
+  MoveMap(sel, *pref, to_sel, mapping, cnt);
 }
 
 template <class T>
-static void MovePref(int& iSel, bool bToSel, const ConfOption* pConfOption) {
-  IPreference* pPref =
-      IPreference::GetPreferenceByName(pConfOption->m_sPrefName);
-  ASSERT_M(pPref != nullptr, pConfOption->m_sPrefName);
+static void MovePref(int& sel, bool to_sel, const ConfOption* conf_option) {
+  IPreference* pref = IPreference::GetPreferenceByName(conf_option->pref_name_);
+  ASSERT_M(pref != nullptr, conf_option->pref_name_);
 
-  if (bToSel) {
+  if (to_sel) {
     // TODO: why not get the int directly from pPref?
     // Why are we writing it to a string and then back?
     T t;
-    FromString(pPref->ToString(), t);
-    iSel = static_cast<int>(t);
+    FromString(pref->ToString(), t);
+    sel = static_cast<int>(t);
   } else {
-    pPref->FromString(ToString(static_cast<T>(iSel)));
+    pref->FromString(ToString(static_cast<T>(sel)));
   }
 }
 
 template <>
-void MovePref<bool>(int& iSel, bool bToSel, const ConfOption* pConfOption) {
-  IPreference* pPref =
-      IPreference::GetPreferenceByName(pConfOption->m_sPrefName);
-  ASSERT_M(pPref != nullptr, pConfOption->m_sPrefName);
+void MovePref<bool>(int& sel, bool to_sel, const ConfOption* conf_option) {
+  IPreference* pref = IPreference::GetPreferenceByName(conf_option->pref_name_);
+  ASSERT_M(pref != nullptr, conf_option->pref_name_);
 
-  if (bToSel) {
+  if (to_sel) {
     // TODO: why not get the int directly from pPref?
     // Why are we writing it to a string and then back?
     bool b;
-    FromString(pPref->ToString(), b);
-    iSel = b ? 1 : 0;
+    FromString(pref->ToString(), b);
+    sel = b ? 1 : 0;
   } else {
     // If we don't make a specific instantiation of MovePref<bool>, there is
     // a compile warning here because of static_cast<bool>( iSel ) where
     // iSel is an int. What is the best way to remove that compile warning?
-    pPref->FromString(ToString<bool>(iSel ? true : false));
+    pref->FromString(ToString<bool>(sel ? true : false));
   }
 }
 
-static void MoveNop(int& iSel, bool bToSel, const ConfOption* pConfOption) {
-  if (bToSel) {
-    iSel = 0;
+static void MoveNop(int& sel, bool to_sel, const ConfOption* conf_option) {
+  if (to_sel) {
+    sel = 0;
   }
+}
+
+static constexpr int PREMIUM_FREE_MIN_MINUTES = 5;
+static constexpr int PREMIUM_FREE_MAX_MINUTES = 60;
+static constexpr int NUM_PREMIUM_FREE_MINUTE_VALUES =
+    PREMIUM_FREE_MAX_MINUTES - PREMIUM_FREE_MIN_MINUTES + 1;
+
+static void PremiumFreeMinuteChoices(std::vector<std::string>& out) {
+  for (int minutes = PREMIUM_FREE_MIN_MINUTES;
+       minutes <= PREMIUM_FREE_MAX_MINUTES; ++minutes) {
+    out.push_back(ToString(minutes));
+  }
+}
+
+static void PremiumFreeMinutes(
+    int& sel, bool to_sel, const ConfOption* conf_option) {
+  int mapping[NUM_PREMIUM_FREE_MINUTE_VALUES];
+  for (int i = 0; i < NUM_PREMIUM_FREE_MINUTE_VALUES; ++i) {
+    mapping[i] = PREMIUM_FREE_MIN_MINUTES + i;
+  }
+
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 // TODO: Write GenerateValueList() function that can use ints and floats. -aj
 
 static void GameChoices(std::vector<std::string>& out) {
-  std::vector<const Game*> aGames;
-  GAMEMAN->GetEnabledGames(aGames);
-  for (const Game* g : aGames) {
-    std::string sGameName = g->m_szName;
-    out.push_back(sGameName);
+  std::vector<const Game*> games;
+  GAMEMAN->GetEnabledGames(games);
+  for (const Game* g : games) {
+    std::string game_name = g->name_;
+    out.push_back(game_name);
   }
 }
 
-static void GameSel(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void GameSel(int& sel, bool to_sel, const ConfOption* conf_option) {
   std::vector<std::string> choices;
-  pConfOption->MakeOptionsList(choices);
+  conf_option->MakeOptionsList(choices);
 
-  if (ToSel) {
-    const std::string sCurGameName = PREFSMAN->GetCurrentGame();
+  if (to_sel) {
+    const std::string cur_game_name = PREFSMAN->GetCurrentGame();
 
     sel = 0;
     for (unsigned i = 0; i < choices.size(); ++i) {
-      if (!strcasecmp(choices[i].c_str(), sCurGameName.c_str())) {
+      if (!strcasecmp(choices[i].c_str(), cur_game_name.c_str())) {
         sel = i;
       }
     }
   } else {
-    std::vector<const Game*> aGames;
-    GAMEMAN->GetEnabledGames(aGames);
-    PREFSMAN->SetCurrentGame(aGames[sel]->m_szName);
+    std::vector<const Game*> games;
+    GAMEMAN->GetEnabledGames(games);
+    PREFSMAN->SetCurrentGame(games[sel]->name_);
   }
 }
 
@@ -204,22 +223,21 @@ static void LanguageChoices(std::vector<std::string>& out) {
   SortRStringArray(vs, true);
 
   for (const std::string& s : vs) {
-    const LanguageInfo* pLI = GetLanguageInfo(s);
-    if (pLI) {
-      out.push_back(
-          THEME->GetString("NativeLanguageNames", pLI->szEnglishName));
+    const LanguageInfo* li = GetLanguageInfo(s);
+    if (li) {
+      out.push_back(THEME->GetString("NativeLanguageNames", li->english_name_));
     } else {
       out.push_back(s);
     }
   }
 }
 
-static void Language(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void Language(int& sel, bool to_sel, const ConfOption* conf_option) {
   std::vector<std::string> vs;
   THEME->GetLanguages(vs);
   SortRStringArray(vs, true);
 
-  if (ToSel) {
+  if (to_sel) {
     sel = -1;
     for (unsigned i = 0; sel == -1 && i < vs.size(); ++i) {
       if (!strcasecmp(vs[i].c_str(), THEME->GetCurLanguage().c_str())) {
@@ -243,13 +261,13 @@ static void Language(int& sel, bool ToSel, const ConfOption* pConfOption) {
       sel = 0;
     }
   } else {
-    const std::string& sNewLanguage = vs[sel];
+    const std::string& new_language = vs[sel];
 
-    PREFSMAN->m_sLanguage.Set(sNewLanguage);
-    if (THEME->GetCurLanguage() != sNewLanguage) {
+    PREFSMAN->language_.Set(new_language);
+    if (THEME->GetCurLanguage() != new_language) {
       THEME->SwitchThemeAndLanguage(
-          THEME->GetCurThemeName(), PREFSMAN->m_sLanguage,
-          PREFSMAN->m_bPseudoLocalize);
+          THEME->GetCurThemeName(), PREFSMAN->language_,
+          PREFSMAN->pseudo_localize_);
     }
   }
 }
@@ -273,31 +291,30 @@ static void DisplayResolutionChoices(std::vector<std::string>& out) {
   for (const DisplaySpec& iter : display_specs) {
     if (iter.currentMode() != nullptr) {
       std::string s = ssprintf(
-          "%dx%d", iter.currentMode()->width, iter.currentMode()->height);
+          "%dx%d", iter.currentMode()->width_, iter.currentMode()->height_);
       out.push_back(s);
     }
   }
 }
 
 static void RequestedTheme(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   std::vector<std::string> choices;
-  pConfOption->MakeOptionsList(choices);
+  conf_option->MakeOptionsList(choices);
 
-  std::vector<std::string> vsThemeNames;
-  THEME->GetSelectableThemeNames(vsThemeNames);
+  std::vector<std::string> theme_names;
+  THEME->GetSelectableThemeNames(theme_names);
 
-  if (ToSel) {
+  if (to_sel) {
     sel = 0;
-    for (unsigned i = 1; i < vsThemeNames.size(); i++) {
-      if (!strcasecmp(
-              vsThemeNames[i].c_str(), PREFSMAN->m_sTheme.Get().c_str())) {
+    for (unsigned i = 1; i < theme_names.size(); i++) {
+      if (!strcasecmp(theme_names[i].c_str(), PREFSMAN->theme_.Get().c_str())) {
         sel = i;
       }
     }
   } else {
-    const std::string sNewTheme = vsThemeNames[sel];
-    PREFSMAN->m_sTheme.Set(sNewTheme);  // OPT_APPLY_THEME will load the theme
+    const std::string new_theme = theme_names[sel];
+    PREFSMAN->theme_.Set(new_theme);  // OPT_APPLY_THEME will load the theme
   }
 }
 
@@ -307,11 +324,11 @@ static void AnnouncerChoices(std::vector<std::string>& out) {
   out.insert(out.begin(), OFF);
 }
 
-static void Announcer(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void Announcer(int& sel, bool to_sel, const ConfOption* conf_option) {
   std::vector<std::string> choices;
-  pConfOption->MakeOptionsList(choices);
+  conf_option->MakeOptionsList(choices);
 
-  if (ToSel) {
+  if (to_sel) {
     sel = 0;
     for (unsigned i = 1; i < choices.size(); i++) {
       if (!strcasecmp(
@@ -320,9 +337,9 @@ static void Announcer(int& sel, bool ToSel, const ConfOption* pConfOption) {
       }
     }
   } else {
-    const std::string sNewAnnouncer = sel ? choices[sel] : std::string("");
-    ANNOUNCER->SwitchAnnouncer(sNewAnnouncer);
-    PREFSMAN->m_sAnnouncer.Set(sNewAnnouncer);
+    const std::string new_announcer = sel ? choices[sel] : std::string("");
+    ANNOUNCER->SwitchAnnouncer(new_announcer);
+    PREFSMAN->announcer_.Set(new_announcer);
   }
 }
 
@@ -331,16 +348,16 @@ static void DefaultNoteSkinChoices(std::vector<std::string>& out) {
 }
 
 static void DefaultNoteSkin(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   std::vector<std::string> choices;
-  pConfOption->MakeOptionsList(choices);
+  conf_option->MakeOptionsList(choices);
 
-  if (ToSel) {
+  if (to_sel) {
     PlayerOptions po;
-    po.FromString(PREFSMAN->m_sDefaultModifiers);
+    po.FromString(PREFSMAN->default_modifiers_);
     sel = 0;
     for (unsigned i = 0; i < choices.size(); i++) {
-      if (!strcasecmp(choices[i].c_str(), po.m_sNoteSkin.c_str())) {
+      if (!strcasecmp(choices[i].c_str(), po.note_skin_.c_str())) {
         sel = i;
       }
     }
@@ -348,7 +365,7 @@ static void DefaultNoteSkin(
     PlayerOptions po;
     SongOptions so;
     GetPrefsDefaultModifiers(po, so);
-    po.m_sNoteSkin = choices[sel];
+    po.note_skin_ = choices[sel];
     SetPrefsDefaultModifiers(po, so);
   }
 }
@@ -364,60 +381,60 @@ static void DefaultFailType(
     int& sel, bool to_sel, const ConfOption* conf_option) {
   if (to_sel) {
     PlayerOptions po;
-    po.FromString(PREFSMAN->m_sDefaultModifiers);
-    sel = po.m_FailType;
+    po.FromString(PREFSMAN->default_modifiers_);
+    sel = po.fail_type_;
   } else {
     PlayerOptions po;
     SongOptions so;
     GetPrefsDefaultModifiers(po, so);
-    po.m_FailType = static_cast<FailType>(sel);
+    po.fail_type_ = static_cast<FailType>(sel);
     SetPrefsDefaultModifiers(po, so);
   }
 }
 
 // Background options
-static void BGBrightness(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void BGBrightness(int& sel, bool to_sel, const ConfOption* conf_option) {
   // TODO: I hate the way the list of numbers is duplicated here and where the
   // option is created. Try to find a way to only use the same list once.
   // Do that for all of these float and int lists.
   const float mapping[] = {0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f,
                            0.6f, 0.7f, 0.8f, 0.9f, 1.0f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void BGBrightnessNoZero(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const float mapping[] = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f,
                            0.6f, 0.7f, 0.8f, 0.9f, 1.0f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void BGBrightnessOrStatic(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const float mapping[] = {0.5f, 0.25f, 0.5f, 0.75f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 
-  IPreference* pSongBackgroundsPref =
+  IPreference* song_backgrounds_pref =
       IPreference::GetPreferenceByName("SongBackgrounds");
-  if (ToSel && pSongBackgroundsPref->ToString() == "0") {
+  if (to_sel && song_backgrounds_pref->ToString() == "0") {
     sel = 0;
   }
-  if (!ToSel) {
-    pSongBackgroundsPref->FromString(sel ? "1" : "0");
+  if (!to_sel) {
+    song_backgrounds_pref->FromString(sel ? "1" : "0");
   }
 }
 
 static void NumBackgrounds(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {1, 5, 10, 15, 20};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 // Input options
 static void MusicWheelSwitchSpeed(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {5, 10, 15, 25};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void InputDebounceTime(
@@ -429,11 +446,11 @@ static void InputDebounceTime(
 
 // Machine options
 static void CoinModeNoHome(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   // 0 = Pay, 1 = Free
   // But MovePref<CoinMode> thinks 0 = Home, 1 = Pay, 2 = Free
-  if (ToSel) {
-    MovePref<CoinMode>(sel, ToSel, pConfOption);
+  if (to_sel) {
+    MovePref<CoinMode>(sel, to_sel, conf_option);
     // If the mode was Pay, the index is 0; otherwise, set the index
     // to 1 to avoid out-of-range crashing.
     if (sel == 1) {
@@ -443,66 +460,67 @@ static void CoinModeNoHome(
     }
   } else {
     int tmp = sel + 1;
-    MovePref<CoinMode>(tmp, ToSel, pConfOption);
+    MovePref<CoinMode>(tmp, to_sel, conf_option);
   }
 }
 
 static void CoinsPerCredit(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
-  if (ToSel) {
-    MovePref<int>(sel, ToSel, pConfOption);
+    int& sel, bool to_sel, const ConfOption* conf_option) {
+  if (to_sel) {
+    MovePref<int>(sel, to_sel, conf_option);
     sel--;
   } else {
     int tmp = sel + 1;
-    MovePref<int>(tmp, ToSel, pConfOption);
+    MovePref<int>(tmp, to_sel, conf_option);
   }
 }
 
-static void MaxNumCredits(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void MaxNumCredits(
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {20, 40, 60, 80, 100};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
-static void JointPremium(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void JointPremium(int& sel, bool to_sel, const ConfOption* conf_option) {
   const Premium mapping[] = {
       Premium_DoubleFor1Credit, Premium_2PlayersFor1Credit};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
-static void SongsPerPlay(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void SongsPerPlay(int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {1, 2, 3, 4, 5};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void SongsPerPlayOrEventMode(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {1, 2, 3, 4, 5, 6};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 
-  if (ToSel && PREFSMAN->m_bEventMode) {
+  if (to_sel && PREFSMAN->event_mode_) {
     sel = 5;
   }
-  if (!ToSel) {
-    PREFSMAN->m_bEventMode.Set(sel == 5);
+  if (!to_sel) {
+    PREFSMAN->event_mode_.Set(sel == 5);
   }
 }
 
 // Machine options
 /** @brief Timing Window scale */
 static void TimingWindowScale(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   // StepMania 5 values (implemented 2008/03/12)
   // const float mapping[] = { 2.0f,1.66f,1.33f,1.00f,0.75f,0.50f,0.25f };
 
   // StepMania 3.9 and 4.0 values:
   const float mapping[] = {1.50f, 1.33f, 1.16f, 1.00f, 0.84f,
                            0.66f, 0.50f, 0.33f, 0.20f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 /** @brief Life Difficulty scale */
 static void LifeDifficulty(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   // original StepMania 5 values (implemented 2008/03/12)
   // const float mapping[] = { 2.0f,1.50f,1.00f,0.66f,0.33f };
   // 3.9 modified so that L6 is L4 (in SM5 some time after)
@@ -510,7 +528,7 @@ static void LifeDifficulty(
 
   // StepMania 3.9 and 4.0 values:
   const float mapping[] = {1.60f, 1.40f, 1.20f, 1.00f, 0.80f, 0.60f, 0.40f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void MaxHighScoresPerListForMachine(
@@ -530,42 +548,42 @@ static void MaxHighScoresPerListForPlayer(
 #include "LuaManager.h"
 
 static int GetTimingDifficulty() {
-  int iTimingDifficulty = 0;
+  int timing_difficulty = 0;
   TimingWindowScale(
-      iTimingDifficulty, true, ConfOption::Find("TimingWindowScale"));
-  iTimingDifficulty++;  // TimingDifficulty returns an index
-  return iTimingDifficulty;
+      timing_difficulty, true, ConfOption::Find("TimingWindowScale"));
+  timing_difficulty++;  // TimingDifficulty returns an index
+  return timing_difficulty;
 }
 LuaFunction(GetTimingDifficulty, GetTimingDifficulty());
 static int GetLifeDifficulty() {
-  int iLifeDifficulty = 0;
-  LifeDifficulty(iLifeDifficulty, true, ConfOption::Find("LifeDifficulty"));
-  iLifeDifficulty++;  // LifeDifficulty returns an index
-  return iLifeDifficulty;
+  int life_difficulty = 0;
+  LifeDifficulty(life_difficulty, true, ConfOption::Find("LifeDifficulty"));
+  life_difficulty++;  // LifeDifficulty returns an index
+  return life_difficulty;
 }
 LuaFunction(GetLifeDifficulty, GetLifeDifficulty());
 
 // Graphic options
 struct res_t {
-  int w, h;
-  res_t() : w(0), h(0) {}
-  res_t(int w_, int h_) : w(w_), h(h_) {}
+  int w_, h_;
+  res_t() : w_(0), h_(0) {}
+  res_t(int w, int h) : w_(w), h_(h) {}
 
   res_t& operator-=(const res_t& rhs) {
-    w -= rhs.w;
-    h -= rhs.h;
+    w_ -= rhs.w_;
+    h_ -= rhs.h_;
     return *this;
   }
 
   // Ugly: allow convert to a float for FindClosestEntry.
-  operator float() const { return w * 5000.0f + h; }
+  operator float() const { return w_ * 5000.0f + h_; }
 };
 
 inline bool operator<(const res_t& lhs, const res_t& rhs) {
-  if (lhs.w != rhs.w) {
-    return lhs.w < rhs.w;
+  if (lhs.w_ != rhs.w_) {
+    return lhs.w_ < rhs.w_;
   }
-  return lhs.h < rhs.h;
+  return lhs.h_ < rhs.h_;
 }
 inline bool operator>(const res_t& lhs, const res_t& rhs) {
   return operator<(rhs, lhs);
@@ -583,75 +601,75 @@ inline res_t operator-(res_t lhs, const res_t& rhs) {
 }
 
 static void DisplayResolutionM(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   static std::vector<res_t> res_choices;
 
   if (res_choices.empty()) {
     for (const DisplaySpec& iter : display_specs) {
       if (iter.currentMode() != nullptr) {
         res_choices.push_back(
-            res_t(iter.currentMode()->width, iter.currentMode()->height));
+            res_t(iter.currentMode()->width_, iter.currentMode()->height_));
       }
     }
   }
 
-  res_t sel_res(PREFSMAN->m_iDisplayWidth, PREFSMAN->m_iDisplayHeight);
-  MoveMap(sel, sel_res, ToSel, &res_choices[0], res_choices.size());
-  if (!ToSel) {
-    PREFSMAN->m_iDisplayWidth.Set(sel_res.w);
-    PREFSMAN->m_iDisplayHeight.Set(sel_res.h);
+  res_t sel_res(PREFSMAN->display_width_, PREFSMAN->display_height_);
+  MoveMap(sel, sel_res, to_sel, &res_choices[0], res_choices.size());
+  if (!to_sel) {
+    PREFSMAN->display_width_.Set(sel_res.w_);
+    PREFSMAN->display_height_.Set(sel_res.h_);
   }
 }
 
 static void DisplayColorDepth(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {16, 32};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void MaxTextureResolution(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {256, 512, 1024, 2048};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void TextureColorDepth(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {16, 32};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void MovieColorDepth(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {16, 32};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
-static void RefreshRate(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void RefreshRate(int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {
       (int)REFRESH_DEFAULT, 60, 75, 85, 100, 120, 144, 165, 180, 240, 360};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void DisplayAspectRatio(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const float mapping[] = {3 / 4.f,    1,        4 / 3.0f, 5 / 4.0f,
                            16 / 10.0f, 16 / 9.f, 8 / 3.f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 /* Simpler DisplayAspectRatio setting, which only offers "on" and "off".
  * "On" can be 16:9 or 16:10. */
 static void WideScreen16_10(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const float mapping[] = {4 / 3.0f, 16 / 10.0f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void WideScreen16_9(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const float mapping[] = {4 / 3.0f, 16 / 9.0f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 // BackgroundCache code isn't live yet -aj
@@ -667,40 +685,40 @@ ARRAYLEN(mapping) );
 */
 
 // Sound options
-static void SoundVolume(int& sel, bool ToSel, const ConfOption* pConfOption) {
+static void SoundVolume(int& sel, bool to_sel, const ConfOption* conf_option) {
   const float mapping[] = {0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f,
                            0.6f, 0.7f, 0.8f, 0.9f, 1.0f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void SoundVolumeAttract(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const float mapping[] = {0.0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f,
                            0.6f, 0.7f, 0.8f, 0.9f, 1.0f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void PreferredSampleRate(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const int mapping[] = {0, 44100, 48000};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void VisualDelaySeconds(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   const float mapping[] = {-0.125f, -0.1f, -0.075f, -0.05f, -0.025f, 0.0f,
                            0.025f,  0.05f, 0.075f,  0.1f,   0.125f};
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void GlobalOffsetSeconds(
-    int& sel, bool ToSel, const ConfOption* pConfOption) {
+    int& sel, bool to_sel, const ConfOption* conf_option) {
   float mapping[41];
   for (int i = 0; i < 41; ++i) {
     mapping[i] = SCALE(i, 0.0f, 40.0f, -0.1f, +0.1f);
   }
 
-  MoveMap(sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping));
+  MoveMap(sel, conf_option, to_sel, mapping, ARRAYLEN(mapping));
 }
 
 static void EditRecordModeLeadIn(
@@ -764,12 +782,12 @@ static void InitializeConfOptions() {
 #define ADD(x) g_ConfOptions.push_back(x)
   // Select game
   ADD(ConfOption("Game", GameSel, GameChoices));
-  g_ConfOptions.back().m_iEffects = OPT_CHANGE_GAME;
+  g_ConfOptions.back().effects_ = OPT_CHANGE_GAME;
 
   // Appearance options
   ADD(ConfOption("Language", Language, LanguageChoices));
   ADD(ConfOption("Theme", RequestedTheme, ThemeChoices));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_THEME;
+  g_ConfOptions.back().effects_ = OPT_APPLY_THEME;
 
   ADD(ConfOption("Announcer", Announcer, AnnouncerChoices));
   ADD(ConfOption("DefaultNoteSkin", DefaultNoteSkin, DefaultNoteSkinChoices));
@@ -789,7 +807,7 @@ static void InitializeConfOptions() {
   // Misc options
   ADD(ConfOption("AutogenSteps", MovePref<bool>, "Off", "On"));
   ADD(ConfOption("OnlyPreferredDifficulties", MovePref<bool>, "Off", "On"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_SONG;
+  g_ConfOptions.back().effects_ = OPT_APPLY_SONG;
 
   ADD(ConfOption("AutogenGroupCourses", MovePref<bool>, "Off", "On"));
   ADD(ConfOption("FastLoad", MovePref<bool>, "Off", "On"));
@@ -814,11 +832,11 @@ static void InitializeConfOptions() {
   ADD(ConfOption(
       "BGBrightnessNoZero", BGBrightnessNoZero, "|10%", "|20%", "|30%", "|40%",
       "|50%", "|60%", "|70%", "|80%", "|90%", "|100%"));
-  g_ConfOptions.back().m_sPrefName = "BGBrightness";
+  g_ConfOptions.back().pref_name_ = "BGBrightness";
   ADD(ConfOption(
       "BGBrightnessOrStatic", BGBrightnessOrStatic, "Disabled", "25% Bright",
       "50% Bright", "75% Bright"));
-  g_ConfOptions.back().m_sPrefName = "BGBrightness";
+  g_ConfOptions.back().pref_name_ = "BGBrightness";
   ADD(ConfOption(
       "StretchBackgrounds", MovePref<bool>, "Off",
       "On"));  // Deprecated, unused by default/_fallback. -Kyz
@@ -896,7 +914,7 @@ static void InitializeConfOptions() {
   ADD(ConfOption("MenuTimer", MovePref<bool>, "Off", "On"));
   ADD(ConfOption("CoinMode", MovePref<CoinMode>, "Home", "Pay", "Free Play"));
   ADD(ConfOption("CoinModeNoHome", CoinModeNoHome, "Pay", "Free Play"));
-  g_ConfOptions.back().m_sPrefName = "CoinMode";
+  g_ConfOptions.back().pref_name_ = "CoinMode";
   ADD(ConfOption(
       "CoinsPerCredit", CoinsPerCredit, "|1", "|2", "|3", "|4", "|5", "|6",
       "|7", "|8", "|9", "|10", "|11", "|12", "|13", "|14", "|15", "|16"));
@@ -907,7 +925,7 @@ static void InitializeConfOptions() {
   ADD(ConfOption(
       "SongsPerPlayOrEvent", SongsPerPlayOrEventMode, "|1", "|2", "|3", "|4",
       "|5", "Event"));
-  g_ConfOptions.back().m_sPrefName = "SongsPerPlay";
+  g_ConfOptions.back().pref_name_ = "SongsPerPlay";
 
   ADD(ConfOption("EventMode", MovePref<bool>, "Off", "On (recommended)"));
   ADD(ConfOption(
@@ -916,7 +934,7 @@ static void InitializeConfOptions() {
   ADD(ConfOption(
       "LifeDifficulty", LifeDifficulty, "|1", "|2", "|3", "|4", "|5", "|6",
       "|7"));
-  g_ConfOptions.back().m_sPrefName = "LifeDifficultyScale";
+  g_ConfOptions.back().pref_name_ = "LifeDifficultyScale";
   ADD(ConfOption(
       "ProgressiveLifebar", MovePref<int>, "Off", "|1", "|2", "|3", "|4", "|5",
       "|6", "|7", "|8"));
@@ -937,8 +955,11 @@ static void InitializeConfOptions() {
       "Premium", MovePref<Premium>, "Off", "Double for 1 Credit",
       "2 Players for 1 Credit"));
   ADD(ConfOption(
+      "PremiumFreeMinutes", PremiumFreeMinutes, PremiumFreeMinuteChoices));
+  g_ConfOptions.back().pref_name_ = "PremiumFreeMinutes";
+  ADD(ConfOption(
       "JointPremium", JointPremium, "Off", "2 Players for 1 Credit"));
-  g_ConfOptions.back().m_sPrefName = "Premium";
+  g_ConfOptions.back().pref_name_ = "Premium";
   ADD(ConfOption("ShowSongOptions", MovePref<Maybe>, "Ask", "Hide", "Show"));
   ADD(ConfOption("PercentageScoring", MovePref<bool>, "Off", "On"));
   ADD(ConfOption(
@@ -957,56 +978,56 @@ static void InitializeConfOptions() {
       "TNS_AvoidMine", "TNS_CheckpointMiss", "TNS_Miss", "TNS_W5", "TNS_W4",
       "TNS_W3", "TNS_W2", "TNS_W1", "TNS_CheckpointHit"));
   ADD(ConfOption("ProfileSortOrderAscending", MovePref<bool>, "No", "Yes"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_PROFILES;
+  g_ConfOptions.back().effects_ = OPT_APPLY_PROFILES;
   ADD(ConfOption(
       "ProfileSortOrder", MovePref<ProfileSortOrder>, "Priority", "Recent",
-      "Alphabetical"));
-  g_ConfOptions.back().m_sPrefName = "ProfileSortOrder";
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_PROFILES;
+      "Alphabetical", "CreationTime"));
+  g_ConfOptions.back().pref_name_ = "ProfileSortOrder";
+  g_ConfOptions.back().effects_ = OPT_APPLY_PROFILES;
 
   // Graphic options
   ADD(ConfOption("Windowed", MovePref<bool>, "Full Screen", "Windowed"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption(
       "DisplayResolution", DisplayResolutionM, DisplayResolutionChoices));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS | OPT_APPLY_ASPECT_RATIO;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS | OPT_APPLY_ASPECT_RATIO;
   ADD(ConfOption(
       "DisplayAspectRatio", DisplayAspectRatio, "|3:4", "|1:1", "|4:3", "|5:4",
       "|16:10", "|16:9", "|8:3"));
-  g_ConfOptions.back().m_iEffects =
+  g_ConfOptions.back().effects_ =
       OPT_APPLY_GRAPHICS |
       OPT_APPLY_ASPECT_RATIO;  // need OPT_APPLY_GRAPHICS because if windowed
                                // the width may change to make square pixels
   ADD(ConfOption("WideScreen16_10", WideScreen16_10, "Off", "On"));
-  g_ConfOptions.back().m_sPrefName = "DisplayAspectRatio";
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_ASPECT_RATIO;
+  g_ConfOptions.back().pref_name_ = "DisplayAspectRatio";
+  g_ConfOptions.back().effects_ = OPT_APPLY_ASPECT_RATIO;
   ADD(ConfOption("WideScreen16_9", WideScreen16_9, "Off", "On"));
-  g_ConfOptions.back().m_sPrefName = "DisplayAspectRatio";
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_ASPECT_RATIO;
+  g_ConfOptions.back().pref_name_ = "DisplayAspectRatio";
+  g_ConfOptions.back().effects_ = OPT_APPLY_ASPECT_RATIO;
   ADD(ConfOption("DisplayColorDepth", DisplayColorDepth, "16bit", "32bit"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption(
       "HighResolutionTextures", MovePref<HighResolutionTextures>, "Auto",
       "Force Off", "Force On"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption(
       "MaxTextureResolution", MaxTextureResolution, "|256", "|512", "|1024",
       "|2048"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption("TextureColorDepth", TextureColorDepth, "16bit", "32bit"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption("MovieColorDepth", MovieColorDepth, "16bit", "32bit"));
   ADD(ConfOption("DelayedTextureDelete", MovePref<bool>, "Off", "On"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption("CelShadeModels", MovePref<bool>, "Off", "On"));
   ADD(ConfOption("SmoothLines", MovePref<bool>, "Off", "On"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption(
       "RefreshRate", RefreshRate, "Default", "|60", "|75", "|85", "|100",
       "|120", "|144", "|165", "|180", "|240", "|360"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption("Vsync", MovePref<bool>, "No", "Yes"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+  g_ConfOptions.back().effects_ = OPT_APPLY_GRAPHICS;
   ADD(ConfOption("FastNoteRendering", MovePref<bool>, "Off", "On"));
   ADD(ConfOption("ShowStats", MovePref<bool>, "Off", "On"));
   ADD(ConfOption("ShowBanners", MovePref<bool>, "Off", "On"));
@@ -1018,14 +1039,14 @@ static void InitializeConfOptions() {
   ADD(ConfOption(
       "SoundVolume", SoundVolume, "Silent", "|10%", "|20%", "|30%", "|40%",
       "|50%", "|60%", "|70%", "|80%", "|90%", "|100%"));
-  g_ConfOptions.back().m_iEffects = OPT_APPLY_SOUND;
+  g_ConfOptions.back().effects_ = OPT_APPLY_SOUND;
   ADD(ConfOption(
       "SoundVolumeAttract", SoundVolumeAttract, "Silent", "|10%", "|20%",
       "|30%", "|40%", "|50%", "|60%", "|70%", "|80%", "|90%", "|100%"));
   ADD(ConfOption(
       "PreferredSampleRate", PreferredSampleRate, "Default", "44100 Hz",
       "48000 Hz"));
-  g_ConfOptions.back().m_sPrefName = "SoundPreferredSampleRate";
+  g_ConfOptions.back().pref_name_ = "SoundPreferredSampleRate";
   ADD(ConfOption(
       "VisualDelaySeconds", VisualDelaySeconds, "|-5", "|-4", "|-3", "|-2",
       "|-1", "|0", "|+1", "|+2", "|+3", "|+4", "|+5"));
@@ -1037,7 +1058,7 @@ static void InitializeConfOptions() {
     ADD(c);
   }
   ADD(ConfOption("DefaultSyncOffset", MovePref<SyncOffset>, "NULL", "|ITG"));
-  g_ConfOptions.back().m_iEffects = OPT_RELOAD_SONGS;
+  g_ConfOptions.back().effects_ = OPT_RELOAD_SONGS;
 
   ADD(ConfOption("EnableAttackSounds", MovePref<bool>, "No", "Yes"));
   ADD(ConfOption("EnableMineHitSound", MovePref<bool>, "No", "Yes"));
@@ -1050,13 +1071,13 @@ static void InitializeConfOptions() {
 }
 
 // Get a mask of effects to apply if the given option changes.
-int ConfOption::GetEffects() const { return m_iEffects | OPT_SAVE_PREFERENCES; }
+int ConfOption::GetEffects() const { return effects_ | OPT_SAVE_PREFERENCES; }
 
 ConfOption* ConfOption::Find(std::string name) {
   InitializeConfOptions();
   for (unsigned i = 0; i < g_ConfOptions.size(); ++i) {
     ConfOption* opt = &g_ConfOptions[i];
-    std::string match(opt->name);
+    std::string match(opt->name_);
     if (CompareNoCase(match, name)) {
       continue;
     }
@@ -1067,14 +1088,14 @@ ConfOption* ConfOption::Find(std::string name) {
 }
 
 void ConfOption::UpdateAvailableOptions() {
-  if (MakeOptionsListCB != nullptr) {
-    names.clear();
-    MakeOptionsListCB(names);
+  if (make_options_list_cb_ != nullptr) {
+    names_.clear();
+    make_options_list_cb_(names_);
   }
 }
 
 void ConfOption::MakeOptionsList(std::vector<std::string>& out) const {
-  out = names;
+  out = names_;
 }
 
 static const char* OptEffectNames[] = {
@@ -1082,7 +1103,6 @@ static const char* OptEffectNames[] = {
     "ChangeGame",       "ApplySound",    "ApplySong",
     "ApplyAspectRatio", "ApplyProfiles", "ReloadSongs"};
 XToString(OptEffect);
-StringToX(OptEffect);
 LuaXType(OptEffect);
 
 /**

@@ -5,7 +5,6 @@
 
 #include "EnumHelper.h"
 #include "NoteTypes.h"
-#include "RageLog.h"
 #include "RageUtil.h"
 
 static const char* TimingSegmentTypeNames[] = {
@@ -13,82 +12,8 @@ static const char* TimingSegmentTypeNames[] = {
     "Tickcount", "Combo", "Speed", "Scroll",   "Fake"};
 XToString(TimingSegmentType);
 
-#define LTCOMPARE(x)                  \
-  if (this->x < other.x) return true; \
-  if (this->x > other.x) return false;
-
-void TimingSegment::Scale(int start, int length, int newLength) {
-  SetRow(ScalePosition(start, length, newLength, this->GetRow()));
-}
-
-void TimingSegment::DebugPrint() const {
-  LOG->Trace("\tTimingSegment(%d [%f])", GetRow(), GetBeat());
-}
-
-void BPMSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %f)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetBPM());
-}
-
-void StopSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %f)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetPause());
-}
-
-void DelaySegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %f)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetPause());
-}
-
-void TimeSignatureSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %d/%d)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetNum(), GetDen());
-}
-
-void WarpSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %d [%f])", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetLengthRows(), GetLengthBeats());
-}
-
-void LabelSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %s)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetLabel().c_str());
-}
-
-void TickcountSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %d)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetTicks());
-}
-
-void ComboSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %d, %d)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetCombo(), GetMissCombo());
-}
-
-void SpeedSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %f, %f, %d)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetRatio(), GetDelay(), GetUnit());
-}
-
-void ScrollSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %f)", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetRatio());
-}
-
-void FakeSegment::DebugPrint() const {
-  LOG->Trace(
-      "\t%s(%d [%f], %d [%f])", TimingSegmentTypeToString(GetType()).c_str(),
-      GetRow(), GetBeat(), GetLengthRows(), GetLengthBeats());
+void TimingSegment::Scale(int start, int length, int new_length) {
+  SetRow(ScalePosition(start, length, new_length, this->GetRow()));
 }
 
 std::string FakeSegment::ToString(int dec) const {
@@ -97,17 +22,17 @@ std::string FakeSegment::ToString(int dec) const {
   return ssprintf(str.c_str(), GetBeat(), GetLength());
 }
 
-void FakeSegment::Scale(int start, int length, int newLength) {
-  float startBeat = GetBeat();
-  float endBeat = startBeat + GetLength();
-  float newStartBeat = ScalePosition(
-      NoteRowToBeat(start), NoteRowToBeat(length), NoteRowToBeat(newLength),
-      startBeat);
-  float newEndBeat = ScalePosition(
-      NoteRowToBeat(start), NoteRowToBeat(length), NoteRowToBeat(newLength),
-      endBeat);
-  SetLength(newEndBeat - newStartBeat);
-  TimingSegment::Scale(start, length, newLength);
+void FakeSegment::Scale(int start, int length, int new_length) {
+  float start_beat = GetBeat();
+  float end_beat = start_beat + GetLength();
+  float new_start_beat = ScalePosition(
+      NoteRowToBeat(start), NoteRowToBeat(length), NoteRowToBeat(new_length),
+      start_beat);
+  float new_end_beat = ScalePosition(
+      NoteRowToBeat(start), NoteRowToBeat(length), NoteRowToBeat(new_length),
+      end_beat);
+  SetLength(new_end_beat - new_start_beat);
+  TimingSegment::Scale(start, length, new_length);
 }
 
 std::string WarpSegment::ToString(int dec) const {
@@ -116,18 +41,18 @@ std::string WarpSegment::ToString(int dec) const {
   return ssprintf(str.c_str(), GetBeat(), GetLength());
 }
 
-void WarpSegment::Scale(int start, int length, int newLength) {
+void WarpSegment::Scale(int start, int length, int new_length) {
   // XXX: this function is duplicated, there should be a better way
-  float startBeat = GetBeat();
-  float endBeat = startBeat + GetLength();
-  float newStartBeat = ScalePosition(
-      NoteRowToBeat(start), NoteRowToBeat(length), NoteRowToBeat(newLength),
-      startBeat);
-  float newEndBeat = ScalePosition(
-      NoteRowToBeat(start), NoteRowToBeat(length), NoteRowToBeat(newLength),
-      endBeat);
-  SetLength(newEndBeat - newStartBeat);
-  TimingSegment::Scale(start, length, newLength);
+  float start_beat = GetBeat();
+  float end_beat = start_beat + GetLength();
+  float new_start_beat = ScalePosition(
+      NoteRowToBeat(start), NoteRowToBeat(length), NoteRowToBeat(new_length),
+      start_beat);
+  float new_end_beat = ScalePosition(
+      NoteRowToBeat(start), NoteRowToBeat(length), NoteRowToBeat(new_length),
+      end_beat);
+  SetLength(new_end_beat - new_start_beat);
+  TimingSegment::Scale(start, length, new_length);
 }
 
 std::string TickcountSegment::ToString(int dec) const {
@@ -190,20 +115,20 @@ std::vector<float> SpeedSegment::GetValues() const {
   return ret;
 }
 
-void SpeedSegment::Scale(int start, int oldLength, int newLength) {
+void SpeedSegment::Scale(int start, int old_length, int new_length) {
   if (GetUnit() == 0) {
     // XXX: this function is duplicated, there should be a better way
-    float startBeat = GetBeat();
-    float endBeat = startBeat + GetDelay();
-    float newStartBeat = ScalePosition(
-        NoteRowToBeat(start), NoteRowToBeat(oldLength),
-        NoteRowToBeat(newLength), startBeat);
-    float newEndBeat = ScalePosition(
-        NoteRowToBeat(start), NoteRowToBeat(oldLength),
-        NoteRowToBeat(newLength), endBeat);
-    SetDelay(newEndBeat - newStartBeat);
+    float start_beat = GetBeat();
+    float end_beat = start_beat + GetDelay();
+    float new_start_beat = ScalePosition(
+        NoteRowToBeat(start), NoteRowToBeat(old_length),
+        NoteRowToBeat(new_length), start_beat);
+    float new_end_beat = ScalePosition(
+        NoteRowToBeat(start), NoteRowToBeat(old_length),
+        NoteRowToBeat(new_length), end_beat);
+    SetDelay(new_end_beat - new_start_beat);
   }
-  TimingSegment::Scale(start, oldLength, newLength);
+  TimingSegment::Scale(start, old_length, new_length);
 }
 
 std::string ScrollSegment::ToString(int dec) const {

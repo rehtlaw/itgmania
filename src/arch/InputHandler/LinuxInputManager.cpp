@@ -1,5 +1,8 @@
 #include "LinuxInputManager.h"
 
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -11,23 +14,17 @@
 #include "RageInput.h"  // g_sInputDrivers g_sInputDeviceOrder
 #include "RageLog.h"
 
-#if defined(HAVE_DIRENT_H)
-#include <dirent.h>
-#endif
-
-#if defined(HAVE_FCNTL_H)
-#include <fcntl.h>
-#endif
-
-#include <errno.h>
+// Our DeviceButton KEY_* conflicts with linux/input.h KEY_*
+// clang-format off
 #include <linux/input.h>
+// clang-format on
 
-std::string getDevice(std::string inputDir, std::string type) {
+std::string getDevice(std::string input_dir, std::string type) {
   std::string result = "";
-  DIR* dir = opendir(inputDir.c_str());
+  DIR* dir = opendir(input_dir.c_str());
   if (dir == nullptr) {
     LOG->Warn(
-        "LinuxInputManager: Couldn't open %s: %s.", inputDir.c_str(),
+        "LinuxInputManager: Couldn't open %s: %s.", input_dir.c_str(),
         strerror(errno));
     return "";
   }
@@ -44,25 +41,22 @@ std::string getDevice(std::string inputDir, std::string type) {
   return result;
 }
 
-static bool cmpDevices(std::string a, std::string b) { return a < b; }
-
 LinuxInputManager::LinuxInputManager() {
-  m_bEventEnabled =
+  event_enabled_ =
       g_sInputDrivers.Get().find("LinuxEvent") != std::string::npos;
-  m_bJoystickEnabled =
+  joystick_enabled_ =
       g_sInputDrivers.Get().find("LinuxJoystick") != std::string::npos;
   // HACK: If empty, assume both are enabled
   if (g_sInputDrivers.Get() == "") {
-    m_bEventEnabled = true;
-    m_bJoystickEnabled = true;
+    event_enabled_ = true;
+    joystick_enabled_ = true;
   }
 
-  m_EventDriver = nullptr;
-  m_JoystickDriver = nullptr;
+  joystick_driver_ = nullptr;
 
   // XXX: Can I use RageFile for this?
-  DIR* sysClassInput = opendir("/sys/class/input");
-  if (sysClassInput == nullptr) {
+  DIR* sys_class_input = opendir("/sys/class/input");
+  if (sys_class_input == nullptr) {
     // XXX: Probably should throw a Dialog. But Linux doesn't have a
     // DialogDriver yet so eh.
     LOG->Warn(
@@ -72,128 +66,126 @@ LinuxInputManager::LinuxInputManager() {
   }
 
   struct dirent* d;
-  while ((d = readdir(sysClassInput)) != nullptr) {
+  while ((d = readdir(sys_class_input)) != nullptr) {
     if (strncmp("input", d->d_name, 5) != 0) {
       continue;
     }
 
-    std::string dName = std::string("/sys/class/input/") + d->d_name;
+    std::string d_name = std::string("/sys/class/input/") + d->d_name;
 
-    bool bEventPresent = getDevice(dName, "event") != "";
-    if (m_bEventEnabled && bEventPresent) {
-      m_vsPendingEventDevices.push_back(dName);
+    bool event_present = getDevice(d_name, "event") != "";
+    if (event_enabled_ && event_present) {
+      pending_event_devices_.push_back(d_name);
       continue;
     }
 
-    bool bJoystickPresent = getDevice(dName, "js") != "";
-    if (m_bJoystickEnabled && bJoystickPresent) {
-      m_vsPendingJoystickDevices.push_back(dName);
+    bool joystick_present = getDevice(d_name, "js") != "";
+    if (joystick_enabled_ && joystick_present) {
+      pending_joystick_devices_.push_back(d_name);
       continue;
     }
 
-    if (!bEventPresent && !bJoystickPresent) {
+    if (!event_present && !joystick_present) {
       LOG->Info(
           "LinuxInputManager: %s seems to have no eventNN or jsNN.",
-          dName.c_str());
+          d_name.c_str());
     }
   }
 
   // use Presort to sort the devices by unique location (like USB port/hub
   // number.)
-  PresortPhysical(m_vsPendingEventDevices, "event");
-  PresortPhysical(m_vsPendingJoystickDevices, "js");
+  PresortPhysical(pending_event_devices_, "event");
+  PresortPhysical(pending_joystick_devices_, "js");
 
-  closedir(sysClassInput);
+  closedir(sys_class_input);
 }
 
 LinuxInputManager::~LinuxInputManager() {}
 
 static bool presort_cmpDevices(LinuxInputSort a, LinuxInputSort b) {
-  return a.UniqueString < b.UniqueString;
+  return a.unique_string_ < b.unique_string_;
 }
 
 void LinuxInputManager::PresortPhysical(
-    std::vector<std::string>& sortingArray, std::string sortBy) {
-  m_vPreSort.clear();
+    std::vector<std::string>& sorting_array, std::string sort_by) {
+  pre_sort_.clear();
 
-  for (std::string& dev : sortingArray) {
+  for (std::string& dev : sorting_array) {
     LinuxInputSort entry;
 
-    entry.DeviceName = dev;
-    entry.UniqueString = "";
+    entry.device_name_ = dev;
+    entry.unique_string_ = "";
 
-    int m_iFD = open(getDevice(dev, sortBy.c_str()).c_str(), O_RDWR);
+    int fd = open(getDevice(dev, sort_by.c_str()).c_str(), O_RDWR);
 
-    if (m_iFD >= 0) {
-      char szLocation[1024];
+    if (fd >= 0) {
+      char location[1024];
 
       // EVIOCGPHYS can return values like "usb-0000:0d:00.3-4"
       // telling us where the device is located physically on the computer.
-      if (ioctl(m_iFD, EVIOCGPHYS(sizeof(szLocation)), szLocation) != -1) {
-        entry.UniqueString += szLocation;
+      if (ioctl(fd, EVIOCGPHYS(sizeof(location)), location) != -1) {
+        entry.unique_string_ += location;
       }
 
-      close(m_iFD);
+      close(fd);
     }
 
     // in the event we didn't get a unique location from ioctl
     // default to the name so that sorting by number still works as intended.
-    entry.UniqueString += entry.DeviceName;
+    entry.unique_string_ += entry.device_name_;
 
-    m_vPreSort.push_back(entry);
+    pre_sort_.push_back(entry);
   }
 
-  std::sort(m_vPreSort.begin(), m_vPreSort.end(), presort_cmpDevices);
+  std::sort(pre_sort_.begin(), pre_sort_.end(), presort_cmpDevices);
 
-  sortingArray.clear();
+  sorting_array.clear();
 
-  for (LinuxInputSort& dev : m_vPreSort) {
+  for (LinuxInputSort& dev : pre_sort_) {
     // LOG->Info("%s -> %s", dev.DeviceName.c_str(), dev.UniqueString.c_str());
-    sortingArray.push_back(dev.DeviceName);
+    sorting_array.push_back(dev.device_name_);
   }
 }
 
 void LinuxInputManager::InitDriver(InputHandler_Linux_Event* driver) {
-  m_EventDriver = driver;
+  for (std::string& dev : pending_event_devices_) {
+    std::string dev_file = getDevice(dev, "event");
+    ASSERT(dev_file != "");
 
-  for (std::string& dev : m_vsPendingEventDevices) {
-    std::string devFile = getDevice(dev, "event");
-    ASSERT(devFile != "");
-
-    if (!driver->TryDevice(devFile) && m_bJoystickEnabled &&
+    if (!driver->TryDevice(dev_file) && joystick_enabled_ &&
         getDevice(dev, "js") != "") {
-      m_vsPendingJoystickDevices.push_back(dev);
+      pending_joystick_devices_.push_back(dev);
     }
   }
-  if (m_JoystickDriver != nullptr) {
-    InitDriver(m_JoystickDriver);
+  if (joystick_driver_ != nullptr) {
+    InitDriver(joystick_driver_);
   }
 
-  m_vsPendingEventDevices.clear();
+  pending_event_devices_.clear();
 }
 
 void LinuxInputManager::InitDriver(InputHandler_Linux_Joystick* driver) {
-  m_JoystickDriver = driver;
+  joystick_driver_ = driver;
   // Discard all the joystick devices if they were assigned manually via
   // 	InputDeviceOrder
   if (g_sInputDeviceOrder.Get() != "") {
-    m_vsPendingJoystickDevices.clear();
+    pending_joystick_devices_.clear();
   }
 
-  for (std::string& dev : m_vsPendingJoystickDevices) {
-    std::string devFile = getDevice(dev, "js");
-    ASSERT(devFile != "");
+  for (std::string& dev : pending_joystick_devices_) {
+    std::string dev_file = getDevice(dev, "js");
+    ASSERT(dev_file != "");
 
-    driver->TryDevice(devFile);
+    driver->TryDevice(dev_file);
   }
 
   // If any, add the manually specified devices via InputDeviceOrder
-  std::vector<std::string> fixedDevices;
-  split(g_sInputDeviceOrder, ",", fixedDevices, true);
+  std::vector<std::string> fixed_devices;
+  split(g_sInputDeviceOrder, ",", fixed_devices, true);
 
-  for (std::string dev : fixedDevices) {
-    std::string devFile = dev;
-    driver->TryDevice(devFile);
+  for (std::string dev : fixed_devices) {
+    std::string dev_file = dev;
+    driver->TryDevice(dev_file);
   }
 }
 

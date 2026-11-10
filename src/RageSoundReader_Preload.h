@@ -13,15 +13,15 @@ class RageSoundReader_Preload : public RageSoundReader {
   RageSoundReader_Preload();
   /* Return true if the sound has been preloaded, in which case source will
    * be deleted.  Otherwise, return false. */
-  bool Open(RageSoundReader* pSource);
+  bool Open(RageSoundReader* source);
   int GetLength() const;
   int GetLength_Fast() const;
-  int SetPosition(int iFrame);
-  int Read(float* pBuffer, int iLength);
-  int GetSampleRate() const { return m_iSampleRate; }
-  unsigned GetNumChannels() const { return m_iChannels; }
+  int SetPosition(int frame);
+  int Read(float* buffer, int length);
+  int GetSampleRate() const { return sample_rate_; }
+  unsigned GetNumChannels() const { return channels_; }
   int GetNextSourceFrame() const;
-  float GetStreamToSourceRatio() const { return m_fRate; }
+  float GetStreamToSourceRatio() const { return rate_; }
   std::string GetError() const { return ""; }
 
   /* Return the total number of copies of this sound.  (If 1 is returned,
@@ -32,20 +32,20 @@ class RageSoundReader_Preload : public RageSoundReader {
   ~RageSoundReader_Preload() {}
 
   /* Attempt to preload a sound.  pSound must be rewound. */
-  static bool PreloadSound(RageSoundReader*& pSound);
+  static bool PreloadSound(RageSoundReader*& sound);
 
  private:
-  AutoPtrCopyOnWrite<std::string> m_Buffer;
-  bool m_bBufferIs16Bit;
+  AutoPtrCopyOnWrite<std::string> buffer_;
+  bool buffer_is16_bit_;
 
   /* Bytes: */
-  int m_iPosition;
+  int position_;
 
   int GetTotalFrames() const;
 
-  int m_iSampleRate;
-  unsigned m_iChannels;
-  float m_fRate;
+  int sample_rate_;
+  unsigned channels_;
+  float rate_;
 };
 
 #endif

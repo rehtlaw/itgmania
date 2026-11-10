@@ -105,32 +105,6 @@ float NoteTypeToBeat(NoteType nt) {
   }
 }
 
-int NoteTypeToRow(NoteType nt) {
-  switch (nt) {
-    case NOTE_TYPE_4TH:
-      return 48;
-    case NOTE_TYPE_8TH:
-      return 24;
-    case NOTE_TYPE_12TH:
-      return 16;
-    case NOTE_TYPE_16TH:
-      return 12;
-    case NOTE_TYPE_24TH:
-      return 8;
-    case NOTE_TYPE_32ND:
-      return 6;
-    case NOTE_TYPE_48TH:
-      return 4;
-    case NOTE_TYPE_64TH:
-      return 3;
-    case NOTE_TYPE_192ND:
-    case NoteType_Invalid:
-      return 1;
-    default:
-      FAIL_M("Invalid note type found: cannot convert to row.");
-  }
-}
-
 /**
  * @brief The number of beats per measure.
  *
@@ -170,28 +144,15 @@ NoteType GetNoteType(int row) {
   }
 };
 
-NoteType BeatToNoteType(float fBeat) {
-  return GetNoteType(BeatToNoteRow(fBeat));
-}
-/**
- * @brief Determine if the row has a particular type of quantized note.
- * @param row the row in the Steps.
- * @param t the quantized NoteType to check for.
- * @return true if the NoteType is t, false otherwise.
- */
-bool IsNoteOfType(int row, NoteType t) { return GetNoteType(row) == t; }
+NoteType BeatToNoteType(float beat) { return GetNoteType(BeatToNoteRow(beat)); }
 
 XNode* TapNoteResult::CreateNode() const {
   XNode* p = new XNode("TapNoteResult");
 
-  p->AppendAttr("TapNoteScore", TapNoteScoreToString(tns));
-  p->AppendAttr("TapNoteOffset", fTapNoteOffset);
+  p->AppendAttr("TapNoteScore", TapNoteScoreToString(tns_));
+  p->AppendAttr("TapNoteOffset", tap_note_offset_);
 
   return p;
-}
-
-void TapNoteResult::LoadFromNode(const XNode* pNode) {
-  FAIL_M("TapNoteResult::LoadFromNode() is not implemented");
 }
 
 XNode* HoldNoteResult::CreateNode() const {
@@ -199,25 +160,17 @@ XNode* HoldNoteResult::CreateNode() const {
   return new XNode("HoldNoteResult");
 }
 
-void HoldNoteResult::LoadFromNode(const XNode* pNode) {
-  FAIL_M("HoldNoteResult::LoadFromNode() is not implemented");
-}
-
 XNode* TapNote::CreateNode() const {
   XNode* p = new XNode("TapNote");
 
-  p->AppendChild(result.CreateNode());
-  p->AppendChild(HoldResult.CreateNode());
+  p->AppendChild(result_.CreateNode());
+  p->AppendChild(hold_result_.CreateNode());
 
   return p;
 }
 
-void TapNote::LoadFromNode(const XNode* pNode) {
-  FAIL_M("TapNote::LoadFromNode() is not implemented");
-}
-
 float HoldNoteResult::GetLastHeldBeat() const {
-  return NoteRowToBeat(iLastHeldRow);
+  return NoteRowToBeat(last_held_row_);
 }
 
 // lua start
@@ -226,10 +179,10 @@ float HoldNoteResult::GetLastHeldBeat() const {
 /** @brief Allow Lua to have access to the TapNoteResult. */
 class LunaTapNoteResult : public Luna<TapNoteResult> {
  public:
-  DEFINE_METHOD(GetTapNoteScore, tns);
-  DEFINE_METHOD(GetTapNoteOffset, fTapNoteOffset);
-  DEFINE_METHOD(GetHidden, bHidden);
-  DEFINE_METHOD(GetHeld, bHeld);
+  DEFINE_METHOD(GetTapNoteScore, tns_);
+  DEFINE_METHOD(GetTapNoteOffset, tap_note_offset_);
+  DEFINE_METHOD(GetHidden, hidden_);
+  DEFINE_METHOD(GetHeld, held_);
 
   LunaTapNoteResult() {
     ADD_METHOD(GetTapNoteScore);
@@ -243,14 +196,14 @@ LUA_REGISTER_CLASS(TapNoteResult)
 /** @brief Allow Lua to have access to the HoldNoteResult. */
 class LunaHoldNoteResult : public Luna<HoldNoteResult> {
  public:
-  DEFINE_METHOD(GetHoldNoteScore, hns);
-  DEFINE_METHOD(GetLife, fLife);
-  DEFINE_METHOD(GetOverlappedTime, fOverlappedTime);
+  DEFINE_METHOD(GetHoldNoteScore, hns_);
+  DEFINE_METHOD(GetLife, life_);
+  DEFINE_METHOD(GetOverlappedTime, overlapped_time_);
   DEFINE_METHOD(GetLastHeldBeat, GetLastHeldBeat());
-  DEFINE_METHOD(GetCheckpointsHit, iCheckpointsHit);
-  DEFINE_METHOD(GetCheckpointsMissed, iCheckpointsMissed);
-  DEFINE_METHOD(GetHeld, bHeld);
-  DEFINE_METHOD(GetActive, bActive);
+  DEFINE_METHOD(GetCheckpointsHit, checkpoints_hit_);
+  DEFINE_METHOD(GetCheckpointsMissed, checkpoints_missed_);
+  DEFINE_METHOD(GetHeld, held_);
+  DEFINE_METHOD(GetActive, active_);
 
   LunaHoldNoteResult() {
     ADD_METHOD(GetHoldNoteScore);
@@ -268,23 +221,23 @@ LUA_REGISTER_CLASS(HoldNoteResult)
 /** @brief Allow Lua to have access to the TapNote. */
 class LunaTapNote : public Luna<TapNote> {
  public:
-  DEFINE_METHOD(GetTapNoteType, type);
-  DEFINE_METHOD(GetTapNoteSubType, subType);
-  DEFINE_METHOD(GetTapNoteSource, source);
-  DEFINE_METHOD(GetPlayerNumber, pn);
-  DEFINE_METHOD(GetAttackModifiers, sAttackModifiers);
-  DEFINE_METHOD(GetAttackDuration, fAttackDurationSeconds);
-  DEFINE_METHOD(GetKeysoundIndex, iKeysoundIndex);
+  DEFINE_METHOD(GetTapNoteType, type_);
+  DEFINE_METHOD(GetTapNoteSubType, sub_type_);
+  DEFINE_METHOD(GetTapNoteSource, source_);
+  DEFINE_METHOD(GetPlayerNumber, pn_);
+  DEFINE_METHOD(GetAttackModifiers, attack_modifiers_);
+  DEFINE_METHOD(GetAttackDuration, attack_duration_seconds_);
+  DEFINE_METHOD(GetKeysoundIndex, keysound_index_);
   static int GetHoldDuration(T* p, lua_State* L) {
-    lua_pushnumber(L, NoteRowToBeat(p->iDuration));
+    lua_pushnumber(L, NoteRowToBeat(p->duration_));
     return 1;
   }
   static int GetTapNoteResult(T* p, lua_State* L) {
-    p->result.PushSelf(L);
+    p->result_.PushSelf(L);
     return 1;
   }
   static int GetHoldNoteResult(T* p, lua_State* L) {
-    p->HoldResult.PushSelf(L);
+    p->hold_result_.PushSelf(L);
     return 1;
   }
 

@@ -18,27 +18,25 @@
 
 #include "RageFile.h"
 
-void MsdFile::AddParam(const char* buf, int len) {
-  values.back().params.push_back(std::string(buf, len));
+void MsdFile::AddParam(const std::string& s) {
+  values_.back().params_.push_back(s);
 }
 
 void MsdFile::AddValue() /* (no extra charge) */
 {
-  values.push_back(value_t());
-  values.back().params.reserve(32);
+  values_.push_back(value_t());
+  values_.back().params_.reserve(32);
 }
 
-void MsdFile::ReadBuf(const char* buf, int len, bool bUnescape) {
-  values.reserve(64);
+void MsdFile::ReadBuf(const char* buf, int len, bool unescape) {
+  values_.reserve(64);
 
-  bool ReadingValue = false;
+  bool reading_value = false;
   int i = 0;
-  char* cProcessed = new char[len];
-  int iProcessedLen = -1;
+  std::string cur;
   while (i < len) {
+    // Lines beginning with two slashes are comments.
     if (i + 1 < len && buf[i] == '/' && buf[i + 1] == '/') {
-      /* Skip a comment entirely; don't copy the comment to the value/parameter
-       */
       do {
         i++;
       } while (i < len && buf[i] != '\n');
@@ -46,52 +44,48 @@ void MsdFile::ReadBuf(const char* buf, int len, bool bUnescape) {
       continue;
     }
 
-    if (ReadingValue && buf[i] == '#') {
-      /* Unfortunately, many of these files are missing ;'s.
-       * If we get a # when we thought we were inside a value, assume we
-       * missed the ;.  Back up and end the value. */
-      // Make sure this # is the first non-whitespace character on the line.
-      bool FirstChar = true;
-      int j = iProcessedLen;
-      while (j > 0 && cProcessed[j - 1] != '\r' && cProcessed[j - 1] != '\n') {
-        if (cProcessed[j - 1] == ' ' || cProcessed[j - 1] == '\t') {
+    if (reading_value && buf[i] == '#') {
+      /* Unfortunately, many of these files are missing ;'s. If we get a # as
+       * the first non-whitespace char in a line when we thought we were inside
+       * a value, assume we missed the ;. Back up and end the value. */
+      bool first_char = true;
+      size_t j = cur.size();
+      while (j > 0 && cur[j - 1] != '\r' && cur[j - 1] != '\n') {
+        if (cur[j - 1] == ' ' || cur[j - 1] == '\t') {
           --j;
           continue;
         }
 
-        FirstChar = false;
+        first_char = false;
         break;
       }
 
-      if (!FirstChar) {
+      if (!first_char) {
         /* We're not the first char on a line.  Treat it as if it were a normal
          * character. */
-        cProcessed[iProcessedLen++] = buf[i++];
+        cur.push_back(buf[i++]);
         continue;
       }
 
       /* Skip newlines and whitespace before adding the value. */
-      iProcessedLen = j;
-      while (iProcessedLen > 0 && (cProcessed[iProcessedLen - 1] == '\r' ||
-                                   cProcessed[iProcessedLen - 1] == '\n' ||
-                                   cProcessed[iProcessedLen - 1] == ' ' ||
-                                   cProcessed[iProcessedLen - 1] == '\t')) {
-        --iProcessedLen;
+      while (!cur.empty() && (cur.back() == '\r' || cur.back() == '\n' ||
+                              cur.back() == ' ' || cur.back() == '\t')) {
+        cur.pop_back();
       }
 
-      AddParam(cProcessed, iProcessedLen);
-      iProcessedLen = 0;
-      ReadingValue = false;
+      AddParam(cur);
+      cur.clear();
+      reading_value = false;
     }
 
     /* # starts a new value. */
-    if (!ReadingValue && buf[i] == '#') {
+    if (!reading_value && buf[i] == '#') {
       AddValue();
-      ReadingValue = true;
+      reading_value = true;
     }
 
-    if (!ReadingValue) {
-      if (bUnescape && buf[i] == '\\') {
+    if (!reading_value) {
+      if (unescape && buf[i] == '\\') {
         i += 2;
       } else {
         ++i;
@@ -100,20 +94,20 @@ void MsdFile::ReadBuf(const char* buf, int len, bool bUnescape) {
     }
 
     /* : and ; end the current param, if any. */
-    if (iProcessedLen != -1 && (buf[i] == ':' || buf[i] == ';')) {
-      AddParam(cProcessed, iProcessedLen);
+    if (buf[i] == ':' || buf[i] == ';') {
+      AddParam(cur);
     }
 
     /* # and : begin new params. */
     if (buf[i] == '#' || buf[i] == ':') {
       ++i;
-      iProcessedLen = 0;
+      cur.clear();
       continue;
     }
 
     /* ; ends the current value. */
     if (buf[i] == ';') {
-      ReadingValue = false;
+      reading_value = false;
       ++i;
       continue;
     }
@@ -123,60 +117,71 @@ void MsdFile::ReadBuf(const char* buf, int len, bool bUnescape) {
      */
     if (buf[i] == '\\' && i < len) {
       // If we're escaping the next character, skip the '\\'
-      if (bUnescape) {
+      if (unescape) {
         ++i;
       }
-      // Otherwise, add the '\\' to cProcessed here, so that
-      // whatever character is coming next stays escaped in
-      // the resulting value/parameter string
-      // (and most importantly, it doesn't get parsed as a control character)
-      // on the next iteration
+      // Otherwise, add the '\\' here, so that whatever character is coming next
+      // stays escaped (and doesn't get parsed as a control character).
       else {
-        cProcessed[iProcessedLen++] = buf[i++];
+        cur.push_back(buf[i++]);
       }
+
+      if (i < len) {
+        cur.push_back(buf[i++]);
+      }
+      continue;
     }
 
-    if (i < len) {
-      cProcessed[iProcessedLen++] = buf[i++];
+    // Add everything up to next special character(s).
+    const int start = i;
+    while (i < len) {
+      const char c = buf[i];
+      if (c == '#' || c == ':' || c == ';' || c == '\\') {
+        break;
+      }
+      if (c == '/' && i + 1 < len && buf[i + 1] == '/') {
+        break;
+      }
+      ++i;
     }
+    // memcpy is faster than appending one at a time.
+    cur.append(buf + start, i - start);
   }
 
   /* Add any unterminated value at the very end. */
-  if (ReadingValue) {
-    AddParam(cProcessed, iProcessedLen);
+  if (reading_value) {
+    AddParam(cur);
   }
-
-  delete[] cProcessed;
 }
 
 // returns true if successful, false otherwise
-bool MsdFile::ReadFile(std::string sNewPath, bool bUnescape) {
-  error = "";
+bool MsdFile::ReadFile(std::string new_path, bool unescape) {
+  error_ = "";
 
   RageFile f;
   /* Open a file. */
-  if (!f.Open(sNewPath)) {
-    error = f.GetError();
+  if (!f.Open(new_path)) {
+    error_ = f.GetError();
     return false;
   }
 
   // allocate a string to hold the file
-  std::string FileString;
-  FileString.reserve(f.GetFileSize());
+  std::string file_string;
+  file_string.reserve(f.GetFileSize());
 
-  int iBytesRead = f.Read(FileString);
-  if (iBytesRead == -1) {
-    error = f.GetError();
+  int bytes_read = f.Read(file_string);
+  if (bytes_read == -1) {
+    error_ = f.GetError();
     return false;
   }
 
-  ReadBuf(FileString.c_str(), iBytesRead, bUnescape);
+  ReadBuf(file_string.c_str(), bytes_read, unescape);
 
   return true;
 }
 
-void MsdFile::ReadFromString(const std::string& sString, bool bUnescape) {
-  ReadBuf(sString.c_str(), sString.size(), bUnescape);
+void MsdFile::ReadFromString(const std::string& string, bool unescape) {
+  ReadBuf(string.c_str(), string.size(), unescape);
 }
 
 std::string MsdFile::GetParam(unsigned val, unsigned par) const {
@@ -184,7 +189,7 @@ std::string MsdFile::GetParam(unsigned val, unsigned par) const {
     return std::string();
   }
 
-  return values[val].params[par];
+  return values_[val].params_[par];
 }
 
 /*

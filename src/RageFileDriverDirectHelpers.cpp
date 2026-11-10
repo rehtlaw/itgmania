@@ -18,21 +18,19 @@
 #include <io.h>
 // clang-format on
 #else
-#if defined(HAVE_DIRENT_H)
 #include <dirent.h>
 #endif
-#endif
 
-std::string DoPathReplace(const std::string& sPath) {
-  std::string TempPath = sPath;
-  return TempPath;
+std::string DoPathReplace(const std::string& path) {
+  std::string temp_path = path;
+  return temp_path;
 }
 
 #if defined(_WIN32)
 static bool WinMoveFileInternal(
-    const std::string& sOldPath, const std::string& sNewPath) {
+    const std::string& old_path, const std::string& new_path) {
   if (MoveFileEx(
-          sOldPath.c_str(), sNewPath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+          old_path.c_str(), new_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
     return true;
   }
 
@@ -58,7 +56,7 @@ static bool WinMoveFileInternal(
   if (err) {
     // Log the error with the specific error code
     WARN(ssprintf(
-        "MoveFileEx(%s, %s) failed: %lu", sOldPath.c_str(), sNewPath.c_str(),
+        "MoveFileEx(%s, %s) failed: %lu", old_path.c_str(), new_path.c_str(),
         err));
 
     // Check if the error is related to the file not existing
@@ -67,41 +65,41 @@ static bool WinMoveFileInternal(
     }
   }
 
-  if (!DeleteFile(sNewPath.c_str())) {
+  if (!DeleteFile(new_path.c_str())) {
     return false;
   }
 
-  return !!MoveFile(sOldPath.c_str(), sNewPath.c_str());
+  return !!MoveFile(old_path.c_str(), new_path.c_str());
 }
 
-bool WinMoveFile(std::string sOldPath, std::string sNewPath) {
-  if (WinMoveFileInternal(DoPathReplace(sOldPath), DoPathReplace(sNewPath))) {
+bool WinMoveFile(std::string old_path, std::string new_path) {
+  if (WinMoveFileInternal(DoPathReplace(old_path), DoPathReplace(new_path))) {
     return true;
   }
   if (GetLastError() != ERROR_ACCESS_DENIED) {
     return false;
   }
   /* Try turning off the read-only bit on the file we're overwriting. */
-  SetFileAttributes(DoPathReplace(sNewPath).c_str(), FILE_ATTRIBUTE_NORMAL);
+  SetFileAttributes(DoPathReplace(new_path).c_str(), FILE_ATTRIBUTE_NORMAL);
 
-  return WinMoveFileInternal(DoPathReplace(sOldPath), DoPathReplace(sNewPath));
+  return WinMoveFileInternal(DoPathReplace(old_path), DoPathReplace(new_path));
 }
 #endif
 
 /* mkdir -p.  Doesn't fail if Path already exists and is a directory. */
-bool CreateDirectories(std::string Path) {
+bool CreateDirectories(std::string path) {
   // XXX: handle "//foo/bar" paths in Windows
   std::vector<std::string> parts;
   std::string curpath;
 
   // If Path is absolute, add the initial slash ("ignore empty" will remove it).
-  if (Left(Path, 1) == "/") {
+  if (Left(path, 1) == "/") {
     curpath = "/";
   }
 
   // Ignore empty, so eg. "/foo/bar//baz" doesn't try to create "/foo/bar"
   // twice.
-  split(Path, "/", parts, true);
+  split(path, "/", parts, true);
 
   for (unsigned i = 0; i < parts.size(); ++i) {
     if (i) {
@@ -153,56 +151,56 @@ bool CreateDirectories(std::string Path) {
   return true;
 }
 
-DirectFilenameDB::DirectFilenameDB(std::string root_) {
-  ExpireSeconds = 30;
-  SetRoot(root_);
+DirectFilenameDB::DirectFilenameDB(std::string root) {
+  expire_seconds_ = 30;
+  SetRoot(root);
 }
 
-void DirectFilenameDB::SetRoot(std::string root_) {
-  root = root_;
+void DirectFilenameDB::SetRoot(std::string root) {
+  root_ = root;
 
   // "\abcd\" -> "/abcd/":
-  Replace(root, "\\", "/");
+  Replace(root_, "\\", "/");
 
   // "/abcd/" -> "/abcd":
-  if (Right(root, 1) == "/") {
-    root.erase(root.size() - 1, 1);
+  if (Right(root_, 1) == "/") {
+    root_.erase(root_.size() - 1, 1);
   }
 }
 
-void DirectFilenameDB::CacheFile(const std::string& sPath) {
-  CHECKPOINT_M(root + sPath);
-  std::string sDir = Dirname(sPath);
-  FileSet* pFileSet = GetFileSet(sDir, false);
-  if (pFileSet == nullptr) {
+void DirectFilenameDB::CacheFile(const std::string& path) {
+  CHECKPOINT_M(root_ + path);
+  std::string dir = Dirname(path);
+  FileSet* file_set = GetFileSet(dir, false);
+  if (file_set == nullptr) {
     // This directory isn't cached so do nothing.
-    m_Mutex.Unlock();  // Locked by GetFileSet()
+    mutex_.Unlock();  // Locked by GetFileSet()
     return;
   }
-  while (!pFileSet->m_bFilled) {
-    m_Mutex.Wait();
+  while (!file_set->filled_) {
+    mutex_.Wait();
   }
 
 #if defined(_WIN32)
   WIN32_FIND_DATA fd;
-  HANDLE hFind = DoFindFirstFile((root + sPath).c_str(), &fd);
-  if (hFind == INVALID_HANDLE_VALUE) {
-    m_Mutex.Unlock();  // Locked by GetFileSet()
+  HANDLE find_handle = DoFindFirstFile((root_ + path).c_str(), &fd);
+  if (find_handle == INVALID_HANDLE_VALUE) {
+    mutex_.Unlock();  // Locked by GetFileSet()
     return;
   }
   File f(fd.cFileName);
-  f.dir = !!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
-  f.size = static_cast<int64_t>(fd.nFileSizeHigh) << 32 | fd.nFileSizeLow;
-  f.hash = static_cast<int64_t>(fd.ftLastWriteTime.dwHighDateTime) << 32 |
-           fd.ftLastWriteTime.dwLowDateTime;
+  f.dir_ = !!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+  f.size_ = static_cast<int64_t>(fd.nFileSizeHigh) << 32 | fd.nFileSizeLow;
+  f.hash_ = static_cast<int64_t>(fd.ftLastWriteTime.dwHighDateTime) << 32 |
+            fd.ftLastWriteTime.dwLowDateTime;
 
-  pFileSet->files.insert(f);
-  FindClose(hFind);
+  file_set->files_.insert(f);
+  FindClose(find_handle);
 #else
-  File f(Basename(sPath));
+  File f(Basename(path));
 
   struct stat st;
-  if (DoStat((root + sPath).c_str(), &st) == -1) {
+  if (DoStat((root_ + path).c_str(), &st) == -1) {
     if (errno != ENOENT) {
       // Warn in this case since this is unexpected (maybe due to some actual
       // filesystem issues like perms/long paths/etc).
@@ -210,45 +208,46 @@ void DirectFilenameDB::CacheFile(const std::string& sPath) {
       // intentionally on Ctrl+Shift+R reloads/using the tempfile + rename
       // flow, etc) so we don't want to log that as a warning.
       WARN(ssprintf(
-          "Couldn't stat '%s' while caching file metadata: %s", sPath.c_str(),
+          "Couldn't stat '%s' while caching file metadata: %s", path.c_str(),
           strerror(errno)));
     }
     // Remove any old cached records and return early so we con't insert
     // any bad metadata for a file that doesn't exist.
-    pFileSet->files.erase(f);
-    m_Mutex.Unlock();  // Locked by GetFileSet()
+    file_set->files_.erase(f);
+    mutex_.Unlock();  // Locked by GetFileSet()
     return;
   } else {
-    f.dir = S_ISDIR(st.st_mode);
-    f.size = static_cast<int>(st.st_size);
-    f.hash = st.st_mtime;
+    f.dir_ = S_ISDIR(st.st_mode);
+    f.size_ = static_cast<int>(st.st_size);
+    f.hash_ = st.st_mtime;
   }
 
-  pFileSet->files.insert(f);
+  file_set->files_.insert(f);
 #endif
-  m_Mutex.Unlock();  // Locked by GetFileSet()
+  mutex_.Unlock();  // Locked by GetFileSet()
 }
 
-void DirectFilenameDB::PopulateFileSet(FileSet& fs, const std::string& path) {
-  std::string sPath = path;
+void DirectFilenameDB::PopulateFileSet(
+    FileSet& fs, const std::string& raw_path) {
+  std::string path = raw_path;
 
   // Resolve path cases (path/Path -> PATH/path).
-  ResolvePath(sPath);
+  ResolvePath(path);
 
-  fs.age.GetDeltaTime();  // reset
-  fs.files.clear();
+  fs.age_.GetDeltaTime();  // reset
+  fs.files_.clear();
 
 #if defined(_WIN32)
   WIN32_FIND_DATA fd;
 
-  if (sPath.size() > 0 && Right(sPath, 1) == "/") {
-    sPath.erase(sPath.size() - 1);
+  if (path.size() > 0 && Right(path, 1) == "/") {
+    path.erase(path.size() - 1);
   }
 
-  HANDLE hFind = DoFindFirstFile((root + sPath + "/*").c_str(), &fd);
-  CHECKPOINT_M(root + sPath + "/*");
+  HANDLE find_handle = DoFindFirstFile((root_ + path + "/*").c_str(), &fd);
+  CHECKPOINT_M(root_ + path + "/*");
 
-  if (hFind == INVALID_HANDLE_VALUE) {
+  if (find_handle == INVALID_HANDLE_VALUE) {
     return;
   }
 
@@ -259,13 +258,13 @@ void DirectFilenameDB::PopulateFileSet(FileSet& fs, const std::string& path) {
 
     File f;
     f.SetName(fd.cFileName);
-    f.dir = !!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
-    f.size = fd.nFileSizeLow;
-    f.hash = fd.ftLastWriteTime.dwLowDateTime;
+    f.dir_ = !!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+    f.size_ = fd.nFileSizeLow;
+    f.hash_ = fd.ftLastWriteTime.dwLowDateTime;
 
-    fs.files.insert(f);
-  } while (FindNextFile(hFind, &fd));
-  FindClose(hFind);
+    fs.files_.insert(f);
+  } while (FindNextFile(find_handle, &fd));
+  FindClose(find_handle);
 #else
   /* Ugly: POSIX threads are not guaranteed to have per-thread cwds, and only
    * a few systems have openat() or equivalent; one or the other is needed
@@ -274,44 +273,44 @@ void DirectFilenameDB::PopulateFileSet(FileSet& fs, const std::string& path) {
    * for each file.  This isn't a major issue, since most large directory
    * scans are I/O-bound. */
 
-  DIR* pDir = opendir((root + sPath).c_str());
-  if (pDir == nullptr) {
+  DIR* dir = opendir((root_ + path).c_str());
+  if (dir == nullptr) {
     return;
   }
 
-  while (struct dirent* pEnt = readdir(pDir)) {
-    if (!strcmp(pEnt->d_name, ".")) {
+  while (struct dirent* ent = readdir(dir)) {
+    if (!strcmp(ent->d_name, ".")) {
       continue;
     }
-    if (!strcmp(pEnt->d_name, "..")) {
+    if (!strcmp(ent->d_name, "..")) {
       continue;
     }
 
-    File f(pEnt->d_name);
+    File f(ent->d_name);
 
     struct stat st;
-    if (DoStat((root + sPath + "/" + pEnt->d_name).c_str(), &st) == -1) {
-      int iError = errno;
+    if (DoStat((root_ + path + "/" + ent->d_name).c_str(), &st) == -1) {
+      int error = errno;
       /* If it's a broken symlink, ignore it.  Otherwise, warn. */
-      if (lstat((root + sPath + "/" + pEnt->d_name).c_str(), &st) == 0) {
+      if (lstat((root_ + path + "/" + ent->d_name).c_str(), &st) == 0) {
         continue;
       }
 
       /* Huh? */
       WARN(ssprintf(
-          "Got file '%s' in '%s' from list, but can't stat? (%s)", pEnt->d_name,
-          sPath.c_str(), strerror(iError)));
+          "Got file '%s' in '%s' from list, but can't stat? (%s)", ent->d_name,
+          path.c_str(), strerror(error)));
       continue;
     } else {
-      f.dir = (st.st_mode & S_IFDIR);
-      f.size = (int)st.st_size;
-      f.hash = st.st_mtime;
+      f.dir_ = (st.st_mode & S_IFDIR);
+      f.size_ = (int)st.st_size;
+      f.hash_ = st.st_mtime;
     }
 
-    fs.files.insert(f);
+    fs.files_.insert(f);
   }
 
-  closedir(pDir);
+  closedir(dir);
 #endif
 
   /*
@@ -323,28 +322,28 @@ void DirectFilenameDB::PopulateFileSet(FileSet& fs, const std::string& path) {
    * due to ignore markers, delete the file instead instead of using an ignore
    * marker.
    */
-  static const std::string IGNORE_MARKER_BEGINNING = "ignore-";
+  static const std::string kIgnoreMarkerBeginning = "ignore-";
 
-  std::vector<std::string> vsFilesToRemove;
+  std::vector<std::string> files_to_remove;
   for (std::set<File>::iterator iter =
-           fs.files.lower_bound(IGNORE_MARKER_BEGINNING);
-       iter != fs.files.end(); ++iter) {
-    if (!BeginsWith(iter->lname, IGNORE_MARKER_BEGINNING)) {
+           fs.files_.lower_bound(kIgnoreMarkerBeginning);
+       iter != fs.files_.end(); ++iter) {
+    if (!BeginsWith(iter->lname_, kIgnoreMarkerBeginning)) {
       break;
     }
-    std::string sFileLNameToIgnore = Right(
-        iter->lname, iter->lname.length() - IGNORE_MARKER_BEGINNING.length());
-    vsFilesToRemove.push_back(iter->name);
-    vsFilesToRemove.push_back(sFileLNameToIgnore);
+    std::string file_l_name_to_ignore = Right(
+        iter->lname_, iter->lname_.length() - kIgnoreMarkerBeginning.length());
+    files_to_remove.push_back(iter->name_);
+    files_to_remove.push_back(file_l_name_to_ignore);
   }
 
-  for (const std::string& iter : vsFilesToRemove) {
+  for (const std::string& iter : files_to_remove) {
     // Erase the file corresponding to the ignore marker
-    File fileToDelete;
-    fileToDelete.SetName(iter);
-    std::set<File>::iterator iter2 = fs.files.find(fileToDelete);
-    if (iter2 != fs.files.end()) {
-      fs.files.erase(iter2);
+    File file_to_delete;
+    file_to_delete.SetName(iter);
+    std::set<File>::iterator iter2 = fs.files_.find(file_to_delete);
+    if (iter2 != fs.files_.end()) {
+      fs.files_.erase(iter2);
     }
   }
 }

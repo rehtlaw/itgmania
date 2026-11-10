@@ -32,47 +32,33 @@ static const float FRAMES_PER_SECOND = 30;
 static const std::string DEFAULT_ANIMATION_NAME = "default";
 
 Model::Model() {
-  m_bTextureWrapping = true;
+  texture_wrapping_ = true;
   SetUseZBuffer(true);
   SetCullMode(CULL_BACK);
-  m_pGeometry = nullptr;
-  m_pCurAnimation = nullptr;
-  m_fDefaultAnimationRate = 1;
-  m_fCurAnimationRate = 1;
-  m_bLoop = true;
-  m_bDrawCelShaded = false;
-  m_pTempGeometry = nullptr;
+  geometry_ = nullptr;
+  cur_animation_ = nullptr;
+  default_animation_rate_ = 1;
+  cur_animation_rate_ = 1;
+  loop_ = true;
+  temp_geometry_ = nullptr;
 }
 
 Model::~Model() { Clear(); }
 
 void Model::Clear() {
-  if (m_pGeometry) {
-    MODELMAN->UnloadModel(m_pGeometry);
-    m_pGeometry = nullptr;
+  if (geometry_) {
+    MODELMAN->UnloadModel(geometry_);
+    geometry_ = nullptr;
   }
-  m_vpBones.clear();
-  m_Materials.clear();
-  m_mapNameToAnimation.clear();
-  m_pCurAnimation = nullptr;
+  bones_.clear();
+  materials_.clear();
+  map_name_to_animation_.clear();
+  cur_animation_ = nullptr;
   RecalcAnimationLengthSeconds();
 
-  if (m_pTempGeometry) {
-    DISPLAY->DeleteCompiledGeometry(m_pTempGeometry);
+  if (temp_geometry_) {
+    DISPLAY->DeleteCompiledGeometry(temp_geometry_);
   }
-}
-
-void Model::Load(const std::string& sFile) {
-  if (sFile == "") {
-    return;
-  }
-
-  std::string sExt = GetExtension(sFile);
-  MakeLower(sExt);
-  if (sExt == "txt") {
-    LoadMilkshapeAscii(sFile);
-  }
-  RecalcAnimationLengthSeconds();
 }
 
 #define THROW                                                               \
@@ -81,68 +67,68 @@ void Model::Load(const std::string& sFile) {
       sLine.c_str())
 
 // TODO: Move MS3D loading into its own class. - Colby
-void Model::LoadMilkshapeAscii(const std::string& sPath) {
-  LoadPieces(sPath, sPath, sPath);
+void Model::LoadMilkshapeAscii(const std::string& path) {
+  LoadPieces(path, path, path);
 }
 
 void Model::LoadPieces(
-    const std::string& sMeshesPath, const std::string& sMaterialsPath,
-    const std::string& sBonesPath) {
+    const std::string& meshes_path, const std::string& materials_path,
+    const std::string& bones_path) {
   Clear();
 
   // TRICKY: Load materials before geometry so we can figure out whether the
   // materials require normals.
-  LoadMaterialsFromMilkshapeAscii(sMaterialsPath);
+  LoadMaterialsFromMilkshapeAscii(materials_path);
 
-  ASSERT(m_pGeometry == nullptr);
-  m_pGeometry =
-      MODELMAN->LoadMilkshapeAscii(sMeshesPath, this->MaterialsNeedNormals());
+  ASSERT(geometry_ == nullptr);
+  geometry_ =
+      MODELMAN->LoadMilkshapeAscii(meshes_path, this->MaterialsNeedNormals());
 
   // Validate material indices.
-  for (unsigned i = 0; i < m_pGeometry->m_Meshes.size(); ++i) {
-    const msMesh* pMesh = &m_pGeometry->m_Meshes[i];
+  for (unsigned i = 0; i < geometry_->meshes_.size(); ++i) {
+    const msMesh* mesh = &geometry_->meshes_[i];
 
-    if (pMesh->nMaterialIndex >= (int)m_Materials.size()) {
+    if (mesh->material_index_ >= (int)materials_.size()) {
       RageException::Throw(
           "Model \"%s\" mesh \"%s\" references material index %i, but there "
           "are only %i materials.",
-          sMeshesPath.c_str(), pMesh->sName.c_str(), pMesh->nMaterialIndex,
-          (int)m_Materials.size());
+          meshes_path.c_str(), mesh->name_.c_str(), mesh->material_index_,
+          (int)materials_.size());
     }
   }
 
-  if (LoadMilkshapeAsciiBones(DEFAULT_ANIMATION_NAME, sBonesPath)) {
+  if (LoadMilkshapeAsciiBones(DEFAULT_ANIMATION_NAME, bones_path)) {
     PlayAnimation(DEFAULT_ANIMATION_NAME);
   }
 
   // Setup temp vertices (if necessary)
-  if (m_pGeometry->HasAnyPerVertexBones()) {
-    m_vTempMeshes = m_pGeometry->m_Meshes;
-    m_pTempGeometry = DISPLAY->CreateCompiledGeometry();
-    m_pTempGeometry->Set(m_vTempMeshes, this->MaterialsNeedNormals());
+  if (geometry_->HasAnyPerVertexBones()) {
+    temp_meshes_ = geometry_->meshes_;
+    temp_geometry_ = DISPLAY->CreateCompiledGeometry();
+    temp_geometry_->Set(temp_meshes_);
   }
   RecalcAnimationLengthSeconds();
 }
 
-void Model::LoadFromNode(const XNode* pNode) {
+void Model::LoadFromNode(const XNode* node) {
   std::string s1, s2, s3;
-  ActorUtil::GetAttrPath(pNode, "Meshes", s1);
-  ActorUtil::GetAttrPath(pNode, "Materials", s2);
-  ActorUtil::GetAttrPath(pNode, "Bones", s3);
+  ActorUtil::GetAttrPath(node, "Meshes", s1);
+  ActorUtil::GetAttrPath(node, "Materials", s2);
+  ActorUtil::GetAttrPath(node, "Bones", s3);
   if (!s1.empty() || !s2.empty() || !s3.empty()) {
     ASSERT(!s1.empty() && !s2.empty() && !s3.empty());
     LoadPieces(s1, s2, s3);
   }
 
-  Actor::LoadFromNode(pNode);
+  Actor::LoadFromNode(node);
   RecalcAnimationLengthSeconds();
 }
 
-void Model::LoadMaterialsFromMilkshapeAscii(const std::string& _sPath) {
-  std::string sPath = _sPath;
+void Model::LoadMaterialsFromMilkshapeAscii(const std::string& path) {
+  std::string sPath = path;
 
   FixSlashesInPlace(sPath);
-  const std::string sDir = Dirname(sPath);
+  const std::string dir = Dirname(sPath);
 
   RageFile f;
   if (!f.Open(sPath)) {
@@ -161,147 +147,147 @@ void Model::LoadMaterialsFromMilkshapeAscii(const std::string& _sPath) {
       continue;
     }
 
-    int nFrame;
-    if (sscanf(sLine.c_str(), "Frames: %d", &nFrame) == 1) {
+    int frame;
+    if (sscanf(sLine.c_str(), "Frames: %d", &frame) == 1) {
       // ignore
       // m_pModel->nTotalFrames = nFrame;
     }
-    if (sscanf(sLine.c_str(), "Frame: %d", &nFrame) == 1) {
+    if (sscanf(sLine.c_str(), "Frame: %d", &frame) == 1) {
       // ignore
       // m_pModel->nFrame = nFrame;
     }
 
     // materials
-    int nNumMaterials = 0;
-    if (sscanf(sLine.c_str(), "Materials: %d", &nNumMaterials) == 1) {
-      m_Materials.resize(nNumMaterials);
+    int num_materials = 0;
+    if (sscanf(sLine.c_str(), "Materials: %d", &num_materials) == 1) {
+      materials_.resize(num_materials);
 
-      char szName[256];
+      char name[256];
 
-      for (int i = 0; i < nNumMaterials; i++) {
-        msMaterial& Material = m_Materials[i];
+      for (int i = 0; i < num_materials; i++) {
+        msMaterial& material = materials_[i];
 
         // name
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        if (sscanf(sLine.c_str(), "\"%255[^\"]\"", szName) != 1) {
+        if (sscanf(sLine.c_str(), "\"%255[^\"]\"", name) != 1) {
           THROW;
         }
-        Material.sName = szName;
+        material.name_ = name;
 
         // ambient
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        RageVector4 Ambient;
+        RageVector4 ambient;
         if (sscanf(
-                sLine.c_str(), "%f %f %f %f", &Ambient[0], &Ambient[1],
-                &Ambient[2], &Ambient[3]) != 4) {
+                sLine.c_str(), "%f %f %f %f", &ambient[0], &ambient[1],
+                &ambient[2], &ambient[3]) != 4) {
           THROW;
         }
-        Material.Ambient = Ambient;
+        material.ambient_ = ambient;
 
         // diffuse
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        RageVector4 Diffuse;
+        RageVector4 diffuse;
         if (sscanf(
-                sLine.c_str(), "%f %f %f %f", &Diffuse[0], &Diffuse[1],
-                &Diffuse[2], &Diffuse[3]) != 4) {
+                sLine.c_str(), "%f %f %f %f", &diffuse[0], &diffuse[1],
+                &diffuse[2], &diffuse[3]) != 4) {
           THROW;
         }
-        Material.Diffuse = Diffuse;
+        material.Diffuse = diffuse;
 
         // specular
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        RageVector4 Specular;
+        RageVector4 specular;
         if (sscanf(
-                sLine.c_str(), "%f %f %f %f", &Specular[0], &Specular[1],
-                &Specular[2], &Specular[3]) != 4) {
+                sLine.c_str(), "%f %f %f %f", &specular[0], &specular[1],
+                &specular[2], &specular[3]) != 4) {
           THROW;
         }
-        Material.Specular = Specular;
+        material.specular_ = specular;
 
         // emissive
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        RageVector4 Emissive;
+        RageVector4 emissive;
         if (sscanf(
-                sLine.c_str(), "%f %f %f %f", &Emissive[0], &Emissive[1],
-                &Emissive[2], &Emissive[3]) != 4) {
+                sLine.c_str(), "%f %f %f %f", &emissive[0], &emissive[1],
+                &emissive[2], &emissive[3]) != 4) {
           THROW;
         }
-        Material.Emissive = Emissive;
+        material.emissive_ = emissive;
 
         // shininess
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        float fShininess;
-        if (!StringConversion::FromString(sLine, fShininess)) {
+        float shininess;
+        if (!StringConversion::FromString(sLine, shininess)) {
           THROW;
         }
-        Material.fShininess = fShininess;
+        material.shininess_ = shininess;
 
         // transparency
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        float fTransparency;
-        if (!StringConversion::FromString(sLine, fTransparency)) {
+        float transparency;
+        if (!StringConversion::FromString(sLine, transparency)) {
           THROW;
         }
-        Material.fTransparency = fTransparency;
+        material.transparency_ = transparency;
 
         // diffuse texture
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        strcpy(szName, "");
-        sscanf(sLine.c_str(), "\"%255[^\"]\"", szName);
-        std::string sDiffuseTexture = szName;
+        strcpy(name, "");
+        sscanf(sLine.c_str(), "\"%255[^\"]\"", name);
+        std::string diffuse_texture = name;
 
-        if (sDiffuseTexture == "") {
-          Material.diffuse.LoadBlank();
+        if (diffuse_texture == "") {
+          material.diffuse.LoadBlank();
         } else {
-          std::string sTexturePath = sDir + sDiffuseTexture;
-          FixSlashesInPlace(sTexturePath);
-          CollapsePath(sTexturePath);
-          if (!IsAFile(sTexturePath)) {
+          std::string texture_path = dir + diffuse_texture;
+          FixSlashesInPlace(texture_path);
+          CollapsePath(texture_path);
+          if (!IsAFile(texture_path)) {
             RageException::Throw(
                 "\"%s\" references a texture \"%s\" that does not exist.",
-                sPath.c_str(), sTexturePath.c_str());
+                sPath.c_str(), texture_path.c_str());
           }
 
-          Material.diffuse.Load(sTexturePath);
+          material.diffuse.Load(texture_path);
         }
 
         // alpha texture
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
-        strcpy(szName, "");
-        sscanf(sLine.c_str(), "\"%255[^\"]\"", szName);
-        std::string sAlphaTexture = szName;
+        strcpy(name, "");
+        sscanf(sLine.c_str(), "\"%255[^\"]\"", name);
+        std::string alpha_texture = name;
 
-        if (sAlphaTexture == "") {
-          Material.alpha.LoadBlank();
+        if (alpha_texture == "") {
+          material.alpha_.LoadBlank();
         } else {
-          std::string sTexturePath = sDir + sAlphaTexture;
-          FixSlashesInPlace(sTexturePath);
-          CollapsePath(sTexturePath);
-          if (!IsAFile(sTexturePath)) {
+          std::string texture_path = dir + alpha_texture;
+          FixSlashesInPlace(texture_path);
+          CollapsePath(texture_path);
+          if (!IsAFile(texture_path)) {
             RageException::Throw(
                 "\"%s\" references a texture \"%s\" that does not exist.",
-                sPath.c_str(), sTexturePath.c_str());
+                sPath.c_str(), texture_path.c_str());
           }
 
-          Material.alpha.Load(sTexturePath);
+          material.alpha_.Load(texture_path);
         }
       }
     }
@@ -309,12 +295,12 @@ void Model::LoadMaterialsFromMilkshapeAscii(const std::string& _sPath) {
 }
 
 bool Model::LoadMilkshapeAsciiBones(
-    const std::string& sAniName, const std::string& sPath) {
-  m_mapNameToAnimation[sAniName] = msAnimation();
-  msAnimation& Animation = m_mapNameToAnimation[sAniName];
+    const std::string& ani_name, const std::string& path) {
+  map_name_to_animation_[ani_name] = msAnimation();
+  msAnimation& animation = map_name_to_animation_[ani_name];
 
-  if (Animation.LoadMilkshapeAsciiBones(sAniName, sPath)) {
-    m_mapNameToAnimation.erase(sAniName);
+  if (animation.LoadMilkshapeAsciiBones(ani_name, path)) {
+    map_name_to_animation_.erase(ani_name);
     return false;
   }
 
@@ -322,7 +308,7 @@ bool Model::LoadMilkshapeAsciiBones(
 }
 
 bool Model::EarlyAbortDraw() const {
-  return m_pGeometry == nullptr || m_pGeometry->m_Meshes.empty();
+  return geometry_ == nullptr || geometry_->meshes_.empty();
 }
 
 void Model::DrawCelShaded() {
@@ -346,7 +332,7 @@ void Model::DrawPrimitives() {
   Actor::SetGlobalRenderStates();  // set Actor-specified render states
 
   // Don't if we're fully transparent
-  if (m_pTempState->diffuse[0].a < 0.001f && m_pTempState->glow.a < 0.001f) {
+  if (temp_state_->diffuse_[0].a_ < 0.001f && temp_state_->glow_.a_ < 0.001f) {
     return;
   }
 
@@ -355,39 +341,39 @@ void Model::DrawPrimitives() {
   //////////////////////
   // render the diffuse pass
   //////////////////////
-  if (m_pTempState->diffuse[0].a > 0) {
+  if (temp_state_->diffuse_[0].a_ > 0) {
     DISPLAY->SetTextureMode(TextureUnit_1, TextureMode_Modulate);
 
-    for (unsigned i = 0; i < m_pGeometry->m_Meshes.size(); ++i) {
-      const msMesh* pMesh = &m_pGeometry->m_Meshes[i];
+    for (unsigned i = 0; i < geometry_->meshes_.size(); ++i) {
+      const msMesh* mesh = &geometry_->meshes_[i];
 
-      if (pMesh->nMaterialIndex != -1)  // has a material
+      if (mesh->material_index_ != -1)  // has a material
       {
         // apply material
-        msMaterial& mat = m_Materials[pMesh->nMaterialIndex];
+        msMaterial& mat = materials_[mesh->material_index_];
 
-        RageColor Emissive = mat.Emissive;
-        RageColor Ambient = mat.Ambient;
-        RageColor Diffuse = mat.Diffuse;
+        RageColor emissive = mat.emissive_;
+        RageColor ambient = mat.ambient_;
+        RageColor diffuse = mat.Diffuse;
 
-        Emissive *= m_pTempState->diffuse[0];
-        Ambient *= m_pTempState->diffuse[0];
-        Diffuse *= m_pTempState->diffuse[0];
+        emissive *= temp_state_->diffuse_[0];
+        ambient *= temp_state_->diffuse_[0];
+        diffuse *= temp_state_->diffuse_[0];
 
         DISPLAY->SetMaterial(
-            Emissive, Ambient, Diffuse, mat.Specular, mat.fShininess);
+            emissive, ambient, diffuse, mat.specular_, mat.shininess_);
 
-        RageVector2 vTexTranslate = mat.diffuse.GetTextureTranslate();
-        if (vTexTranslate.x != 0 || vTexTranslate.y != 0) {
+        RageVector2 tex_translate = mat.diffuse.GetTextureTranslate();
+        if (tex_translate.x_ != 0 || tex_translate.y_ != 0) {
           DISPLAY->TexturePushMatrix();
-          DISPLAY->TextureTranslate(vTexTranslate.x, vTexTranslate.y);
+          DISPLAY->TextureTranslate(tex_translate.x_, tex_translate.y_);
         }
 
         /* There's some common code that could be folded out here, but
          * it seems clearer to keep it separate. */
-        bool bUseMultitexture = PREFSMAN->m_bAllowMultitexture &&
-                                DISPLAY->GetNumTextureUnits() >= 2;
-        if (bUseMultitexture) {
+        bool use_multitexture =
+            PREFSMAN->allow_multitexture_ && DISPLAY->GetNumTextureUnits() >= 2;
+        if (use_multitexture) {
           // render the diffuse texture with texture unit 1
           DISPLAY->SetTexture(
               TextureUnit_1,
@@ -396,19 +382,19 @@ void Model::DrawPrimitives() {
                   : 0);
           Actor::SetTextureRenderStates();  // set Actor-specified render states
           DISPLAY->SetSphereEnvironmentMapping(
-              TextureUnit_1, mat.diffuse.m_bSphereMapped);
+              TextureUnit_1, mat.diffuse.sphere_mapped_);
 
           // render the additive texture with texture unit 2
-          if (mat.alpha.GetCurrentTexture()) {
+          if (mat.alpha_.GetCurrentTexture()) {
             DISPLAY->SetTexture(
                 TextureUnit_2,
-                mat.alpha.GetCurrentTexture()
-                    ? mat.alpha.GetCurrentTexture()->GetTexHandle()
+                mat.alpha_.GetCurrentTexture()
+                    ? mat.alpha_.GetCurrentTexture()->GetTexHandle()
                     : 0);
             Actor::SetTextureRenderStates();  // set Actor-specified render
                                               // states
             DISPLAY->SetSphereEnvironmentMapping(
-                TextureUnit_2, mat.alpha.m_bSphereMapped);
+                TextureUnit_2, mat.alpha_.sphere_mapped_);
             DISPLAY->SetTextureMode(TextureUnit_2, TextureMode_Add);
             DISPLAY->SetTextureFiltering(TextureUnit_2, true);
           } else {
@@ -437,21 +423,21 @@ void Model::DrawPrimitives() {
                   : 0);
           Actor::SetTextureRenderStates();  // set Actor-specified render states
           DISPLAY->SetSphereEnvironmentMapping(
-              TextureUnit_1, mat.diffuse.m_bSphereMapped);
+              TextureUnit_1, mat.diffuse.sphere_mapped_);
           DrawMesh(i);
 
           // render the additive texture
-          if (mat.alpha.GetCurrentTexture()) {
+          if (mat.alpha_.GetCurrentTexture()) {
             DISPLAY->SetTexture(
                 TextureUnit_1,
-                mat.alpha.GetCurrentTexture()
-                    ? mat.alpha.GetCurrentTexture()->GetTexHandle()
+                mat.alpha_.GetCurrentTexture()
+                    ? mat.alpha_.GetCurrentTexture()->GetTexHandle()
                     : 0);
             Actor::SetTextureRenderStates();  // set Actor-specified render
                                               // states
 
             DISPLAY->SetSphereEnvironmentMapping(
-                TextureUnit_1, mat.alpha.m_bSphereMapped);
+                TextureUnit_1, mat.alpha_.sphere_mapped_);
             // UGLY: This overrides the Actor's BlendMode.
             DISPLAY->SetBlendMode(BLEND_ADD);
             DISPLAY->SetTextureFiltering(TextureUnit_1, true);
@@ -459,16 +445,17 @@ void Model::DrawPrimitives() {
           }
         }
 
-        if (vTexTranslate.x != 0 || vTexTranslate.y != 0) {
+        if (tex_translate.x_ != 0 || tex_translate.y_ != 0) {
           DISPLAY->TexturePopMatrix();
         }
       } else {
-        static const RageColor emissive(0, 0, 0, 0);
-        static const RageColor ambient(0.2f, 0.2f, 0.2f, 1);
-        static const RageColor diffuse(0.7f, 0.7f, 0.7f, 1);
-        static const RageColor specular(0.2f, 0.2f, 0.2f, 1);
-        static const float shininess = 1;
-        DISPLAY->SetMaterial(emissive, ambient, diffuse, specular, shininess);
+        static const RageColor kEmissive(0, 0, 0, 0);
+        static const RageColor kAmbient(0.2f, 0.2f, 0.2f, 1);
+        static const RageColor kDiffuse(0.7f, 0.7f, 0.7f, 1);
+        static const RageColor kSpecular(0.2f, 0.2f, 0.2f, 1);
+        static const float kShininess = 1;
+        DISPLAY->SetMaterial(
+            kEmissive, kAmbient, kDiffuse, kSpecular, kShininess);
         DISPLAY->ClearAllTextures();
         DISPLAY->SetSphereEnvironmentMapping(TextureUnit_1, false);
         DrawMesh(i);
@@ -480,24 +467,25 @@ void Model::DrawPrimitives() {
   }
 
   // render the glow pass
-  if (m_pTempState->glow.a > 0.0001f) {
+  if (temp_state_->glow_.a_ > 0.0001f) {
     DISPLAY->SetTextureMode(TextureUnit_1, TextureMode_Glow);
 
-    for (unsigned i = 0; i < m_pGeometry->m_Meshes.size(); ++i) {
-      const msMesh* pMesh = &m_pGeometry->m_Meshes[i];
+    for (unsigned i = 0; i < geometry_->meshes_.size(); ++i) {
+      const msMesh* mesh = &geometry_->meshes_[i];
 
       // apply material
-      RageColor emissive = RageColor(0, 0, 0, 0);
-      RageColor ambient = RageColor(0, 0, 0, 0);
-      RageColor diffuse = m_pTempState->glow;
-      RageColor specular = RageColor(0, 0, 0, 0);
-      float shininess = 1;
+      RageColor kEmissive = RageColor(0, 0, 0, 0);
+      RageColor kAmbient = RageColor(0, 0, 0, 0);
+      RageColor kDiffuse = temp_state_->glow_;
+      RageColor kSpecular = RageColor(0, 0, 0, 0);
+      float kShininess = 1;
 
-      DISPLAY->SetMaterial(emissive, ambient, diffuse, specular, shininess);
+      DISPLAY->SetMaterial(
+          kEmissive, kAmbient, kDiffuse, kSpecular, kShininess);
       DISPLAY->ClearAllTextures();
 
-      if (pMesh->nMaterialIndex != -1) {
-        msMaterial& mat = m_Materials[pMesh->nMaterialIndex];
+      if (mesh->material_index_ != -1) {
+        msMaterial& mat = materials_[mesh->material_index_];
         DISPLAY->SetTexture(
             TextureUnit_1, mat.diffuse.GetCurrentTexture()
                                ? mat.diffuse.GetCurrentTexture()->GetTexHandle()
@@ -513,290 +501,287 @@ void Model::DrawPrimitives() {
 }
 
 void Model::DrawMesh(int i) const {
-  const msMesh* pMesh = &m_pGeometry->m_Meshes[i];
+  const msMesh* mesh = &geometry_->meshes_[i];
 
   // apply mesh-specific bone (if any)
-  if (pMesh->m_iBoneIndex != -1) {
+  if (mesh->bone_index_ != -1) {
     DISPLAY->PushMatrix();
 
-    const RageMatrix& mat = m_vpBones[pMesh->m_iBoneIndex].m_Final;
+    const RageMatrix& mat = bones_[mesh->bone_index_].final_;
     DISPLAY->PreMultMatrix(mat);
   }
 
   // Draw it
-  const RageCompiledGeometry* TempGeometry =
-      m_pTempGeometry ? m_pTempGeometry : m_pGeometry->m_pCompiledGeometry;
-  DISPLAY->DrawCompiledGeometry(TempGeometry, i, m_pGeometry->m_Meshes);
+  const RageCompiledGeometry* temp_geometry =
+      temp_geometry_ ? temp_geometry_ : geometry_->compiled_geometry_;
+  DISPLAY->DrawCompiledGeometry(temp_geometry, i, geometry_->meshes_);
 
-  if (pMesh->m_iBoneIndex != -1) {
+  if (mesh->bone_index_ != -1) {
     DISPLAY->PopMatrix();
   }
 }
 
-void Model::SetDefaultAnimation(std::string sAnimation, float fPlayRate) {
-  m_sDefaultAnimation = sAnimation;
-  m_fDefaultAnimationRate = fPlayRate;
+void Model::SetDefaultAnimation(std::string animation, float play_rate) {
+  default_animation_ = animation;
+  default_animation_rate_ = play_rate;
 }
 
-void Model::PlayAnimation(const std::string& sAniName, float fPlayRate) {
-  if (m_mapNameToAnimation.find(sAniName) == m_mapNameToAnimation.end()) {
+void Model::PlayAnimation(const std::string& ani_name, float play_rate) {
+  if (map_name_to_animation_.find(ani_name) == map_name_to_animation_.end()) {
     return;
   }
 
-  const msAnimation* pNewAnimation = &m_mapNameToAnimation[sAniName];
+  const msAnimation* new_animation = &map_name_to_animation_[ani_name];
 
-  m_fCurFrame = 0;
-  m_fCurAnimationRate = fPlayRate;
+  cur_frame_ = 0;
+  cur_animation_rate_ = play_rate;
 
-  if (m_pCurAnimation == pNewAnimation) {
+  if (cur_animation_ == new_animation) {
     return;
   }
 
-  m_pCurAnimation = pNewAnimation;
+  cur_animation_ = new_animation;
 
   // setup bones
-  m_vpBones.resize(m_pCurAnimation->Bones.size());
+  bones_.resize(cur_animation_->bones_.size());
 
-  for (unsigned i = 0; i < m_pCurAnimation->Bones.size(); i++) {
-    const msBone* pBone = &m_pCurAnimation->Bones[i];
-    const RageVector3& vRot = pBone->Rotation;
+  for (unsigned i = 0; i < cur_animation_->bones_.size(); i++) {
+    const msBone* p_bone = &cur_animation_->bones_[i];
+    const RageVector3& rot = p_bone->rotation_;
 
-    RageMatrixAngles(&m_vpBones[i].m_Relative, vRot);
+    RageMatrixAngles(&bones_[i].relative_, rot);
 
-    m_vpBones[i].m_Relative.m[3][0] = pBone->Position[0];
-    m_vpBones[i].m_Relative.m[3][1] = pBone->Position[1];
-    m_vpBones[i].m_Relative.m[3][2] = pBone->Position[2];
+    bones_[i].relative_.m_[3][0] = p_bone->position_[0];
+    bones_[i].relative_.m_[3][1] = p_bone->position_[1];
+    bones_[i].relative_.m_[3][2] = p_bone->position_[2];
 
-    int nParentBone = m_pCurAnimation->FindBoneByName(pBone->sParentName);
-    if (nParentBone != -1) {
+    int parent_bone = cur_animation_->FindBoneByName(p_bone->parent_name_);
+    if (parent_bone != -1) {
       RageMatrixMultiply(
-          &m_vpBones[i].m_Absolute, &m_vpBones[nParentBone].m_Absolute,
-          &m_vpBones[i].m_Relative);
+          &bones_[i].absolute_, &bones_[parent_bone].absolute_,
+          &bones_[i].relative_);
     } else {
-      m_vpBones[i].m_Absolute = m_vpBones[i].m_Relative;
+      bones_[i].absolute_ = bones_[i].relative_;
     }
-    m_vpBones[i].m_Final = m_vpBones[i].m_Absolute;
+    bones_[i].final_ = bones_[i].absolute_;
   }
 
   // subtract out the bone's resting position
-  for (unsigned i = 0; i < m_pGeometry->m_Meshes.size(); ++i) {
-    msMesh* pMesh = &m_pGeometry->m_Meshes[i];
-    std::vector<RageModelVertex>& Vertices = pMesh->Vertices;
-    for (unsigned j = 0; j < Vertices.size(); j++) {
+  for (unsigned i = 0; i < geometry_->meshes_.size(); ++i) {
+    msMesh* mesh = &geometry_->meshes_[i];
+    std::vector<RageModelVertex>& vertices = mesh->vertices_;
+    for (unsigned j = 0; j < vertices.size(); j++) {
       // int iBoneIndex = (pMesh->m_iBoneIndex!=-1) ? pMesh->m_iBoneIndex :
       // bone;
-      RageVector3& pos = Vertices[j].p;
-      int8_t bone = Vertices[j].bone;
+      RageVector3& pos = vertices[j].p_;
+      int8_t bone = vertices[j].bone_;
       if (bone != -1) {
-        pos[0] -= m_vpBones[bone].m_Absolute.m[3][0];
-        pos[1] -= m_vpBones[bone].m_Absolute.m[3][1];
-        pos[2] -= m_vpBones[bone].m_Absolute.m[3][2];
+        pos[0] -= bones_[bone].absolute_.m_[3][0];
+        pos[1] -= bones_[bone].absolute_.m_[3][1];
+        pos[2] -= bones_[bone].absolute_.m_[3][2];
 
-        RageVector3 vTmp;
+        RageVector3 tmp;
 
         RageMatrix inverse;
         RageMatrixTranspose(
             &inverse,
-            &m_vpBones[bone]
-                 .m_Absolute);  // transpose = inverse for rotation matrices
-        RageVec3TransformNormal(&vTmp, &pos, &inverse);
+            &bones_[bone]
+                 .absolute_);  // transpose = inverse for rotation matrices
+        RageVec3TransformNormal(&tmp, &pos, &inverse);
 
-        pos = vTmp;
+        pos = tmp;
       }
     }
   }
 
   // Set up m_vpBones, just in case we're drawn without being Update()d.
-  SetBones(m_pCurAnimation, m_fCurFrame, m_vpBones);
+  SetBones(cur_animation_, cur_frame_, bones_);
   UpdateTempGeometry();
 }
 
-void Model::SetPosition(float fSeconds) {
-  m_fCurFrame = FRAMES_PER_SECOND * fSeconds;
-  m_fCurFrame =
-      std::clamp(m_fCurFrame, (float)0, (float)m_pCurAnimation->nTotalFrames);
+void Model::SetPosition(float seconds) {
+  cur_frame_ = FRAMES_PER_SECOND * seconds;
+  cur_frame_ =
+      std::clamp(cur_frame_, (float)0, (float)cur_animation_->total_frames_);
 }
 
-void Model::AdvanceFrame(float fDeltaTime) {
-  if (m_pGeometry == nullptr || m_pGeometry->m_Meshes.empty() ||
-      !m_pCurAnimation) {
+void Model::AdvanceFrame(float delta_time) {
+  if (geometry_ == nullptr || geometry_->meshes_.empty() || !cur_animation_) {
     return;  // bail early
   }
 
   // LOG->Trace( "m_fCurFrame = %f", m_fCurFrame );
 
-  m_fCurFrame += FRAMES_PER_SECOND * fDeltaTime * m_fCurAnimationRate;
-  if (m_fCurFrame < 0 || m_fCurFrame >= m_pCurAnimation->nTotalFrames) {
-    if (m_sDefaultAnimation != "") {
-      this->PlayAnimation(m_sDefaultAnimation, m_fDefaultAnimationRate);
+  cur_frame_ += FRAMES_PER_SECOND * delta_time * cur_animation_rate_;
+  if (cur_frame_ < 0 || cur_frame_ >= cur_animation_->total_frames_) {
+    if (default_animation_ != "") {
+      this->PlayAnimation(default_animation_, default_animation_rate_);
       /* XXX: add to m_fCurFrame the wrapover from the previous
        * m_fCurFrame-m_pCurAnimation->nTotalFrames, so it doesn't skip */
-    } else if (m_bLoop) {
-      wrap(m_fCurFrame, (float)m_pCurAnimation->nTotalFrames);
+    } else if (loop_) {
+      wrap(cur_frame_, (float)cur_animation_->total_frames_);
     } else {
-      m_fCurFrame = std::clamp(
-          m_fCurFrame, (float)0, (float)m_pCurAnimation->nTotalFrames);
+      cur_frame_ = std::clamp(
+          cur_frame_, (float)0, (float)cur_animation_->total_frames_);
     }
   }
 
-  SetBones(m_pCurAnimation, m_fCurFrame, m_vpBones);
+  SetBones(cur_animation_, cur_frame_, bones_);
   UpdateTempGeometry();
 }
 
 void Model::SetBones(
-    const msAnimation* pAnimation, float fFrame,
-    std::vector<myBone_t>& vpBones) {
-  for (size_t i = 0; i < pAnimation->Bones.size(); ++i) {
-    const msBone* pBone = &pAnimation->Bones[i];
-    if (pBone->PositionKeys.size() == 0 && pBone->RotationKeys.size() == 0) {
-      vpBones[i].m_Final = vpBones[i].m_Absolute;
+    const msAnimation* animation, float frame, std::vector<myBone_t>& bones) {
+  for (size_t i = 0; i < animation->bones_.size(); ++i) {
+    const msBone* bone = &animation->bones_[i];
+    if (bone->position_keys_.size() == 0 && bone->rotation_keys_.size() == 0) {
+      bones[i].final_ = bones[i].absolute_;
       continue;
     }
 
     // search for the adjacent position keys
-    const msPositionKey *pLastPositionKey = nullptr,
-                        *pThisPositionKey = nullptr;
-    for (size_t j = 0; j < pBone->PositionKeys.size(); ++j) {
-      const msPositionKey* pPositionKey = &pBone->PositionKeys[j];
-      if (pPositionKey->fTime >= fFrame) {
-        pThisPositionKey = pPositionKey;
+    const msPositionKey *last_position_key = nullptr,
+                        *this_position_key = nullptr;
+    for (size_t j = 0; j < bone->position_keys_.size(); ++j) {
+      const msPositionKey* position_key = &bone->position_keys_[j];
+      if (position_key->time_ >= frame) {
+        this_position_key = position_key;
         break;
       }
-      pLastPositionKey = pPositionKey;
+      last_position_key = position_key;
     }
 
-    RageVector3 vPos;
-    if (pLastPositionKey != nullptr && pThisPositionKey != nullptr) {
-      const float s =
-          SCALE(fFrame, pLastPositionKey->fTime, pThisPositionKey->fTime, 0, 1);
-      vPos = pLastPositionKey->Position +
-             (pThisPositionKey->Position - pLastPositionKey->Position) * s;
-    } else if (pLastPositionKey == nullptr) {
-      vPos = pThisPositionKey->Position;
-    } else if (pThisPositionKey == nullptr) {
-      vPos = pLastPositionKey->Position;
+    RageVector3 pos;
+    if (last_position_key != nullptr && this_position_key != nullptr) {
+      const float s = SCALE(
+          frame, last_position_key->time_, this_position_key->time_, 0, 1);
+      pos = last_position_key->position_ +
+            (this_position_key->position_ - last_position_key->position_) * s;
+    } else if (last_position_key == nullptr) {
+      pos = this_position_key->position_;
+    } else if (this_position_key == nullptr) {
+      pos = last_position_key->position_;
     }
 
     // search for the adjacent rotation keys
-    const msRotationKey *pLastRotationKey = nullptr,
-                        *pThisRotationKey = nullptr;
-    for (size_t j = 0; j < pBone->RotationKeys.size(); ++j) {
-      const msRotationKey* pRotationKey = &pBone->RotationKeys[j];
-      if (pRotationKey->fTime >= fFrame) {
-        pThisRotationKey = pRotationKey;
+    const msRotationKey *last_rotation_key = nullptr,
+                        *this_rotation_key = nullptr;
+    for (size_t j = 0; j < bone->rotation_keys_.size(); ++j) {
+      const msRotationKey* rotation_key = &bone->rotation_keys_[j];
+      if (rotation_key->time_ >= frame) {
+        this_rotation_key = rotation_key;
         break;
       }
-      pLastRotationKey = pRotationKey;
+      last_rotation_key = rotation_key;
     }
 
-    RageVector4 vRot;
-    if (pLastRotationKey != nullptr && pThisRotationKey != nullptr) {
-      const float s =
-          SCALE(fFrame, pLastRotationKey->fTime, pThisRotationKey->fTime, 0, 1);
+    RageVector4 rot;
+    if (last_rotation_key != nullptr && this_rotation_key != nullptr) {
+      const float s = SCALE(
+          frame, last_rotation_key->time_, this_rotation_key->time_, 0, 1);
       RageQuatSlerp(
-          &vRot, pLastRotationKey->Rotation, pThisRotationKey->Rotation, s);
-    } else if (pLastRotationKey == nullptr) {
-      vRot = pThisRotationKey->Rotation;
-    } else if (pThisRotationKey == nullptr) {
-      vRot = pLastRotationKey->Rotation;
+          &rot, last_rotation_key->rotation_, this_rotation_key->rotation_, s);
+    } else if (last_rotation_key == nullptr) {
+      rot = this_rotation_key->rotation_;
+    } else if (this_rotation_key == nullptr) {
+      rot = last_rotation_key->rotation_;
     }
 
     RageMatrix m;
     RageMatrixIdentity(&m);
-    RageMatrixFromQuat(&m, vRot);
-    m.m[3][0] = vPos[0];
-    m.m[3][1] = vPos[1];
-    m.m[3][2] = vPos[2];
+    RageMatrixFromQuat(&m, rot);
+    m.m_[3][0] = pos[0];
+    m.m_[3][1] = pos[1];
+    m.m_[3][2] = pos[2];
 
-    RageMatrix RelativeFinal;
-    RageMatrixMultiply(&RelativeFinal, &vpBones[i].m_Relative, &m);
+    RageMatrix relative_final;
+    RageMatrixMultiply(&relative_final, &bones[i].relative_, &m);
 
-    int iParentBone = pAnimation->FindBoneByName(pBone->sParentName);
-    if (iParentBone == -1) {
-      vpBones[i].m_Final = RelativeFinal;
+    int parent_bone = animation->FindBoneByName(bone->parent_name_);
+    if (parent_bone == -1) {
+      bones[i].final_ = relative_final;
     } else {
       RageMatrixMultiply(
-          &vpBones[i].m_Final, &vpBones[iParentBone].m_Final, &RelativeFinal);
+          &bones[i].final_, &bones[parent_bone].final_, &relative_final);
     }
   }
 }
 
 void Model::UpdateTempGeometry() {
-  if (m_pGeometry == nullptr || m_pTempGeometry == nullptr) {
+  if (geometry_ == nullptr || temp_geometry_ == nullptr) {
     return;
   }
 
-  for (unsigned i = 0; i < m_pGeometry->m_Meshes.size(); ++i) {
-    const msMesh& origMesh = m_pGeometry->m_Meshes[i];
-    msMesh& tempMesh = m_vTempMeshes[i];
-    const std::vector<RageModelVertex>& origVertices = origMesh.Vertices;
-    std::vector<RageModelVertex>& tempVertices = tempMesh.Vertices;
-    for (unsigned j = 0; j < origVertices.size(); j++) {
-      RageVector3& tempPos = tempVertices[j].p;
-      RageVector3& tempNormal = tempVertices[j].n;
-      const RageVector3& originalPos = origVertices[j].p;
-      const RageVector3& originalNormal = origVertices[j].n;
-      int8_t bone = origVertices[j].bone;
+  for (unsigned i = 0; i < geometry_->meshes_.size(); ++i) {
+    const msMesh& orig_mesh = geometry_->meshes_[i];
+    msMesh& temp_mesh = temp_meshes_[i];
+    const std::vector<RageModelVertex>& orig_vertices = orig_mesh.vertices_;
+    std::vector<RageModelVertex>& temp_vertices = temp_mesh.vertices_;
+    for (unsigned j = 0; j < orig_vertices.size(); j++) {
+      RageVector3& temp_pos = temp_vertices[j].p_;
+      RageVector3& temp_normal = temp_vertices[j].n_;
+      const RageVector3& original_pos = orig_vertices[j].p_;
+      const RageVector3& original_normal = orig_vertices[j].n_;
+      int8_t bone = orig_vertices[j].bone_;
 
       if (bone == -1) {
-        tempNormal = originalNormal;
-        tempPos = originalPos;
+        temp_normal = original_normal;
+        temp_pos = original_pos;
       } else {
         RageVec3TransformNormal(
-            &tempNormal, &originalNormal, &m_vpBones[bone].m_Final);
-        RageVec3TransformCoord(
-            &tempPos, &originalPos, &m_vpBones[bone].m_Final);
+            &temp_normal, &original_normal, &bones_[bone].final_);
+        RageVec3TransformCoord(&temp_pos, &original_pos, &bones_[bone].final_);
       }
     }
   }
 
   // send the new vertices to the graphics card
-  m_pTempGeometry->Change(m_vTempMeshes);
+  temp_geometry_->Change(temp_meshes_);
 }
 
-void Model::Update(float fDelta) {
-  Actor::Update(fDelta);
-  AdvanceFrame(fDelta);
+void Model::Update(float delta) {
+  Actor::Update(delta);
+  AdvanceFrame(delta);
 
-  for (unsigned i = 0; i < m_Materials.size(); ++i) {
-    m_Materials[i].diffuse.Update(fDelta);
-    m_Materials[i].alpha.Update(fDelta);
+  for (unsigned i = 0; i < materials_.size(); ++i) {
+    materials_[i].diffuse.Update(delta);
+    materials_[i].alpha_.Update(delta);
   }
 }
 
 int Model::GetNumStates() const {
-  int iMaxStates = 0;
-  for (const msMaterial& m : m_Materials) {
-    iMaxStates = std::max(iMaxStates, m.diffuse.GetNumStates());
+  int max_states = 0;
+  for (const msMaterial& m : materials_) {
+    max_states = std::max(max_states, m.diffuse.GetNumStates());
   }
-  return iMaxStates;
+  return max_states;
 }
 
-void Model::SetState(int iNewState) {
-  for (msMaterial& m : m_Materials) {
-    m.diffuse.SetState(iNewState);
-    m.alpha.SetState(iNewState);
+void Model::SetState(int new_state) {
+  for (msMaterial& m : materials_) {
+    m.diffuse.SetState(new_state);
+    m.alpha_.SetState(new_state);
   }
 }
 
 void Model::RecalcAnimationLengthSeconds() {
-  m_animation_length_seconds = 0;
-  for (const msMaterial& m : m_Materials) {
-    m_animation_length_seconds = std::max(
-        m_animation_length_seconds, m.diffuse.GetAnimationLengthSeconds());
+  animation_length_seconds_ = 0;
+  for (const msMaterial& m : materials_) {
+    animation_length_seconds_ = std::max(
+        animation_length_seconds_, m.diffuse.GetAnimationLengthSeconds());
   }
 }
 
-void Model::SetSecondsIntoAnimation(float fSeconds) {
-  for (msMaterial& m : m_Materials) {
-    m.diffuse.SetSecondsIntoAnimation(fSeconds);
-    m.alpha.SetSecondsIntoAnimation(fSeconds);
+void Model::SetSecondsIntoAnimation(float seconds) {
+  for (msMaterial& m : materials_) {
+    m.diffuse.SetSecondsIntoAnimation(seconds);
+    m.alpha_.SetSecondsIntoAnimation(seconds);
   }
 }
 
 bool Model::MaterialsNeedNormals() const {
   return std::any_of(
-      m_Materials.begin(), m_Materials.end(),
+      materials_.begin(), materials_.end(),
       [](const msMaterial& m) { return m.NeedsNormals(); });
 }
 
@@ -834,8 +819,6 @@ class LunaModel : public Luna<Model> {
     lua_pushnumber(L, p->GetNumStates());
     return 1;
   }
-  // static int CelShading( T* p, lua_State *L )		{
-  // p->SetCelShading(BArg(1)); COMMON_RETURN_SELF; }
 
   LunaModel() {
     ADD_METHOD(position);
@@ -846,7 +829,6 @@ class LunaModel : public Luna<Model> {
     ADD_METHOD(rate);
     // sm-ssc adds:
     ADD_METHOD(GetNumStates);
-    // ADD_METHOD( CelShading );
     //  LoadMilkshapeAsciiBones?
   }
 };

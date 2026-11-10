@@ -23,108 +23,107 @@ Preference<bool> g_bSoundPreload16bit("SoundPreload16bit", true);
 Preference<int> g_iSoundPreloadMaxSamples(
     "SoundPreloadMaxSamples", 1024 * 1024);
 
-#define samplesize (m_bBufferIs16Bit ? sizeof(int16_t) : sizeof(float))
-#define framesize (samplesize * m_iChannels)
+#define samplesize (buffer_is16_bit_ ? sizeof(int16_t) : sizeof(float))
+#define framesize (samplesize * channels_)
 
-bool RageSoundReader_Preload::PreloadSound(RageSoundReader*& pSound) {
-  RageSoundReader_Preload* pPreload = new RageSoundReader_Preload;
-  if (!pPreload->Open(pSound)) {
+bool RageSoundReader_Preload::PreloadSound(RageSoundReader*& sound) {
+  RageSoundReader_Preload* preload = new RageSoundReader_Preload;
+  if (!preload->Open(sound)) {
     /* Preload failed.  It read some data, so we need to rewind the reader. */
-    pSound->SetPosition(0);
-    delete pPreload;
+    sound->SetPosition(0);
+    delete preload;
     return false;
   }
 
-  pSound = pPreload;
+  sound = preload;
   return true;
 }
 
 RageSoundReader_Preload::RageSoundReader_Preload()
-    : m_Buffer(new std::string),
-      m_bBufferIs16Bit(false),
-      m_iPosition(0),
-      m_iSampleRate(0),
-      m_iChannels(0),
-      m_fRate(0.0f) {
-  m_bBufferIs16Bit = g_bSoundPreload16bit.Get();
+    : buffer_(new std::string),
+      buffer_is16_bit_(false),
+      position_(0),
+      sample_rate_(0),
+      channels_(0),
+      rate_(0.0f) {
+  buffer_is16_bit_ = g_bSoundPreload16bit.Get();
 }
 
 int RageSoundReader_Preload::GetTotalFrames() const {
-  return m_Buffer->size() / framesize;
+  return buffer_->size() / framesize;
 }
 
-bool RageSoundReader_Preload::Open(RageSoundReader* pSource) {
-  ASSERT(pSource != nullptr);
-  m_iSampleRate = pSource->GetSampleRate();
-  m_iChannels = pSource->GetNumChannels();
-  m_fRate = pSource->GetStreamToSourceRatio();
+bool RageSoundReader_Preload::Open(RageSoundReader* source) {
+  ASSERT(source != nullptr);
+  sample_rate_ = source->GetSampleRate();
+  channels_ = source->GetNumChannels();
+  rate_ = source->GetStreamToSourceRatio();
 
-  int iMaxSamples = g_iSoundPreloadMaxSamples.Get();
+  int max_samples = g_iSoundPreloadMaxSamples.Get();
 
   /* Check the length, and see if we think it'll fit in the buffer. */
-  int iLen = pSource->GetLength_Fast();
-  if (iLen != -1) {
-    float fSecs = iLen / 1000.f;
+  int len = source->GetLength_Fast();
+  if (len != -1) {
+    float secs = len / 1000.f;
 
-    int iFrames =
-        static_cast<int>((fSecs * m_iSampleRate) + 0.5); /* seconds -> frames */
-    int iSamples = unsigned(iFrames * m_iChannels);      /* frames -> samples */
-    if (iSamples > iMaxSamples) {
+    int frames =
+        static_cast<int>((secs * sample_rate_) + 0.5); /* seconds -> frames */
+    int samples = unsigned(frames * channels_);        /* frames -> samples */
+    if (samples > max_samples) {
       return false; /* Don't bother trying to preload it. */
     }
 
-    int iBytes = unsigned(iSamples * samplesize); /* samples -> bytes */
-    m_Buffer.Get()->reserve(iBytes);
+    int bytes = unsigned(samples * samplesize); /* samples -> bytes */
+    buffer_.Get()->reserve(bytes);
   }
 
   for (;;) {
     /* If the rate changes, we won't preload it. */
-    if (pSource->GetStreamToSourceRatio() != m_fRate) {
+    if (source->GetStreamToSourceRatio() != rate_) {
       return false; /* Don't bother trying to preload it. */
     }
     float buffer[1024];
-    int iCnt = pSource->Read(buffer, ARRAYLEN(buffer) / m_iChannels);
+    int cnt = source->Read(buffer, ARRAYLEN(buffer) / channels_);
 
-    if (iCnt == END_OF_FILE) {
+    if (cnt == END_OF_FILE) {
       break;
     }
-    if (iCnt < 0) {
+    if (cnt < 0) {
       return false;
     }
     /* Add the buffer. */
-    if (m_bBufferIs16Bit) {
+    if (buffer_is16_bit_) {
       int16_t buffer16[1024];
       RageSoundUtil::ConvertFloatToNativeInt16(
-          buffer, buffer16, iCnt * m_iChannels);
-      m_Buffer.Get()->append(
-          (char*)buffer16, (char*)(buffer16 + iCnt * m_iChannels));
+          buffer, buffer16, cnt * channels_);
+      buffer_.Get()->append(
+          (char*)buffer16, (char*)(buffer16 + cnt * channels_));
     } else {
-      m_Buffer.Get()->append(
-          (char*)buffer, (char*)(buffer + iCnt * m_iChannels));
+      buffer_.Get()->append((char*)buffer, (char*)(buffer + cnt * channels_));
     }
 
-    if (m_Buffer.Get()->size() > iMaxSamples * samplesize) {
+    if (buffer_.Get()->size() > max_samples * samplesize) {
       return false; /* too big */
     }
   }
 
-  m_iPosition = 0;
-  delete pSource;
+  position_ = 0;
+  delete source;
   return true;
 }
 
 int RageSoundReader_Preload::GetLength() const {
-  return int(float(GetTotalFrames()) * 1000.f / m_iSampleRate);
+  return int(float(GetTotalFrames()) * 1000.f / sample_rate_);
 }
 
 int RageSoundReader_Preload::GetLength_Fast() const { return GetLength(); }
 
-int RageSoundReader_Preload::SetPosition(int iFrame) {
-  m_iPosition = iFrame;
-  m_iPosition = static_cast<int>((m_iPosition / m_fRate) + 0.5);
+int RageSoundReader_Preload::SetPosition(int frame) {
+  position_ = frame;
+  position_ = static_cast<int>((position_ / rate_) + 0.5);
 
-  if (m_iPosition >= int(m_Buffer->size() / framesize)) {
-    m_iPosition = m_Buffer->size() / framesize;
+  if (position_ >= int(buffer_->size() / framesize)) {
+    position_ = buffer_->size() / framesize;
     return 0;
   }
 
@@ -132,30 +131,28 @@ int RageSoundReader_Preload::SetPosition(int iFrame) {
 }
 
 int RageSoundReader_Preload::GetNextSourceFrame() const {
-  return static_cast<int>((m_iPosition * m_fRate) + 0.5);
+  return static_cast<int>((position_ * rate_) + 0.5);
 }
 
-int RageSoundReader_Preload::Read(float* pBuffer, int iFrames) {
-  const int iSizeFrames = m_Buffer->size() / framesize;
-  const int iFramesAvail = iSizeFrames - m_iPosition;
+int RageSoundReader_Preload::Read(float* buffer, int frames) {
+  const int size_frames = buffer_->size() / framesize;
+  const int frames_avail = size_frames - position_;
 
-  iFrames = std::min(iFrames, iFramesAvail);
-  if (iFrames == 0) {
+  frames = std::min(frames, frames_avail);
+  if (frames == 0) {
     return END_OF_FILE;
   }
-  if (m_bBufferIs16Bit) {
-    const int16_t* pIn =
-        (const int16_t*)(m_Buffer->data() + (m_iPosition * framesize));
-    RageSoundUtil::ConvertNativeInt16ToFloat(
-        pIn, pBuffer, iFrames * m_iChannels);
+  if (buffer_is16_bit_) {
+    const int16_t* in =
+        (const int16_t*)(buffer_->data() + (position_ * framesize));
+    RageSoundUtil::ConvertNativeInt16ToFloat(in, buffer, frames * channels_);
   } else {
     memcpy(
-        pBuffer, m_Buffer->data() + (m_iPosition * framesize),
-        iFrames * framesize);
+        buffer, buffer_->data() + (position_ * framesize), frames * framesize);
   }
-  m_iPosition += iFrames;
+  position_ += frames;
 
-  return iFrames;
+  return frames;
 }
 
 RageSoundReader_Preload* RageSoundReader_Preload::Copy() const {
@@ -163,7 +160,7 @@ RageSoundReader_Preload* RageSoundReader_Preload::Copy() const {
 }
 
 int RageSoundReader_Preload::GetReferenceCount() const {
-  return m_Buffer.GetReferenceCount();
+  return buffer_.GetReferenceCount();
 }
 
 /*

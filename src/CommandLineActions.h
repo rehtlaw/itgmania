@@ -11,13 +11,13 @@ namespace CommandLineActions {
 /**
  * @brief Perform a utility function, then exit.
  * @param pLW the LoadingWindow that is presently not used? */
-void Handle(LoadingWindow* pLW);
+void Handle(LoadingWindow* lw);
 
 /** @brief The housing for the command line arguments. */
 class CommandLineArgs {
  public:
   /** @brief the arguments in question. */
-  std::vector<std::string> argv;
+  std::vector<std::string> argv_;
 };
 /**
  * @brief A list of command line arguemnts to process while the game is running.

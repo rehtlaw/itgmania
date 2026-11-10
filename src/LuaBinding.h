@@ -24,14 +24,14 @@ class LuaBinding {
   virtual const std::string& GetBaseClassName() const = 0;
 
   static void ApplyDerivedType(
-      Lua* L, const std::string& sClassname, void* pSelf);
-  static bool CheckLuaObjectType(lua_State* L, int narg, const char* szType);
+      Lua* L, const std::string& classname, void* self);
+  static bool CheckLuaObjectType(lua_State* L, int narg, const char* type);
 
  protected:
-  virtual void Register(Lua* L, int iMethods, int iMetatable) = 0;
+  virtual void Register(Lua* L, int methods, int metatable) = 0;
 
-  static void CreateMethodsTable(lua_State* L, const std::string& szName);
-  static void* GetPointerFromStack(Lua* L, const std::string& sType, int iArg);
+  static void CreateMethodsTable(lua_State* L, const std::string& name);
+  static void* GetPointerFromStack(Lua* L, const std::string& type, int arg);
 
   static bool Equal(lua_State* L);
   static int PushEqual(lua_State* L);
@@ -45,38 +45,38 @@ class Luna : public LuaBinding {
   typedef int(binding_t)(T* p, lua_State* L);
 
   struct RegType {
-    const char* szName;
-    binding_t* mfunc;
+    const char* name_;
+    binding_t* mfunc_;
   };
 
-  void Register(Lua* L, int iMethods, int iMetatable) {
+  void Register(Lua* L, int methods, int metatable) {
     lua_pushcfunction(L, tostring_T);
-    lua_setfield(L, iMetatable, "__tostring");
+    lua_setfield(L, metatable, "__tostring");
 
     // fill method table with methods from class T
-    for (unsigned i = 0; i < m_aMethods.size(); i++) {
-      const RegType* l = &m_aMethods[i];
-      lua_pushlightuserdata(L, (void*)l->mfunc);
+    for (unsigned i = 0; i < methods_.size(); i++) {
+      const RegType* l = &methods_[i];
+      lua_pushlightuserdata(L, (void*)l->mfunc_);
       lua_pushcclosure(L, thunk, 1);
-      lua_setfield(L, iMethods, l->szName);
+      lua_setfield(L, methods, l->name_);
     }
   }
 
  public:
-  virtual const std::string& GetClassName() const { return m_sClassName; }
+  virtual const std::string& GetClassName() const { return class_name_; }
   virtual const std::string& GetBaseClassName() const {
-    return m_sBaseClassName;
+    return base_class_name_;
   }
-  static std::string m_sClassName;
-  static std::string m_sBaseClassName;
+  static std::string class_name_;
+  static std::string base_class_name_;
 
   // Get userdata from the Lua stack and return a pointer to T object.
-  static T* check(lua_State* L, int narg, bool bIsSelf = false) {
-    if (!LuaBinding::CheckLuaObjectType(L, narg, m_sClassName.c_str())) {
-      if (bIsSelf) {
-        luaL_typerror(L, narg, m_sClassName.c_str());
+  static T* check(lua_State* L, int narg, bool is_self = false) {
+    if (!LuaBinding::CheckLuaObjectType(L, narg, class_name_.c_str())) {
+      if (is_self) {
+        luaL_typerror(L, narg, class_name_.c_str());
       } else {
-        LuaHelpers::TypeError(L, narg, m_sClassName.c_str());
+        LuaHelpers::TypeError(L, narg, class_name_.c_str());
       }
     }
 
@@ -84,17 +84,17 @@ class Luna : public LuaBinding {
   }
 
   static T* get(lua_State* L, int narg) {
-    return (T*)GetPointerFromStack(L, m_sClassName, narg);
+    return (T*)GetPointerFromStack(L, class_name_, narg);
   }
 
   /* Push a table or userdata for the given object.  This is called on the
    * base class, so we pick up the instance of the base class, if any. */
-  static void PushObject(Lua* L, const std::string& sDerivedClassName, T* p);
+  static void PushObject(Lua* L, const std::string& derived_class_name, T* p);
 
  protected:
-  void AddMethod(const char* szName, int (*pFunc)(T* p, lua_State* L)) {
-    RegType r = {szName, pFunc};
-    m_aMethods.push_back(r);
+  void AddMethod(const char* name, int (*func)(T* p, lua_State* L)) {
+    RegType r = {name, func};
+    methods_.push_back(r);
   }
 
  private:
@@ -104,17 +104,17 @@ class Luna : public LuaBinding {
     T* obj = check(L, 1, true);  // get self
     lua_remove(L, 1);  // remove self so member function args start at index 1
     // get member function from upvalue
-    binding_t* pFunc = (binding_t*)lua_touserdata(L, lua_upvalueindex(1));
-    return pFunc(obj, L);  // call member function
+    binding_t* func = (binding_t*)lua_touserdata(L, lua_upvalueindex(1));
+    return func(obj, L);  // call member function
   }
 
-  std::vector<RegType> m_aMethods;
+  std::vector<RegType> methods_;
 
   static int tostring_T(lua_State* L) {
     char buff[32];
-    const void* pData = check(L, 1);
-    snprintf(buff, sizeof(buff), "%p", pData);
-    lua_pushfstring(L, "%s (%s)", m_sClassName.c_str(), buff);
+    const void* data = check(L, 1);
+    snprintf(buff, sizeof(buff), "%p", data);
+    lua_pushfstring(L, "%s (%s)", class_name_.c_str(), buff);
     return 1;
   }
 };
@@ -129,7 +129,6 @@ class LuaClass : public LuaTable {
   LuaClass() {}
   LuaClass(const LuaClass& cpy);
   virtual ~LuaClass();
-  LuaClass& operator=(const LuaClass& cpy);
 };
 
 /* Only a base class has to indicate that it's instanced (has a per-object
@@ -139,7 +138,7 @@ class LuaClass : public LuaTable {
   template <>                                               \
   void Luna<T>::PushObject(                                 \
       Lua* L, const std::string& sDerivedClassName, T* p) { \
-    p->m_pLuaInstance->PushSelf(L);                         \
+    p->lua_instance_->PushSelf(L);                          \
     LuaBinding::ApplyDerivedType(L, sDerivedClassName, p);  \
   }                                                         \
   LUA_REGISTER_CLASS_BASIC(T, T)
@@ -164,11 +163,11 @@ class LuaClass : public LuaTable {
 
 #define LUA_REGISTER_CLASS_BASIC(T, B)                              \
   template <>                                                       \
-  std::string Luna<T>::m_sClassName = #T;                           \
+  std::string Luna<T>::class_name_ = #T;                            \
   template <>                                                       \
-  std::string Luna<T>::m_sBaseClassName = #B;                       \
+  std::string Luna<T>::base_class_name_ = #B;                       \
   void T::PushSelf(lua_State* L) {                                  \
-    Luna<B>::PushObject(L, Luna<T>::m_sClassName, this);            \
+    Luna<B>::PushObject(L, Luna<T>::class_name_, this);             \
   }                                                                 \
   static Luna##T registera##T;                                      \
   /* Call PushSelf, so we always call the derived Luna<T>::Push. */ \
@@ -247,7 +246,6 @@ class LuaClass : public LuaTable {
 
 // Explicitly separates the stack into args and return values.
 // This way, the stack can safely be used to store the previous values.
-void DefaultNilArgs(lua_State* L, int n);
 float FArgGTEZero(lua_State* L, int index);
 
 #endif

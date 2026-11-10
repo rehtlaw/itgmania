@@ -7,22 +7,21 @@
 #include "RageThreads.h"
 
 class SongCacheIndex {
-  IniFile CacheIndex;
-  mutable RageMutex Mutex;
-  static std::string MangleName(const std::string& Name);
+  IniFile cache_index_;
+  mutable RageMutex mutex_;
+  static std::string MangleName(const std::string& name);
 
  public:
   SongCacheIndex();
   ~SongCacheIndex();
-  void ReadFromDisk();
   static std::string GetCacheFilePath(
-      const std::string& sGroup, const std::string& sPath);
+      const std::string& group, const std::string& path);
 
   void ReadCacheIndex();
   void SaveCacheIndex();
   void AddCacheIndex(const std::string& path, unsigned hash);
   unsigned GetCacheHash(const std::string& path) const;
-  bool delay_save_cache;
+  bool delay_save_cache_;
 };
 
 extern SongCacheIndex*

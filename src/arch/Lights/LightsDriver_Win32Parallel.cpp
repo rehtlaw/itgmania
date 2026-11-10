@@ -8,10 +8,8 @@ REGISTER_LIGHTS_DRIVER_CLASS(Win32Parallel);
 
 HINSTANCE hDLL = nullptr;
 
-typedef void(WINAPI PORTOUT)(short int Port, char Data);
+typedef void(WINAPI PORTOUT)(short int port, char data);
 PORTOUT* PortOut = nullptr;
-typedef short int(WINAPI ISDRIVERINSTALLED)();
-ISDRIVERINSTALLED* IsDriverInstalled = nullptr;
 
 const int LIGHTS_PER_PARALLEL_PORT = 8;
 // xxx: don't hardcode the port addresses. -aj
@@ -47,8 +45,6 @@ LightsDriver_Win32Parallel::LightsDriver_Win32Parallel() {
 
   // Get the function pointers
   PortOut = (PORTOUT*)GetProcAddress(hDLL, "PortOut");
-  IsDriverInstalled =
-      (ISDRIVERINSTALLED*)GetProcAddress(hDLL, "IsDriverInstalled");
 }
 
 LightsDriver_Win32Parallel::~LightsDriver_Win32Parallel() { FreeLibrary(hDLL); }
@@ -58,13 +54,13 @@ void LightsDriver_Win32Parallel::Set(const LightsState* ls) {
 
   {
     FOREACH_CabinetLight(cl) {
-      bool bOn = ls->m_bCabinetLights[cl];
+      bool on = ls->cabinet_lights_[cl];
       int index = CabinetLightToIndex(cl);
       int lpt;
       int pin;
       IndexToLptAndPin(index, lpt, pin);
       BYTE mask = (BYTE)(0x01 << pin);
-      if (bOn) {
+      if (on) {
         data[lpt] |= mask;
       } else {
         data[lpt] &= ~mask;
@@ -74,13 +70,13 @@ void LightsDriver_Win32Parallel::Set(const LightsState* ls) {
 
   FOREACH_ENUM(GameController, gc) {
     FOREACH_ENUM(GameButton, gb) {
-      bool bOn = ls->m_bGameButtonLights[gc][gb];
+      bool on = ls->game_button_lights_[gc][gb];
       int index = GameControllerAndGameButtonToIndex(gc, gb);
       int lpt;
       int pin;
       IndexToLptAndPin(index, lpt, pin);
       BYTE mask = (BYTE)(0x01 << pin);
-      if (bOn) {
+      if (on) {
         data[lpt] |= mask;
       } else {
         data[lpt] &= ~mask;

@@ -96,7 +96,7 @@ std::string SONG_GROUP_COLOR_NAME(size_t i) {
 std::string COURSE_GROUP_COLOR_NAME(size_t i) {
   return ssprintf("CourseGroupColor%i", (int)i + 1);
 }
-std::string profile_song_group_color_name(size_t i) {
+std::string PROFILE_SONG_GROUP_COLOR_NAME(size_t i) {
   return ssprintf("ProfileSongGroupColor%i", (int)i + 1);
 }
 
@@ -106,16 +106,16 @@ static const float next_loading_window_update = 0.02f;
 // every pack so the sGroupDirNameField is duplicated for all songs in a pack.
 // There are options for reducing the duplication if that is important !
 struct SongToLoad {
-  std::string sGroupDirName;
-  std::string sSongDirName;
+  std::string group_dir_name_;
+  std::string song_dir_name_;
 };
 
 // Stores the result of loading a song, whether it succeeded or failed and the
 // pointer to the song if it did succeed.
 struct SongLoadResult {
   enum State { STATE_UNLOADED, STATE_LOAD_SUCCEEDED, STATE_LOAD_FAILED };
-  std::atomic<State> state = SongLoadResult::State::STATE_UNLOADED;
-  Song* pSong = NULL;
+  std::atomic<State> state_ = SongLoadResult::State::STATE_UNLOADED;
+  Song* song_ = NULL;
 };
 
 SongManager::SongManager() {
@@ -134,11 +134,11 @@ SongManager::SongManager() {
   NUM_COURSE_GROUP_COLORS.Load("SongManager", "NumCourseGroupColors");
   COURSE_GROUP_COLOR.Load(
       "SongManager", COURSE_GROUP_COLOR_NAME, NUM_COURSE_GROUP_COLORS);
-  num_profile_song_group_colors.Load(
+  NUM_PROFILE_SONG_GROUP_COLORS.Load(
       "SongManager", "NumProfileSongGroupColors");
-  profile_song_group_colors.Load(
-      "SongManager", profile_song_group_color_name,
-      num_profile_song_group_colors);
+  PROFILE_SONG_GROUP_COLORS.Load(
+      "SongManager", PROFILE_SONG_GROUP_COLOR_NAME,
+      NUM_PROFILE_SONG_GROUP_COLORS);
 }
 
 SongManager::~SongManager() {
@@ -151,16 +151,16 @@ SongManager::~SongManager() {
   FreeSongs();
 }
 
-void SongManager::InitAll(LoadingWindow* ld, bool onlyAdditions) {
+void SongManager::InitAll(LoadingWindow* ld, bool only_additions) {
   std::vector<std::string> never_cache;
-  split(PREFSMAN->m_NeverCacheList, ",", never_cache);
+  split(PREFSMAN->never_cache_list_, ",", never_cache);
   for (std::vector<std::string>::iterator group = never_cache.begin();
        group != never_cache.end(); ++group) {
-    m_GroupsToNeverCache.insert(*group);
+    groups_to_never_cache_.insert(*group);
   }
-  InitSongsFromDisk(ld, onlyAdditions);
-  InitCoursesFromDisk(ld, onlyAdditions);
-  if (onlyAdditions) {
+  InitSongsFromDisk(ld, only_additions);
+  InitCoursesFromDisk(ld, only_additions);
+  if (only_additions) {
     DeleteAutogenCourses();
   }
   InitAutogenCourses();
@@ -173,7 +173,7 @@ static LocalizedString UNLOADING_COURSES("SongManager", "Unloading courses...");
 static LocalizedString SANITY_CHECKING_GROUPS(
     "SongManager", "Sanity checking groups...");
 
-void SongManager::Reload(bool bAllowFastLoad, LoadingWindow* ld) {
+void SongManager::Reload(bool allow_fast_load, LoadingWindow* ld) {
   FILEMAN->FlushDirCache(SpecialFiles::SONGS_DIR);
   FILEMAN->FlushDirCache(SpecialFiles::COURSES_DIR);
   FILEMAN->FlushDirCache(EDIT_SUBDIR);
@@ -186,23 +186,23 @@ void SongManager::Reload(bool bAllowFastLoad, LoadingWindow* ld) {
   PROFILEMAN->SaveMachineProfile();
   GAMESTATE->SavePlayerProfiles();
 
-  std::vector<std::tuple<PlayerNumber, std::string, bool>> rejoinPlayers;
+  std::vector<std::tuple<PlayerNumber, std::string, bool>> rejoin_players;
   FOREACH_HumanPlayer(pn) {
-    if (GAMESTATE->m_bSideIsJoined[pn]) {
+    if (GAMESTATE->side_is_joined_[pn]) {
       if (PROFILEMAN->ProfileWasLoadedFromMemoryCard(pn)) {
-        rejoinPlayers.push_back(std::make_tuple(pn, std::string(""), true));
+        rejoin_players.push_back(std::make_tuple(pn, std::string(""), true));
       } else if (PROFILEMAN->IsPersistentProfile(pn)) {
-        int numLocalProfiles = PROFILEMAN->GetNumLocalProfiles();
-        for (int i = 0; i < numLocalProfiles; i++) {
+        int num_local_profiles = PROFILEMAN->GetNumLocalProfiles();
+        for (int i = 0; i < num_local_profiles; i++) {
           Profile* profile = PROFILEMAN->GetLocalProfileFromIndex(i);
-          if (profile->m_sGuid == PROFILEMAN->GetProfile(pn)->m_sGuid) {
-            std::string profileID = PROFILEMAN->GetLocalProfileIDFromIndex(i);
-            rejoinPlayers.push_back(std::make_tuple(pn, profileID, false));
+          if (profile->guid_ == PROFILEMAN->GetProfile(pn)->guid_) {
+            std::string profile_id = PROFILEMAN->GetLocalProfileIDFromIndex(i);
+            rejoin_players.push_back(std::make_tuple(pn, profile_id, false));
             break;
           }
         }
       } else {
-        rejoinPlayers.push_back(std::make_tuple(pn, std::string(""), false));
+        rejoin_players.push_back(std::make_tuple(pn, std::string(""), false));
       }
       GAMESTATE->UnjoinPlayer(pn);
       PROFILEMAN->UnloadProfile(pn);
@@ -221,9 +221,9 @@ void SongManager::Reload(bool bAllowFastLoad, LoadingWindow* ld) {
 
   FreeSongs();
 
-  const bool oldVal = PREFSMAN->m_bFastLoad;
-  if (!bAllowFastLoad) {
-    PREFSMAN->m_bFastLoad.Set(false);
+  const bool old_val = PREFSMAN->fast_load_;
+  if (!allow_fast_load) {
+    PREFSMAN->fast_load_.Set(false);
   }
 
   InitAll(ld, /*onlyAdditions=*/false);
@@ -231,29 +231,29 @@ void SongManager::Reload(bool bAllowFastLoad, LoadingWindow* ld) {
   // reload scores and unlocks afterward
   PROFILEMAN->LoadMachineProfile();
   MEMCARDMAN->WaitForCheckingToComplete();
-  for (auto& it : rejoinPlayers) {
+  for (auto& it : rejoin_players) {
     PlayerNumber pn;
-    std::string profileID;
-    bool isMemoryCard;
-    std::tie(pn, profileID, isMemoryCard) = it;
+    std::string profile_id;
+    bool is_memory_card;
+    std::tie(pn, profile_id, is_memory_card) = it;
 
     GAMESTATE->JoinPlayer(pn);
-    if (isMemoryCard) {
+    if (is_memory_card) {
       bool success = MEMCARDMAN->MountCard(pn);
       if (success) {
         PROFILEMAN->LoadProfileFromMemoryCard(pn, true);
         MEMCARDMAN->UnmountCard(pn);
       }
     } else {
-      PROFILEMAN->m_sDefaultLocalProfileID[pn].Set(profileID);
+      PROFILEMAN->default_local_profile_id_[pn].Set(profile_id);
       PROFILEMAN->LoadLocalProfileFromMachine(pn);
     }
     GAMESTATE->LoadCurrentSettingsFromProfile(pn);
   }
   UNLOCKMAN->Reload();
 
-  if (!bAllowFastLoad) {
-    PREFSMAN->m_bFastLoad.Set(oldVal);
+  if (!allow_fast_load) {
+    PREFSMAN->fast_load_.Set(old_val);
   }
 
   UpdatePreferredSort();
@@ -271,38 +271,38 @@ void SongManager::LoadAdditions(LoadingWindow* ld) {
   UpdatePreferredSort();
 }
 
-void SongManager::InitSongsFromDisk(LoadingWindow* ld, bool onlyAdditions) {
+void SongManager::InitSongsFromDisk(LoadingWindow* ld, bool only_additions) {
   RageTimer tm;
   // Tell SONGINDEX to not write the cache index file every time a song adds
   // an entry. -Kyz
-  SONGINDEX->delay_save_cache = true;
-  IMAGECACHE->delay_save_cache = true;
-  LoadSongDir(SpecialFiles::SONGS_DIR, ld, onlyAdditions);
+  SONGINDEX->delay_save_cache_ = true;
+  IMAGECACHE->delay_save_cache_ = true;
+  LoadSongDir(SpecialFiles::SONGS_DIR, ld, only_additions);
   LoadEnabledSongsFromPref();
   SONGINDEX->SaveCacheIndex();
-  SONGINDEX->delay_save_cache = false;
+  SONGINDEX->delay_save_cache_ = false;
   IMAGECACHE->WriteToDisk();
-  IMAGECACHE->delay_save_cache = false;
+  IMAGECACHE->delay_save_cache_ = false;
 
   LOG->Trace(
-      "Found %d songs in %f seconds.", (int)m_pSongs.size(), tm.GetDeltaTime());
+      "Found %d songs in %f seconds.", (int)songs_.size(), tm.GetDeltaTime());
 }
 
 static LocalizedString FOLDER_CONTAINS_MUSIC_FILES(
     "SongManager",
     "The folder \"%s\" appears to be a song folder.  All song folders must "
     "reside in a group folder.  For example, \"Songs/Originals/My Song\".");
-bool SongManager::SanityCheckGroupDir(std::string sDir) const {
+bool SongManager::SanityCheckGroupDir(std::string dir) const {
   // Check to see if they put a song directly inside the group folder.
-  std::vector<std::string> arrayFiles;
-  GetDirListing(sDir + "/*", arrayFiles);
+  std::vector<std::string> array_files;
+  GetDirListing(dir + "/*", array_files);
   const std::vector<std::string>& audio_exts =
       ActorUtil::GetTypeExtensionList(FT_Sound);
-  for (std::string& fname : arrayFiles) {
+  for (std::string& fname : array_files) {
     const std::string ext = GetExtension(fname);
     for (const std::string& aud : audio_exts) {
       if (ext == aud) {
-        LOG->Warn(FOLDER_CONTAINS_MUSIC_FILES.GetValue().c_str(), sDir.c_str());
+        LOG->Warn(FOLDER_CONTAINS_MUSIC_FILES.GetValue().c_str(), dir.c_str());
         return false;
       }
     }
@@ -311,53 +311,54 @@ bool SongManager::SanityCheckGroupDir(std::string sDir) const {
 }
 
 void SongManager::AddGroup(
-    std::string sDir, std::string sGroupDirName, Group* group) {
+    std::string dir, std::string group_dir_name, Group* group) {
   if (group == nullptr) {
     // Could not AddGroup 'sGroupDirName'. Group object is null.
     LOG->Warn(
         "Could not AddGroup '%s'. Group object is null.",
-        sGroupDirName.c_str());
+        group_dir_name.c_str());
     return;
   }
 
   unsigned j;
-  for (j = 0; j < m_sSongGroupNames.size(); ++j) {
-    if (sGroupDirName == m_sSongGroupNames[j]) {
+  for (j = 0; j < song_group_names_.size(); ++j) {
+    if (group_dir_name == song_group_names_[j]) {
       break;
     }
   }
 
-  if (j != m_sSongGroupNames.size()) {
+  if (j != song_group_names_.size()) {
     return;  // the group is already added
   }
 
-  std::string sBannerPath;
+  std::string banner_path;
 
   // Look for a group banner in this group folder
-  std::vector<std::string> arrayGroupBanners;
+  std::vector<std::string> array_group_banners;
 
   // First check if there is a banner provided in pack.ini
   if (!group->GetBannerPath().empty()) {
     GetDirListing(
-        sDir + sGroupDirName + "/" + group->GetBannerPath(), arrayGroupBanners);
+        dir + group_dir_name + "/" + group->GetBannerPath(),
+        array_group_banners);
   }
-  GetDirListing(sDir + sGroupDirName + "/*.png", arrayGroupBanners);
-  GetDirListing(sDir + sGroupDirName + "/*.jpg", arrayGroupBanners);
-  GetDirListing(sDir + sGroupDirName + "/*.jpeg", arrayGroupBanners);
-  GetDirListing(sDir + sGroupDirName + "/*.gif", arrayGroupBanners);
-  GetDirListing(sDir + sGroupDirName + "/*.bmp", arrayGroupBanners);
+  GetDirListing(dir + group_dir_name + "/*.png", array_group_banners);
+  GetDirListing(dir + group_dir_name + "/*.jpg", array_group_banners);
+  GetDirListing(dir + group_dir_name + "/*.jpeg", array_group_banners);
+  GetDirListing(dir + group_dir_name + "/*.gif", array_group_banners);
+  GetDirListing(dir + group_dir_name + "/*.bmp", array_group_banners);
 
-  if (!arrayGroupBanners.empty()) {
-    sBannerPath = sDir + sGroupDirName + "/" + arrayGroupBanners[0];
+  if (!array_group_banners.empty()) {
+    banner_path = dir + group_dir_name + "/" + array_group_banners[0];
   } else {
     // Look for a group banner in the parent folder
-    GetDirListing(sDir + sGroupDirName + ".png", arrayGroupBanners);
-    GetDirListing(sDir + sGroupDirName + ".jpg", arrayGroupBanners);
-    GetDirListing(sDir + sGroupDirName + ".jpeg", arrayGroupBanners);
-    GetDirListing(sDir + sGroupDirName + ".gif", arrayGroupBanners);
-    GetDirListing(sDir + sGroupDirName + ".bmp", arrayGroupBanners);
-    if (!arrayGroupBanners.empty()) {
-      sBannerPath = sDir + arrayGroupBanners[0];
+    GetDirListing(dir + group_dir_name + ".png", array_group_banners);
+    GetDirListing(dir + group_dir_name + ".jpg", array_group_banners);
+    GetDirListing(dir + group_dir_name + ".jpeg", array_group_banners);
+    GetDirListing(dir + group_dir_name + ".gif", array_group_banners);
+    GetDirListing(dir + group_dir_name + ".bmp", array_group_banners);
+    if (!array_group_banners.empty()) {
+      banner_path = dir + array_group_banners[0];
     }
   }
 
@@ -390,21 +391,33 @@ void SongManager::AddGroup(
      = sDir + arrayGroupBackgrounds[0];
       }
   */
-  m_sSongGroupBannerPaths.push_back(sBannerPath);
-  m_sSongGroupNames.push_back(sGroupDirName);
+  song_group_banner_paths_.push_back(banner_path);
+  song_group_names_.push_back(group_dir_name);
 
-  // Add the group to its series if the group has one and if the series exists
-  if (group->GetSeries() != "") {
-    std::unordered_set<Group*>& series =
-        m_mapSeriesToGroups[group->GetSeries()];
-    series.insert(group);
+  // Add the group to its series. Resolve the first SeriesBanner we find
+  // via GetDirListing if none of the groups define one we fall back to a group
+  // banner at lookup time.
+  if (!group->GetSeries().empty()) {
+    Series& series = map_name_to_series_[group->GetSeries()];
+    if (series.name_.empty()) {
+      series.name_ = group->GetSeries();
+    }
+    series.groups_.insert(group);
+    if (series.banner_path_.empty() && !group->GetSeriesBannerPath().empty()) {
+      std::vector<std::string> array_series_banners;
+      GetDirListing(
+          dir + group_dir_name + "/" + group->GetSeriesBannerPath(),
+          array_series_banners, false, true);
+      if (!array_series_banners.empty()) {
+        series.banner_path_ = array_series_banners[0];
+      }
+    }
   }
-  // m_sSongGroupBackgroundPaths.push_back( sBackgroundPath );
 }
 
 static LocalizedString LOADING_SONGS("SongManager", "Loading songs...");
 void SongManager::LoadSongDir(
-    std::string sDir, LoadingWindow* ld, bool onlyAdditions) {
+    std::string dir, LoadingWindow* ld, bool only_additions) {
   if (ld) {
     ld->SetText(LOADING_SONGS);
   }
@@ -416,29 +429,29 @@ void SongManager::LoadSongDir(
   RageTimer loading_window_last_update_time;
   loading_window_last_update_time.Touch();
   // Make sure sDir has a trailing slash.
-  if (Right(sDir, 1) != "/") {
-    sDir += "/";
+  if (Right(dir, 1) != "/") {
+    dir += "/";
   }
 
   // Find all group directories in "Songs" folder
-  std::vector<std::string> arrayGroupDirs;
-  GetDirListing(sDir + "*", arrayGroupDirs, true);
-  SortRStringArray(arrayGroupDirs);
-  StripCvsAndSvn(arrayGroupDirs);
-  StripMacResourceForks(arrayGroupDirs);
+  std::vector<std::string> array_group_dirs;
+  GetDirListing(dir + "*", array_group_dirs, true);
+  SortRStringArray(array_group_dirs);
+  StripCvsAndSvn(array_group_dirs);
+  StripMacResourceForks(array_group_dirs);
 
-  std::map<std::string, std::vector<std::string>> mapGroupSongDirs;
-  int groupIndex, songCount;
+  std::map<std::string, std::vector<std::string>> map_group_song_dirs;
+  int group_index, song_count;
 
-  groupIndex = 0;
-  songCount = 0;
+  group_index = 0;
+  song_count = 0;
   if (ld) {
     ld->SetIndeterminate(false);
-    ld->SetTotalWork(arrayGroupDirs.size());
+    ld->SetTotalWork(array_group_dirs.size());
   }
   int sanity_index = 0;
-  for (const std::string& sGroupDirName :
-       arrayGroupDirs)  // foreach dir in /Songs/
+  for (const std::string& group_dir_name :
+       array_group_dirs)  // foreach dir in /Songs/
   {
     if (ld &&
         loading_window_last_update_time.Ago() > next_loading_window_update) {
@@ -446,74 +459,74 @@ void SongManager::LoadSongDir(
       ld->SetProgress(sanity_index);
       ld->SetText(
           SANITY_CHECKING_GROUPS.GetValue() +
-          ssprintf("\n%s", Basename(sGroupDirName).c_str()));
+          ssprintf("\n%s", Basename(group_dir_name).c_str()));
     }
 
-    if (SanityCheckGroupDir(sDir + sGroupDirName)) {
+    if (SanityCheckGroupDir(dir + group_dir_name)) {
       // Find all Song folders in this group directory
-      std::vector<std::string> arraySongDirs;
-      GetDirListing(sDir + sGroupDirName + "/*", arraySongDirs, true, true);
-      StripCvsAndSvn(arraySongDirs);
-      StripMacResourceForks(arraySongDirs);
-      SortRStringArray(arraySongDirs);
+      std::vector<std::string> array_song_dirs;
+      GetDirListing(dir + group_dir_name + "/*", array_song_dirs, true, true);
+      StripCvsAndSvn(array_song_dirs);
+      StripMacResourceForks(array_song_dirs);
+      SortRStringArray(array_song_dirs);
 
-      mapGroupSongDirs[sGroupDirName] = arraySongDirs;
-      songCount += arraySongDirs.size();
+      map_group_song_dirs[group_dir_name] = array_song_dirs;
+      song_count += array_song_dirs.size();
     }
   }
 
-  if (songCount == 0) {
+  if (song_count == 0) {
     return;
   }
 
   if (ld) {
     ld->SetIndeterminate(false);
-    ld->SetTotalWork(songCount);
+    ld->SetTotalWork(song_count);
   }
 
-  int threadCount = std::thread::hardware_concurrency();
-  if (threadCount <= 0) {
-    threadCount = 1;
+  int thread_count = std::thread::hardware_concurrency();
+  if (thread_count <= 0) {
+    thread_count = 1;
   }
-  LOG->Trace("Loading songs using %d threads", threadCount);
+  LOG->Trace("Loading songs using %d threads", thread_count);
 
   // We need to keep track of previously loaded groups so we don't delete them
   // if we're only loading additions.
-  std::unordered_set<Group*> alreadyLoadedGroups;
+  std::unordered_set<Group*> already_loaded_groups;
 
   // An entry for each song that we need to load across all packs.
-  std::vector<SongToLoad> songsToLoad{};
-  for (const auto& [sGroupDirName, arraySongDirs] :
-       mapGroupSongDirs)  // foreach dir in /Songs/
+  std::vector<SongToLoad> songs_to_load{};
+  for (const auto& [group_dir_name, array_song_dirs] :
+       map_group_song_dirs)  // foreach dir in /Songs/
   {
     LOG->Trace(
-        "Attempting to load %i songs from \"%s\"", int(arraySongDirs.size()),
-        (sDir + sGroupDirName).c_str());
+        "Attempting to load %i songs from \"%s\"", int(array_song_dirs.size()),
+        (dir + group_dir_name).c_str());
 
-    for (unsigned j = 0; j < arraySongDirs.size(); ++j)  // for each song dir
+    for (unsigned j = 0; j < array_song_dirs.size(); ++j)  // for each song dir
     {
       // Skip already loaded songs if onlyAdditions is set.
-      if (onlyAdditions) {
-        SongID songID;
-        songID.FromString(arraySongDirs[j]);
-        if (songID.ToSong() != nullptr) {
+      if (only_additions) {
+        SongID song_id;
+        song_id.FromString(array_song_dirs[j]);
+        if (song_id.ToSong() != nullptr) {
           continue;
         }
       }
 
-      songsToLoad.push_back(SongToLoad{sGroupDirName, arraySongDirs[j]});
+      songs_to_load.push_back(SongToLoad{group_dir_name, array_song_dirs[j]});
     }
 
-    const auto groupIter = m_mapNameToGroup.find(sGroupDirName);
-    if (groupIter != m_mapNameToGroup.end()) {
-      alreadyLoadedGroups.insert(groupIter->second);
+    const auto group_iter = map_name_to_group_.find(group_dir_name);
+    if (group_iter != map_name_to_group_.end()) {
+      already_loaded_groups.insert(group_iter->second);
     } else {
-      m_mapNameToGroup[sGroupDirName] = new Group(sDir, sGroupDirName);
+      map_name_to_group_[group_dir_name] = new Group(dir, group_dir_name);
     }
   }
 
   // Holds the index of the next unloaded song for a thread to claim.
-  std::atomic<int> nextSongToLoadIndex = 0;
+  std::atomic<int> next_song_to_load_index = 0;
 
   // Create an array for the results of the songs to load. Pre-allocating it
   // helps us avoid needing to coordinate threads in 2 ways:
@@ -524,39 +537,41 @@ void SongManager::LoadSongDir(
   // that entry after
   //   loading a song, they know that no other thread will also update that
   //   entry.
-  std::unique_ptr<SongLoadResult[]> loadedSongs(
-      new SongLoadResult[songsToLoad.size()]);
+  std::unique_ptr<SongLoadResult[]> loaded_songs(
+      new SongLoadResult[songs_to_load.size()]);
 
   LOG->Trace(
       "Loading all %d songs across %d groups across %d threads",
-      (int)(songsToLoad.size()), (int)(mapGroupSongDirs.size()), threadCount);
+      (int)(songs_to_load.size()), (int)(map_group_song_dirs.size()),
+      thread_count);
 
   // Create the pool of threads that will load songs.
   std::vector<std::thread> threads{};
-  threads.reserve(threadCount);
+  threads.reserve(thread_count);
 
   // Define the work done in each thread.
-  auto loadSongFn = [&songsToLoad, &nextSongToLoadIndex, &loadedSongs]() {
+  auto load_song_fn = [&songs_to_load, &next_song_to_load_index,
+                       &loaded_songs]() {
     while (true) {
       // Atomically grab the index of the next song to load and increment it.
       // This means that each thread gets a uniquely incremented value as they
       // load songs and move on to the next.
-      int songToLoadIndex = nextSongToLoadIndex.fetch_add(1);
-      if (songToLoadIndex >= (int)(songsToLoad.size())) {
+      int song_to_load_index = next_song_to_load_index.fetch_add(1);
+      if (song_to_load_index >= (int)(songs_to_load.size())) {
         // Exit the thread when there are not more songs to load.
         return;
       }
 
-      SongToLoad& songToLoad = songsToLoad[songToLoadIndex];
+      SongToLoad& song_to_load = songs_to_load[song_to_load_index];
 
       // Is the LOG framework thread safe ?
-      LOG->Trace("Loading %s", songToLoad.sSongDirName.c_str());
+      LOG->Trace("Loading %s", song_to_load.song_dir_name_.c_str());
 
-      Song* pNewSong = new Song;
-      if (!pNewSong->LoadFromSongDir(songToLoad.sSongDirName)) {
+      Song* new_song = new Song;
+      if (!new_song->LoadFromSongDir(song_to_load.song_dir_name_)) {
         // The song failed to load.
-        delete pNewSong;
-        loadedSongs[songToLoadIndex].state.store(
+        delete new_song;
+        loaded_songs[song_to_load_index].state_.store(
             SongLoadResult::State::STATE_LOAD_FAILED,
             std::memory_order_release);
       } else {
@@ -568,8 +583,8 @@ void SongManager::LoadSongDir(
         // Alternatively, if we find this has the potential to create a race
         // condition, we could consider making this operation of setting both
         // fields a single atomic operation.
-        loadedSongs[songToLoadIndex].pSong = pNewSong;
-        loadedSongs[songToLoadIndex].state.store(
+        loaded_songs[song_to_load_index].song_ = new_song;
+        loaded_songs[song_to_load_index].state_.store(
             SongLoadResult::State::STATE_LOAD_SUCCEEDED,
             std::memory_order_release);
       }
@@ -577,32 +592,32 @@ void SongManager::LoadSongDir(
   };
 
   // Start the threads.
-  for (int i = 0; i < threadCount; i++) {
-    threads.emplace_back(loadSongFn);
+  for (int i = 0; i < thread_count; i++) {
+    threads.emplace_back(load_song_fn);
   }
 
   // Here in the main thread, check songs sequentially for finishing loading.
-  size_t loadedSongsProcessed = 0;
-  std::unordered_map<std::string, int> groupLoadedSongCount;
-  while (loadedSongsProcessed < songsToLoad.size()) {
-    SongLoadResult& loadedSong = loadedSongs[loadedSongsProcessed];
+  size_t loaded_songs_processed = 0;
+  std::unordered_map<std::string, int> group_loaded_song_count;
+  while (loaded_songs_processed < songs_to_load.size()) {
+    SongLoadResult& loaded_song = loaded_songs[loaded_songs_processed];
     SongLoadResult::State state =
-        loadedSong.state.load(std::memory_order_acquire);
+        loaded_song.state_.load(std::memory_order_acquire);
 
     if (state == SongLoadResult::State::STATE_LOAD_SUCCEEDED) {
       // These operations didn't appear thread safe to me which is why they are
       // in this post processing step in the main thread. Let me know if that
       // was an incorrect assumption !
-      AddSongToList(loadedSong.pSong);
+      AddSongToList(loaded_song.song_);
 
-      SongToLoad& songToLoad = songsToLoad[loadedSongsProcessed];
+      SongToLoad& song_to_load = songs_to_load[loaded_songs_processed];
       SongPointerVector& index_entry =
-          m_mapSongGroupIndex[songToLoad.sGroupDirName];
-      index_entry.push_back(loadedSong.pSong);
+          map_song_group_index_[song_to_load.group_dir_name_];
+      index_entry.push_back(loaded_song.song_);
 
-      groupLoadedSongCount[songToLoad.sGroupDirName]++;
+      group_loaded_song_count[song_to_load.group_dir_name_]++;
 
-      loadedSongsProcessed++;
+      loaded_songs_processed++;
 
       // Update progress window with the song we've most recently loaded. Since
       // songs are loading in parallel but reported sequentially, this could
@@ -610,18 +625,18 @@ void SongManager::LoadSongDir(
       // window is updated may improve that.
       if (ld &&
           loading_window_last_update_time.Ago() > next_loading_window_update) {
-        std::string group_base_name = Basename(songToLoad.sGroupDirName);
+        std::string group_base_name = Basename(song_to_load.group_dir_name_);
         loading_window_last_update_time.Touch();
-        ld->SetProgress(loadedSongsProcessed);
+        ld->SetProgress(loaded_songs_processed);
         ld->SetText(
             LOADING_SONGS.GetValue() +
             ssprintf(
                 "\n%s\n%s", group_base_name.c_str(),
-                Basename(songToLoad.sSongDirName).c_str()));
+                Basename(song_to_load.song_dir_name_).c_str()));
       }
     } else if (state == SongLoadResult::State::STATE_LOAD_FAILED) {
       // Even if a song fails to load, just move on.
-      loadedSongsProcessed++;
+      loaded_songs_processed++;
     } else {
       // Sleeping for a short time tells the CPU it can context switch to other
       // tasks for a bit.
@@ -630,46 +645,46 @@ void SongManager::LoadSongDir(
   }
 
   // Wait for all of the threads to exit.
-  for (int i = 0; i < threadCount; i++) {
+  for (int i = 0; i < thread_count; i++) {
     threads[i].join();
   }
 
   // Mostly unchanged group finalizing work.
-  for (const auto& [sGroupDirName, arraySongDirs] :
-       mapGroupSongDirs)  // foreach dir in /Songs/
+  for (const auto& [group_dir_name, array_song_dirs] :
+       map_group_song_dirs)  // foreach dir in /Songs/
   {
-    Group* group = m_mapNameToGroup.at(sGroupDirName);
-    int loadedSongCount = groupLoadedSongCount[sGroupDirName];
-    bool groupAlreadyLoaded =
-        alreadyLoadedGroups.find(group) != alreadyLoadedGroups.end();
+    Group* group = map_name_to_group_.at(group_dir_name);
+    int loaded_song_count = group_loaded_song_count[group_dir_name];
+    bool group_already_loaded =
+        already_loaded_groups.find(group) != already_loaded_groups.end();
 
     LOG->Trace(
-        "Loaded %d songs from \"%s\"", loadedSongCount,
-        (sDir + sGroupDirName).c_str());
+        "Loaded %d songs from \"%s\"", loaded_song_count,
+        (dir + group_dir_name).c_str());
 
     // If we're only loading additions, already loaded groups should neither be
     // added nor deleted
-    if (!(groupAlreadyLoaded && onlyAdditions)) {
+    if (!(group_already_loaded && only_additions)) {
       // Don't add the group name if we didn't load any songs in this group.
-      if (!loadedSongCount) {
+      if (!loaded_song_count) {
         // Remove the group from the group mapping
-        auto it = m_mapNameToGroup.find(sGroupDirName);
-        if (it != m_mapNameToGroup.end()) {
-          m_mapNameToGroup.erase(it);
+        auto it = map_name_to_group_.find(group_dir_name);
+        if (it != map_name_to_group_.end()) {
+          map_name_to_group_.erase(it);
         }
         delete group;
         continue;
       }
 
       // Add this group to the group array.
-      AddGroup(sDir, sGroupDirName, group);
+      AddGroup(dir, group_dir_name, group);
 
       // Cache and load the group banner. (and background if it has one -aj)
-      IMAGECACHE->CacheImage("Banner", GetSongGroupBannerPath(sGroupDirName));
+      IMAGECACHE->CacheImage("Banner", GetSongGroupBannerPath(group_dir_name));
     }
 
     // Load the group sym links (if any)
-    LoadGroupSymLinks(sDir, sGroupDirName);
+    LoadGroupSymLinks(dir, group_dir_name);
   }
 
   if (ld) {
@@ -679,45 +694,42 @@ void SongManager::LoadSongDir(
 
 // Instead of "symlinks", songs should have membership in multiple groups.
 // -Chris
-void SongManager::LoadGroupSymLinks(
-    std::string sDir, std::string sGroupFolder) {
+void SongManager::LoadGroupSymLinks(std::string dir, std::string group_folder) {
   // Find all symlink files in this folder
-  std::vector<std::string> arraySymLinks;
-  GetDirListing(sDir + sGroupFolder + "/*.include", arraySymLinks, false);
-  SortRStringArray(arraySymLinks);
-  SongPointerVector& index_entry = m_mapSongGroupIndex[sGroupFolder];
-  for (unsigned s = 0; s < arraySymLinks.size();
+  std::vector<std::string> array_sym_links;
+  GetDirListing(dir + group_folder + "/*.include", array_sym_links, false);
+  SortRStringArray(array_sym_links);
+  SongPointerVector& index_entry = map_song_group_index_[group_folder];
+  for (unsigned s = 0; s < array_sym_links.size();
        s++)  // for each symlink in this dir, add it in as a song.
   {
-    MsdFile msdF;
-    msdF.ReadFile(
-        sDir + sGroupFolder + "/" + arraySymLinks[s].c_str(),
+    MsdFile msd_f;
+    msd_f.ReadFile(
+        dir + group_folder + "/" + array_sym_links[s].c_str(),
         false);  // don't unescape
-    std::string sSymDestination =
-        msdF.GetParam(0, 1);  // Should only be 1 value & param...period.
+    std::string sym_destination =
+        msd_f.GetParam(0, 1);  // Should only be 1 value & param...period.
 
-    Song* pNewSong = new Song;
-    if (!pNewSong->LoadFromSongDir(sSymDestination)) {
-      delete pNewSong;  // The song failed to load.
+    Song* new_song = new Song;
+    if (!new_song->LoadFromSongDir(sym_destination)) {
+      delete new_song;  // The song failed to load.
     } else {
-      const std::vector<Steps*>& vpSteps = pNewSong->GetAllSteps();
-      while (vpSteps.size()) {
-        pNewSong->DeleteSteps(vpSteps[0]);
+      const std::vector<Steps*>& steps = new_song->GetAllSteps();
+      while (steps.size()) {
+        new_song->DeleteSteps(steps[0]);
       }
 
-      FOREACH_BackgroundLayer(i) pNewSong->GetBackgroundChanges(i).clear();
+      FOREACH_BackgroundLayer(i) new_song->GetBackgroundChanges(i).clear();
 
-      pNewSong->m_bIsSymLink =
-          true;  // Very important so we don't double-parse later
-      pNewSong->m_sGroupName = sGroupFolder;
-      AddSongToList(pNewSong);
-      index_entry.push_back(pNewSong);
+      new_song->group_name_ = group_folder;
+      AddSongToList(new_song);
+      index_entry.push_back(new_song);
     }
   }
 }
 
 void SongManager::PreloadSongImages() {
-  if (PREFSMAN->m_ImageCache != IMGCACHE_FULL) {
+  if (PREFSMAN->image_cache_ != IMGCACHE_FULL) {
     return;
   }
 
@@ -731,9 +743,9 @@ void SongManager::PreloadSongImages() {
       continue;
     }
 
-    const RageTextureID ID =
+    const RageTextureID id =
         Sprite::SongBannerTexture(songs[i]->GetBannerPath());
-    preload.Load(ID);
+    preload.Load(id);
   }
 
   std::vector<Course*> courses;
@@ -743,58 +755,58 @@ void SongManager::PreloadSongImages() {
       continue;
     }
 
-    const RageTextureID ID =
+    const RageTextureID id =
         Sprite::SongBannerTexture(courses[i]->GetBannerPath());
-    preload.Load(ID);
+    preload.Load(id);
   }
 
-  preload.Swap(m_TexturePreload);
+  preload.Swap(texture_preload_);
 }
 
 void SongManager::FreeSongs() {
-  m_sSongGroupNames.clear();
-  m_mapSongsByDifficulty.clear();
-  m_mapPreferredSectionToSongs.clear();
+  song_group_names_.clear();
+  song_group_banner_paths_.clear();
+  map_songs_by_difficulty_.clear();
+  map_preferred_section_to_songs_.clear();
 
-  // m_sSongGroupBackgroundPaths.clear();
-
-  for (Song* song : m_pSongs) {
+  for (Song* song : songs_) {
     RageUtil::SafeDelete(song);
   }
   // Loop through all groups in the map and delete them.
-  for (auto it = m_mapNameToGroup.begin(); it != m_mapNameToGroup.end(); ++it) {
+  for (auto it = map_name_to_group_.begin(); it != map_name_to_group_.end();
+       ++it) {
     Group* group = it->second;
     RageUtil::SafeDelete(group);
   }
 
-  m_pSongs.clear();
-  m_mapNameToGroup.clear();
-  m_mapSeriesToGroups.clear();
-  m_SongsByDir.clear();
+  songs_.clear();
+  map_name_to_group_.clear();
+  map_name_to_series_.clear();
+  songs_by_dir_.clear();
 
   // also free the songs that have been deleted from disk
-  for (unsigned i = 0; i < m_pDeletedSongs.size(); ++i) {
-    RageUtil::SafeDelete(m_pDeletedSongs[i]);
+  for (unsigned i = 0; i < deleted_songs_.size(); ++i) {
+    RageUtil::SafeDelete(deleted_songs_[i]);
   }
-  m_pDeletedSongs.clear();
+  deleted_songs_.clear();
 
-  m_mapSongGroupIndex.clear();
+  map_song_group_index_.clear();
 
-  m_pPopularSongs.clear();
-  m_pShuffledSongs.clear();
+  popular_songs_.clear();
+  shuffled_songs_.clear();
 }
 
 void SongManager::UnlistSong(Song* song) {
   // cannot immediately free song data, as it is needed temporarily for smooth
   // audio transitions, etc. Instead, remove it from the m_pSongs list and store
   // it in a special place where it can safely be deleted later.
-  m_pDeletedSongs.push_back(song);
+  deleted_songs_.push_back(song);
 
   // remove all occurences of the song in each of our song vectors
-  std::vector<Song*>* songVectors[3] = {
-      &m_pSongs, &m_pPopularSongs, &m_pShuffledSongs};
-  for (int songVecIdx = 0; songVecIdx < 3; ++songVecIdx) {
-    std::vector<Song*>& v = *songVectors[songVecIdx];
+  std::vector<Song*>* song_vectors[3] = {
+      &songs_, &popular_songs_, &shuffled_songs_};
+  for (int song_vec_idx = 0; song_vec_idx < 3; ++song_vec_idx) {
+    std::vector<Song*>& v = *song_vectors[song_vec_idx];
     for (size_t i = 0; i < v.size(); ++i) {
       if (v[i] == song) {
         v.erase(v.begin() + i);
@@ -805,105 +817,117 @@ void SongManager::UnlistSong(Song* song) {
 }
 
 bool SongManager::IsGroupNeverCached(const std::string& group) const {
-  return m_GroupsToNeverCache.find(group) != m_GroupsToNeverCache.end();
+  return groups_to_never_cache_.find(group) != groups_to_never_cache_.end();
 }
 
-std::string SongManager::GetSongGroupBannerPath(std::string sSongGroup) const {
-  for (unsigned i = 0; i < m_sSongGroupNames.size(); ++i) {
-    if (sSongGroup == m_sSongGroupNames[i]) {
-      return m_sSongGroupBannerPaths[i];
+std::string SongManager::GetSongGroupBannerPath(std::string song_group) const {
+  for (unsigned i = 0; i < song_group_names_.size(); ++i) {
+    if (song_group == song_group_names_[i]) {
+      return song_group_banner_paths_[i];
     }
   }
 
   return std::string();
 }
-/*
-std::string SongManager::GetSongGroupBackgroundPath( std::string sSongGroup )
-const
-{
-        for( unsigned i = 0; i < m_sSongGroupNames.size(); ++i )
-        {
-                if( sSongGroup == m_sSongGroupNames[i] )
-                        return m_sSongGroupBackgroundPaths[i];
-        }
 
-        return std::string();
-}
-*/
-
-void SongManager::GetSongGroupNames(std::vector<std::string>& AddTo) const {
-  AddTo.insert(AddTo.end(), m_sSongGroupNames.begin(), m_sSongGroupNames.end());
-}
-
-bool SongManager::DoesSongGroupExist(std::string sSongGroup) const {
-  return find(m_sSongGroupNames.begin(), m_sSongGroupNames.end(), sSongGroup) !=
-         m_sSongGroupNames.end();
-}
-
-bool SongManager::HasPackIni(const std::string& sSongGroup) const {
-  Group* group = GetGroupFromName(sSongGroup);
-  if (group != nullptr) {
-    return group->HasPackIni();
+std::string SongManager::GetSeriesBannerPath(std::string series_name) const {
+  std::map<std::string, Series>::const_iterator it =
+      map_name_to_series_.find(series_name);
+  if (it == map_name_to_series_.end()) {
+    return std::string();
   }
-  LOG->Warn(
-      "Requested pack.ini for song group '%s' that doesn't exist",
-      sSongGroup.c_str());
-  return false;
+  if (!it->second.banner_path_.empty()) {
+    return it->second.banner_path_;
+  }
+
+  // No group in the series defined a SeriesBanner: fall back to the
+  // banner of the first group
+  Group* first_group = nullptr;
+  for (std::unordered_set<Group*>::const_iterator git =
+           it->second.groups_.begin();
+       git != it->second.groups_.end(); ++git) {
+    if (first_group == nullptr ||
+        (*git)->GetGroupName() < first_group->GetGroupName()) {
+      first_group = *git;
+    }
+  }
+  if (first_group != nullptr) {
+    return GetSongGroupBannerPath(first_group->GetGroupName());
+  }
+  return std::string();
 }
 
-RageColor SongManager::GetSongGroupColor(const std::string& sSongGroup) const {
-  for (unsigned i = 0; i < m_sSongGroupNames.size(); i++) {
-    if (m_sSongGroupNames[i] == sSongGroup) {
+std::unordered_set<Group*> SongManager::GetGroupsInSeries(
+    const std::string& series_name) const {
+  std::map<std::string, Series>::const_iterator it =
+      map_name_to_series_.find(series_name);
+  if (it == map_name_to_series_.end()) {
+    return std::unordered_set<Group*>();
+  }
+  return it->second.groups_;
+}
+
+void SongManager::GetSongGroupNames(std::vector<std::string>& add_to) const {
+  add_to.insert(
+      add_to.end(), song_group_names_.begin(), song_group_names_.end());
+}
+
+bool SongManager::DoesSongGroupExist(std::string song_group) const {
+  return find(song_group_names_.begin(), song_group_names_.end(), song_group) !=
+         song_group_names_.end();
+}
+
+RageColor SongManager::GetSongGroupColor(const std::string& song_group) const {
+  for (unsigned i = 0; i < song_group_names_.size(); i++) {
+    if (song_group_names_[i] == song_group) {
       return SONG_GROUP_COLOR.GetValue(i % NUM_SONG_GROUP_COLORS);
     }
   }
   FOREACH_EnabledPlayer(pn) {
     Profile* prof = PROFILEMAN->GetProfile(pn);
     if (prof != nullptr) {
-      if (prof->m_group != nullptr) {
-        if (prof->m_group->GetGroupName() == sSongGroup) {
-          return profile_song_group_colors.GetValue(
-              pn % num_profile_song_group_colors);
-        }
+      if (prof->IsCustomSongGroup(song_group)) {
+        return PROFILE_SONG_GROUP_COLORS.GetValue(
+            pn % NUM_PROFILE_SONG_GROUP_COLORS);
       }
     }
   }
 
   LuaHelpers::ReportScriptErrorFmt(
       "requested color for song group '%s' that doesn't exist",
-      sSongGroup.c_str());
+      song_group.c_str());
   return RageColor(1, 1, 1, 1);
 }
 
-RageColor SongManager::GetSongColor(const Song* pSong) const {
-  ASSERT(pSong != nullptr);
+RageColor SongManager::GetSongColor(const Song* song) const {
+  ASSERT(song != nullptr);
 
   // protected by royal freem corporation. any modification/removal of
   // this code will result in prosecution.
-  if (pSong->m_sMainTitle == "DVNO") {
+  if (song->main_title_ == "DVNO") {
     return RageColor(1.0f, 0.8f, 0.0f, 1.0f);
   }
   // end royal freem protection
 
   // Use unlock color if applicable
-  const UnlockEntry* pUE = UNLOCKMAN->FindSong(pSong);
-  if (pUE && USE_UNLOCK_COLOR.GetValue()) {
+  const UnlockEntry* ue = UNLOCKMAN->FindSong(song);
+  if (ue && USE_UNLOCK_COLOR.GetValue()) {
     return UNLOCK_COLOR.GetValue();
   }
 
   if (USE_PREFERRED_SORT_COLOR) {
-    int sortIndex = 0;
-    for (const PreferredSortSection& v : m_vPreferredSongSort) {
-      if (std::any_of(v.vpSongs.begin(), v.vpSongs.end(), [&](const Song* s) {
-            return s == pSong;
+    int sort_index = 0;
+    for (const PreferredSortSection& v : preferred_song_sort_) {
+      if (std::any_of(v.songs_.begin(), v.songs_.end(), [&](const Song* s) {
+            return s == song;
           })) {
-        return SONG_GROUP_COLOR.GetValue(sortIndex % NUM_SONG_GROUP_COLORS);
+        return SONG_GROUP_COLOR.GetValue(sort_index % NUM_SONG_GROUP_COLORS);
       }
 
-      sortIndex += 1;
+      sort_index += 1;
     }
 
-    int i = m_vPreferredSongSort.size();
+    int i = preferred_song_sort_.size();
     return SONG_GROUP_COLOR.GetValue(i % NUM_SONG_GROUP_COLORS);
   } else  // TODO: Have a better fallback plan with colors?
   {
@@ -918,10 +942,10 @@ RageColor SongManager::GetSongColor(const Song* pSong) const {
      * XXX: Ack. This means this function can only be called when we have
      * a style set up, which is too restrictive. How to handle this? */
     // const StepsType st = GAMESTATE->GetCurrentStyle()->m_StepsType;
-    const std::vector<Steps*>& vpSteps = pSong->GetAllSteps();
-    for (unsigned i = 0; i < vpSteps.size(); i++) {
-      const Steps* pSteps = vpSteps[i];
-      switch (pSteps->GetDifficulty()) {
+    const std::vector<Steps*>& vp_steps = song->GetAllSteps();
+    for (unsigned i = 0; i < vp_steps.size(); i++) {
+      const Steps* p_steps = vp_steps[i];
+      switch (p_steps->GetDifficulty()) {
         case Difficulty_Challenge:
         case Difficulty_Edit:
           continue;
@@ -932,89 +956,89 @@ RageColor SongManager::GetSongColor(const Song* pSong) const {
       // if(pSteps->m_StepsType != st)
       //	continue;
 
-      if (pSteps->GetMeter() >= EXTRA_COLOR_METER) {
+      if (p_steps->GetMeter() >= EXTRA_COLOR_METER) {
         return (RageColor)EXTRA_COLOR;
       }
     }
 
-    return GetSongGroupColor(pSong->m_sGroupName);
+    return GetSongGroupColor(song->group_name_);
   }
 }
 
 std::string SongManager::GetCourseGroupBannerPath(
-    const std::string& sCourseGroup) const {
+    const std::string& course_group) const {
   std::map<std::string, CourseGroupInfo>::const_iterator iter =
-      m_mapCourseGroupToInfo.find(sCourseGroup);
-  if (iter == m_mapCourseGroupToInfo.end()) {
+      map_course_group_to_info_.find(course_group);
+  if (iter == map_course_group_to_info_.end()) {
     ASSERT_M(
         0, ssprintf(
                "requested banner for course group '%s' that doesn't exist",
-               sCourseGroup.c_str()));
+               course_group.c_str()));
     return std::string();
   } else {
-    return iter->second.m_sBannerPath;
+    return iter->second.banner_path_;
   }
 }
 
-void SongManager::GetCourseGroupNames(std::vector<std::string>& AddTo) const {
+void SongManager::GetCourseGroupNames(std::vector<std::string>& add_to) const {
   for (const std::pair<const std::string, CourseGroupInfo>& iter :
-       m_mapCourseGroupToInfo) {
-    AddTo.push_back(iter.first);
+       map_course_group_to_info_) {
+    add_to.push_back(iter.first);
   }
 }
 
-bool SongManager::DoesCourseGroupExist(const std::string& sCourseGroup) const {
-  return m_mapCourseGroupToInfo.find(sCourseGroup) !=
-         m_mapCourseGroupToInfo.end();
+bool SongManager::DoesCourseGroupExist(const std::string& course_group) const {
+  return map_course_group_to_info_.find(course_group) !=
+         map_course_group_to_info_.end();
 }
 
 RageColor SongManager::GetCourseGroupColor(
-    const std::string& sCourseGroup) const {
-  int iIndex = 0;
+    const std::string& course_group) const {
+  int index = 0;
   for (const std::pair<const std::string, CourseGroupInfo>& iter :
-       m_mapCourseGroupToInfo) {
-    if (iter.first == sCourseGroup) {
-      return SONG_GROUP_COLOR.GetValue(iIndex % NUM_SONG_GROUP_COLORS);
+       map_course_group_to_info_) {
+    if (iter.first == course_group) {
+      return SONG_GROUP_COLOR.GetValue(index % NUM_SONG_GROUP_COLORS);
     }
-    iIndex++;
+    index++;
   }
 
   ASSERT_M(
       0, ssprintf(
              "requested color for course group '%s' that doesn't exist",
-             sCourseGroup.c_str()));
+             course_group.c_str()));
   return RageColor(1, 1, 1, 1);
 }
 
-RageColor SongManager::GetCourseColor(const Course* pCourse) const {
+RageColor SongManager::GetCourseColor(const Course* course) const {
   // Use unlock color if applicable
-  const UnlockEntry* pUE = UNLOCKMAN->FindCourse(pCourse);
-  if (pUE && USE_UNLOCK_COLOR.GetValue()) {
+  const UnlockEntry* ue = UNLOCKMAN->FindCourse(course);
+  if (ue && USE_UNLOCK_COLOR.GetValue()) {
     return UNLOCK_COLOR.GetValue();
   }
 
   if (USE_PREFERRED_SORT_COLOR) {
-    int courseIndex = 0;
-    for (const CoursePointerVector& v : m_vPreferredCourseSort) {
+    int course_index = 0;
+    for (const CoursePointerVector& v : preferred_course_sort_) {
       if (std::any_of(v.begin(), v.end(), [&](const Course* s) {
-            return s == pCourse;
+            return s == course;
           })) {
         CHECKPOINT_M(ssprintf(
-            "%i, NUM_COURSE_GROUP_COLORS = %i", courseIndex,
+            "%i, NUM_COURSE_GROUP_COLORS = %i", course_index,
             NUM_COURSE_GROUP_COLORS.GetValue()));
         return COURSE_GROUP_COLOR.GetValue(
-            courseIndex % NUM_COURSE_GROUP_COLORS);
+            course_index % NUM_COURSE_GROUP_COLORS);
       }
-      courseIndex += 1;
+      course_index += 1;
     }
 
-    int i = m_vPreferredCourseSort.size();
+    int i = preferred_course_sort_.size();
     CHECKPOINT_M(ssprintf(
         "%i, NUM_COURSE_GROUP_COLORS = %i", i,
         NUM_COURSE_GROUP_COLORS.GetValue()));
     return COURSE_GROUP_COLOR.GetValue(i % NUM_COURSE_GROUP_COLORS);
   } else {
-    return GetCourseGroupColor(pCourse->m_sGroupName);
+    return GetCourseGroupColor(course->group_name_);
   }
 }
 
@@ -1033,87 +1057,80 @@ void SongManager::ResetGroupColors() {
 }
 
 const std::vector<Song*>& SongManager::GetSongs(
-    const std::string& sGroupName) const {
-  static const std::vector<Song*> vEmpty;
+    const std::string& group_name) const {
+  static const std::vector<Song*> kEmpty;
 
-  if (sGroupName == GROUP_ALL) {
-    return m_pSongs;
+  if (group_name == GROUP_ALL) {
+    return songs_;
   }
   std::map<std::string, SongPointerVector, Comp>::const_iterator iter =
-      m_mapSongGroupIndex.find(sGroupName);
-  if (iter != m_mapSongGroupIndex.end()) {
+      map_song_group_index_.find(group_name);
+  if (iter != map_song_group_index_.end()) {
     return iter->second;
   }
   FOREACH_EnabledPlayer(pn) {
     Profile* prof = PROFILEMAN->GetProfile(pn);
     if (prof != nullptr) {
-      if (prof->m_group != nullptr) {
-        if (prof->m_group->GetGroupName() == sGroupName) {
-          return prof->m_songs;
-        }
+      if (prof->IsCustomSongGroup(group_name)) {
+        return prof->songs_groups_[group_name];
       }
     }
   }
-  return vEmpty;
+  return kEmpty;
 }
 
-void SongManager::GetPreferredSortSongs(std::vector<Song*>& AddTo) const {
-  if (m_vPreferredSongSort.empty()) {
-    AddTo.insert(AddTo.end(), m_pSongs.begin(), m_pSongs.end());
+void SongManager::GetPreferredSortSongs(std::vector<Song*>& add_to) const {
+  if (preferred_song_sort_.empty()) {
+    add_to.insert(add_to.end(), songs_.begin(), songs_.end());
     return;
   }
-  for (const PreferredSortSection& v : m_vPreferredSongSort) {
-    AddTo.insert(AddTo.end(), v.vpSongs.begin(), v.vpSongs.end());
+  for (const PreferredSortSection& v : preferred_song_sort_) {
+    add_to.insert(add_to.end(), v.songs_.begin(), v.songs_.end());
   }
 }
 
 std::string SongManager::SongToPreferredSortSectionName(
-    const Song* pSong) const {
-  for (const PreferredSortSection& v : m_vPreferredSongSort) {
-    if (std::any_of(v.vpSongs.begin(), v.vpSongs.end(), [&](const Song* s) {
-          return s == pSong;
+    const Song* song) const {
+  for (const PreferredSortSection& v : preferred_song_sort_) {
+    if (std::any_of(v.songs_.begin(), v.songs_.end(), [&](const Song* s) {
+          return s == song;
         })) {
-      return v.sName;
+      return v.name_;
     }
   }
   return std::string();
 }
 
 void SongManager::GetPreferredSortSongsBySectionName(
-    const std::string& sSectionName, std::vector<Song*>& AddTo) const {
+    const std::string& section_name, std::vector<Song*>& add_to) const {
   // Use m_mapPreferredSectionToSongs
   std::map<std::string, SongPointerVector>::const_iterator iter =
-      m_mapPreferredSectionToSongs.find(sSectionName);
-  if (iter != m_mapPreferredSectionToSongs.end()) {
-    AddTo.insert(AddTo.end(), iter->second.begin(), iter->second.end());
+      map_preferred_section_to_songs_.find(section_name);
+  if (iter != map_preferred_section_to_songs_.end()) {
+    add_to.insert(add_to.end(), iter->second.begin(), iter->second.end());
   }
 }
 
-std::vector<Song*> SongManager::GetPreferredSortSongsBySectionName(
-    const std::string& sSectionName) const {
-  std::vector<Song*> AddTo;
-  GetPreferredSortSongsBySectionName(sSectionName, AddTo);
-  return AddTo;
-}
-
-Group* SongManager::GetGroup(const Song* pSong) const {
-  if (pSong == nullptr) {
+Group* SongManager::GetGroup(const Song* song) const {
+  if (song == nullptr) {
     return nullptr;
   }
-  return GetGroupFromName(pSong->m_sGroupName);
+  return GetGroupFromName(song->group_name_);
 }
 
-Group* SongManager::GetGroupFromName(const std::string& sGroupName) const {
-  auto iter = m_mapNameToGroup.find(sGroupName);
-  if (iter != m_mapNameToGroup.end()) {
+Group* SongManager::GetGroupFromName(const std::string& group_name) const {
+  auto iter = map_name_to_group_.find(group_name);
+  if (iter != map_name_to_group_.end()) {
     return iter->second;
   }
   FOREACH_EnabledPlayer(pn) {
     Profile* prof = PROFILEMAN->GetProfile(pn);
     if (prof != nullptr) {
-      if (prof->m_group != nullptr) {
-        if (prof->m_group->GetGroupName() == sGroupName) {
-          return prof->m_group;
+      for (size_t i = 0; i < prof->groups_.size(); i++) {
+        Group* grp = prof->groups_[i];
+
+        if (grp->GetGroupName() == group_name) {
+          return grp;
         }
       }
     }
@@ -1121,81 +1138,70 @@ Group* SongManager::GetGroupFromName(const std::string& sGroupName) const {
   return nullptr;
 }
 
-std::vector<std::string> SongManager::GetPreferredSortSectionNames() const {
-  std::vector<std::string> sectionNames;
-  // Use m_mapPreferredSectionToSongs
-  for (const std::pair<const std::string, SongPointerVector>& iter :
-       m_mapPreferredSectionToSongs) {
-    sectionNames.push_back(iter.first);
-  }
-  return sectionNames;
-}
-
 void SongManager::GetPreferredSortCourses(
-    CourseType ct, std::vector<Course*>& AddTo, bool bIncludeAutogen) const {
-  if (m_vPreferredCourseSort.empty()) {
-    GetCourses(ct, AddTo, bIncludeAutogen);
+    CourseType ct, std::vector<Course*>& add_to, bool include_autogen) const {
+  if (preferred_course_sort_.empty()) {
+    GetCourses(ct, add_to, include_autogen);
     return;
   }
 
-  for (const CoursePointerVector& v : m_vPreferredCourseSort) {
-    for (Course* pCourse : v) {
-      if (pCourse->GetCourseType() == ct) {
-        AddTo.push_back(pCourse);
+  for (const CoursePointerVector& v : preferred_course_sort_) {
+    for (Course* course : v) {
+      if (course->GetCourseType() == ct) {
+        add_to.push_back(course);
       }
     }
   }
 }
 
-std::vector<Song*> SongManager::GetSongsByMeter(const int iMeter) const {
-  std::vector<Song*> AddTo;
-  auto iter = m_mapSongsByDifficulty.find(iMeter);
-  if (iter != m_mapSongsByDifficulty.end()) {
-    // Found the level, add the songs to AddTo
-    AddTo.insert(AddTo.end(), iter->second.begin(), iter->second.end());
-  }
-  return AddTo;
-}
-
-int SongManager::GetNumSongs() const { return m_pSongs.size(); }
+int SongManager::GetNumSongs() const { return songs_.size(); }
 
 int SongManager::GetNumLockedSongs() const {
-  return std::count_if(m_pSongs.begin(), m_pSongs.end(), [](const Song* s) {
+  return std::count_if(songs_.begin(), songs_.end(), [](const Song* s) {
     return UNLOCKMAN->SongIsLocked(s);
   });
 }
 
 int SongManager::GetNumUnlockedSongs() const {
-  return std::count_if(m_pSongs.begin(), m_pSongs.end(), [](const Song* s) {
+  return std::count_if(songs_.begin(), songs_.end(), [](const Song* s) {
     return UNLOCKMAN->SongIsLocked(s) & ~LOCKED_LOCK;
   });
 }
 
 int SongManager::GetNumSelectableAndUnlockedSongs() const {
-  return std::count_if(m_pSongs.begin(), m_pSongs.end(), [](const Song* s) {
+  return std::count_if(songs_.begin(), songs_.end(), [](const Song* s) {
     return UNLOCKMAN->SongIsLocked(s) & ~(LOCKED_LOCK | LOCKED_SELECTABLE);
   });
 }
 
-int SongManager::GetNumSongGroups() const { return m_sSongGroupNames.size(); }
+int SongManager::GetNumSongGroups() const { return song_group_names_.size(); }
 
-int SongManager::GetNumCourses() const { return m_pCourses.size(); }
+int SongManager::GetNumCourses() const { return courses_.size(); }
 
 int SongManager::GetNumCourseGroups() const {
-  return m_mapCourseGroupToInfo.size();
+  return map_course_group_to_info_.size();
 }
 
-std::string SongManager::ShortenGroupName(std::string sLongGroupName) {
+std::string SongManager::ShortenGroupName(std::string long_group_name) {
   static TitleSubst tsub("Groups");
 
   TitleFields title;
-  title.Title = sLongGroupName;
+  title.title_ = long_group_name;
   tsub.Subst(title);
-  return title.Title;
+  return title.title_;
+}
+
+std::string SongManager::ShortenSeriesName(std::string long_series_name) {
+  static TitleSubst tsub("Series");
+
+  TitleFields title;
+  title.title_ = long_series_name;
+  tsub.Subst(title);
+  return title.title_;
 }
 
 static LocalizedString LOADING_COURSES("SongManager", "Loading courses...");
-void SongManager::InitCoursesFromDisk(LoadingWindow* ld, bool onlyAdditions) {
+void SongManager::InitCoursesFromDisk(LoadingWindow* ld, bool only_additions) {
   LOG->Trace("Loading courses.");
   if (ld) {
     ld->SetText(LOADING_COURSES);
@@ -1204,38 +1210,38 @@ void SongManager::InitCoursesFromDisk(LoadingWindow* ld, bool onlyAdditions) {
   RageTimer loading_window_last_update_time;
   loading_window_last_update_time.Touch();
 
-  std::vector<std::string> vsCourseGroupNames;
+  std::vector<std::string> course_group_names;
   // Find all group directories in Courses dir
   GetDirListing(
-      SpecialFiles::COURSES_DIR + "*", vsCourseGroupNames, true, true);
-  StripCvsAndSvn(vsCourseGroupNames);
-  StripMacResourceForks(vsCourseGroupNames);
+      SpecialFiles::COURSES_DIR + "*", course_group_names, true, true);
+  StripCvsAndSvn(course_group_names);
+  StripMacResourceForks(course_group_names);
 
   // Search for courses both in COURSES_DIR and in subdirectories
-  vsCourseGroupNames.push_back(SpecialFiles::COURSES_DIR);
-  SortRStringArray(vsCourseGroupNames);
+  course_group_names.push_back(SpecialFiles::COURSES_DIR);
+  SortRStringArray(course_group_names);
 
-  int courseIndex = 0;
-  for (const std::string& sCourseGroup :
-       vsCourseGroupNames)  // for each dir in /Courses/
+  int course_index = 0;
+  for (const std::string& course_group :
+       course_group_names)  // for each dir in /Courses/
   {
     // Find all CRS files in this group directory
-    std::vector<std::string> vsCoursePaths;
-    GetDirListing(sCourseGroup + "/*.crs", vsCoursePaths, false, true);
-    SortRStringArray(vsCoursePaths);
+    std::vector<std::string> course_paths;
+    GetDirListing(course_group + "/*.crs", course_paths, false, true);
+    SortRStringArray(course_paths);
 
     if (ld) {
       ld->SetIndeterminate(false);
-      ld->SetTotalWork(vsCoursePaths.size());
+      ld->SetTotalWork(course_paths.size());
     }
 
-    std::string base_course_group = Basename(sCourseGroup);
-    for (const std::string& sCoursePath : vsCoursePaths) {
+    std::string base_course_group = Basename(course_group);
+    for (const std::string& course_path : course_paths) {
       // Skip already loaded courses if onlyAdditions is set.
-      if (onlyAdditions) {
-        CourseID courseID;
-        courseID.FromPath(sCoursePath);
-        if (courseID.ToCourse() != nullptr) {
+      if (only_additions) {
+        CourseID course_id;
+        course_id.FromPath(course_path);
+        if (course_id.ToCourse() != nullptr) {
           continue;
         }
       }
@@ -1243,24 +1249,24 @@ void SongManager::InitCoursesFromDisk(LoadingWindow* ld, bool onlyAdditions) {
       if (ld &&
           loading_window_last_update_time.Ago() > next_loading_window_update) {
         loading_window_last_update_time.Touch();
-        ld->SetProgress(courseIndex);
+        ld->SetProgress(course_index);
         ld->SetText(
             LOADING_COURSES.GetValue() + ssprintf(
                                              "\n%s\n%s",
                                              base_course_group.c_str(),
-                                             Basename(sCoursePath).c_str()));
+                                             Basename(course_path).c_str()));
       }
 
-      Course* pCourse = new Course;
-      CourseLoaderCRS::LoadFromCRSFile(sCoursePath, *pCourse);
+      Course* course = new Course;
+      CourseLoaderCRS::LoadFromCRSFile(course_path, *course);
 
-      if (g_bHideIncompleteCourses.Get() && pCourse->m_bIncomplete) {
-        delete pCourse;
+      if (g_bHideIncompleteCourses.Get() && course->incomplete_) {
+        delete course;
         continue;
       }
 
-      m_pCourses.push_back(pCourse);
-      courseIndex++;
+      courses_.push_back(course);
+      course_index++;
     }
   }
 
@@ -1273,34 +1279,30 @@ void SongManager::InitCoursesFromDisk(LoadingWindow* ld, bool onlyAdditions) {
 
 void SongManager::InitAutogenCourses() {
   // Create group courses for Endless and Nonstop
-  std::vector<std::string> saGroupNames;
-  this->GetSongGroupNames(saGroupNames);
-  Course* pCourse;
-  for (unsigned g = 0; g < saGroupNames.size(); g++)  // foreach Group
+  std::vector<std::string> group_names;
+  this->GetSongGroupNames(group_names);
+  Course* course;
+  for (unsigned g = 0; g < group_names.size(); g++)  // foreach Group
   {
-    std::string sGroupName = saGroupNames[g];
+    std::string group_name = group_names[g];
 
     // Generate random courses from each group.
-    pCourse = new Course;
-    CourseUtil::AutogenEndlessFromGroup(
-        sGroupName, Difficulty_Medium, *pCourse);
-    pCourse->m_sScripter = "Autogen";
-    m_pCourses.push_back(pCourse);
+    course = new Course;
+    CourseUtil::AutogenEndlessFromGroup(group_name, Difficulty_Medium, *course);
+    course->scripter_ = "Autogen";
+    courses_.push_back(course);
 
-    pCourse = new Course;
-    CourseUtil::AutogenNonstopFromGroup(
-        sGroupName, Difficulty_Medium, *pCourse);
-    pCourse->m_sScripter = "Autogen";
-    m_pCourses.push_back(pCourse);
+    course = new Course;
+    CourseUtil::AutogenNonstopFromGroup(group_name, Difficulty_Medium, *course);
+    course->scripter_ = "Autogen";
+    courses_.push_back(course);
   }
 
-  std::vector<Song*> apCourseSongs = GetAllSongs();
-
   // Generate "All Songs" endless course.
-  pCourse = new Course;
-  CourseUtil::AutogenEndlessFromGroup("", Difficulty_Medium, *pCourse);
-  pCourse->m_sScripter = "Autogen";
-  m_pCourses.push_back(pCourse);
+  course = new Course;
+  CourseUtil::AutogenEndlessFromGroup("", Difficulty_Medium, *course);
+  course->scripter_ = "Autogen";
+  courses_.push_back(course);
 
   /* Generate Oni courses from artists. Only create courses if we have at least
    * four songs from an artist; create 3- and 4-song courses. */
@@ -1309,54 +1311,54 @@ void SongManager::InitAutogenCourses() {
      * consistent. For example, transliterated Japanese names are alternately
      * spelled given- and family-name first, but display titles are more
      * consistent. */
-    std::vector<Song*> apSongs = this->GetAllSongs();
-    SongUtil::SortSongPointerArrayByDisplayArtist(apSongs);
+    std::vector<Song*> ap_songs = this->GetAllSongs();
+    SongUtil::SortSongPointerArrayByDisplayArtist(ap_songs);
 
-    std::string sCurArtist = "";
-    std::string sCurArtistTranslit = "";
-    int iCurArtistCount = 0;
+    std::string cur_artist = "";
+    std::string cur_artist_translit = "";
+    int cur_artist_count = 0;
 
-    std::vector<Song*> aSongs;
+    std::vector<Song*> a_songs;
     unsigned i = 0;
     do {
-      std::string sArtist = i >= apSongs.size()
-                                ? std::string("")
-                                : apSongs[i]->GetDisplayArtist();
-      std::string sTranslitArtist = i >= apSongs.size()
+      std::string artist = i >= ap_songs.size()
+                               ? std::string("")
+                               : ap_songs[i]->GetDisplayArtist();
+      std::string translit_artist = i >= ap_songs.size()
                                         ? std::string("")
-                                        : apSongs[i]->GetTranslitArtist();
-      if (i < apSongs.size() && !CompareNoCase(sCurArtist, sArtist)) {
-        aSongs.push_back(apSongs[i]);
-        ++iCurArtistCount;
+                                        : ap_songs[i]->GetTranslitArtist();
+      if (i < ap_songs.size() && !CompareNoCase(cur_artist, artist)) {
+        a_songs.push_back(ap_songs[i]);
+        ++cur_artist_count;
         continue;
       }
 
       /* Different artist, or we're at the end. If we have enough entries for
        * the last artist, add it. Skip blanks and "Unknown artist". */
-      if (iCurArtistCount >= 3 && sCurArtistTranslit != "" &&
-          CompareNoCase(sCurArtistTranslit, "Unknown artist") &&
-          CompareNoCase(sCurArtist, "Unknown artist")) {
-        pCourse = new Course;
+      if (cur_artist_count >= 3 && cur_artist_translit != "" &&
+          CompareNoCase(cur_artist_translit, "Unknown artist") &&
+          CompareNoCase(cur_artist, "Unknown artist")) {
+        course = new Course;
         CourseUtil::AutogenOniFromArtist(
-            sCurArtist, sCurArtistTranslit, aSongs, Difficulty_Hard, *pCourse);
-        pCourse->m_sScripter = "Autogen";
-        m_pCourses.push_back(pCourse);
+            cur_artist, cur_artist_translit, a_songs, Difficulty_Hard, *course);
+        course->scripter_ = "Autogen";
+        courses_.push_back(course);
       }
 
-      aSongs.clear();
+      a_songs.clear();
 
-      if (i < apSongs.size()) {
-        sCurArtist = sArtist;
-        sCurArtistTranslit = sTranslitArtist;
-        iCurArtistCount = 1;
-        aSongs.push_back(apSongs[i]);
+      if (i < ap_songs.size()) {
+        cur_artist = artist;
+        cur_artist_translit = translit_artist;
+        cur_artist_count = 1;
+        a_songs.push_back(ap_songs[i]);
       }
-    } while (i++ < apSongs.size());
+    } while (i++ < ap_songs.size());
   }
 }
 
 void SongManager::InitRandomAttacks() {
-  GAMESTATE->m_RandomAttacks.clear();
+  GAMESTATE->random_attacks_.clear();
 
   if (!IsAFile(ATTACK_FILE)) {
     LOG->Trace("File Data/RandomAttacks.txt was not found");
@@ -1369,80 +1371,80 @@ void SongManager::InitRandomAttacks() {
           msd.GetError().c_str());
     } else {
       for (unsigned i = 0; i < msd.GetNumValues(); i++) {
-        int iNumParams = msd.GetNumParams(i);
-        const MsdFile::value_t& sParams = msd.GetValue(i);
-        std::string sType = sParams[0];
-        std::string sAttack = sParams[1];
+        int num_params = msd.GetNumParams(i);
+        const MsdFile::value_t& params = msd.GetValue(i);
+        std::string type = params[0];
+        std::string attack = params[1];
 
-        if (iNumParams > 2) {
+        if (num_params > 2) {
           LuaHelpers::ReportScriptErrorFmt(
-              "Got \"%s:%s\" tag with too many parameters", sType.c_str(),
-              sAttack.c_str());
+              "Got \"%s:%s\" tag with too many parameters", type.c_str(),
+              attack.c_str());
           continue;
         }
 
-        if (!EqualsNoCase(sType, "ATTACK")) {
+        if (!EqualsNoCase(type, "ATTACK")) {
           LuaHelpers::ReportScriptErrorFmt(
-              "Got \"%s:%s\" tag with wrong declaration", sType.c_str(),
-              sAttack.c_str());
+              "Got \"%s:%s\" tag with wrong declaration", type.c_str(),
+              attack.c_str());
           continue;
         }
 
-        GAMESTATE->m_RandomAttacks.push_back(sAttack);
+        GAMESTATE->random_attacks_.push_back(attack);
       }
     }
   }
 }
 
 void SongManager::FreeCourses() {
-  for (unsigned i = 0; i < m_pCourses.size(); i++) {
-    delete m_pCourses[i];
+  for (unsigned i = 0; i < courses_.size(); i++) {
+    delete courses_[i];
   }
-  m_pCourses.clear();
+  courses_.clear();
 
-  FOREACH_CourseType(ct) m_pPopularCourses[ct].clear();
-  m_pShuffledCourses.clear();
+  FOREACH_CourseType(ct) popular_courses_[ct].clear();
+  shuffled_courses_.clear();
 
-  m_mapCourseGroupToInfo.clear();
+  map_course_group_to_info_.clear();
 }
 
 void SongManager::DeleteAutogenCourses() {
-  std::vector<Course*> vNewCourses;
-  for (std::vector<Course*>::iterator it = m_pCourses.begin();
-       it != m_pCourses.end(); ++it) {
-    if ((*it)->m_bIsAutogen) {
+  std::vector<Course*> new_courses;
+  for (std::vector<Course*>::iterator it = courses_.begin();
+       it != courses_.end(); ++it) {
+    if ((*it)->is_autogen_) {
       delete *it;
     } else {
-      vNewCourses.push_back(*it);
+      new_courses.push_back(*it);
     }
   }
-  m_pCourses.swap(vNewCourses);
+  courses_.swap(new_courses);
   UpdatePopular();
   UpdateShuffled();
   RefreshCourseGroupInfo();
 }
 
-void SongManager::AddCourse(Course* pCourse) {
-  m_pCourses.push_back(pCourse);
+void SongManager::AddCourse(Course* course) {
+  courses_.push_back(course);
   UpdatePopular();
   UpdateShuffled();
-  m_mapCourseGroupToInfo[pCourse->m_sGroupName];  // insert
+  map_course_group_to_info_[course->group_name_];  // insert
 }
 
-void SongManager::DeleteCourse(Course* pCourse) {
+void SongManager::DeleteCourse(Course* course) {
   std::vector<Course*>::iterator iter =
-      find(m_pCourses.begin(), m_pCourses.end(), pCourse);
-  ASSERT(iter != m_pCourses.end());
-  m_pCourses.erase(iter);
+      find(courses_.begin(), courses_.end(), course);
+  ASSERT(iter != courses_.end());
+  courses_.erase(iter);
   UpdatePopular();
   UpdateShuffled();
   RefreshCourseGroupInfo();
 }
 
 void SongManager::InvalidateCachedTrails() {
-  for (Course* pCourse : m_pCourses) {
-    if (pCourse->IsAnEdit()) {
-      pCourse->m_TrailCache.clear();
+  for (Course* course : courses_) {
+    if (course->IsAnEdit()) {
+      course->trail_cache_.clear();
     }
   }
 }
@@ -1450,11 +1452,11 @@ void SongManager::InvalidateCachedTrails() {
 /* Called periodically to wipe out cached NoteData. This is called when we
  * change screens. */
 void SongManager::Cleanup() {
-  for (Song* pSong : m_pShuffledSongs) {
-    if (pSong) {
-      const std::vector<Steps*>& vpSteps = pSong->GetAllSteps();
-      for (Steps* pSteps : vpSteps) {
-        pSteps->Compress();
+  for (Song* song : shuffled_songs_) {
+    if (song) {
+      const std::vector<Steps*>& vp_steps = song->GetAllSteps();
+      for (Steps* p_steps : vp_steps) {
+        p_steps->Compress();
       }
     }
   }
@@ -1465,13 +1467,13 @@ void SongManager::Cleanup() {
  * pointers. Currently, the only time Steps are altered independently of the
  * Courses and Songs is in Edit Mode, which updates the other pointers it needs.
  */
-void SongManager::Invalidate(const Song* pStaleSong) {
+void SongManager::Invalidate(const Song* stale_song) {
   // TODO: This is unnecessarily expensive.
   // Can we regenerate only the autogen courses that are affected?
   DeleteAutogenCourses();
 
-  for (Course* c : this->m_pCourses) {
-    c->Invalidate(pStaleSong);
+  for (Course* c : this->courses_) {
+    c->Invalidate(stale_song);
   }
 
   InitAutogenCourses();
@@ -1482,114 +1484,114 @@ void SongManager::Invalidate(const Song* pStaleSong) {
 }
 
 void SongManager::RegenerateNonFixedCourses() {
-  for (unsigned i = 0; i < m_pCourses.size(); i++) {
-    m_pCourses[i]->RegenerateNonFixedTrails();
+  for (unsigned i = 0; i < courses_.size(); i++) {
+    courses_[i]->RegenerateNonFixedTrails();
   }
 }
 
 void SongManager::SetPreferences() {
-  for (unsigned int i = 0; i < m_pSongs.size(); i++) {
+  for (unsigned int i = 0; i < songs_.size(); i++) {
     // PREFSMAN->m_bAutogenSteps may have changed.
-    m_pSongs[i]->RemoveAutoGenNotes();
-    m_pSongs[i]->AddAutoGenNotes();
+    songs_[i]->RemoveAutoGenNotes();
+    songs_[i]->AddAutoGenNotes();
   }
 }
 
 void SongManager::SaveEnabledSongsToPref() {
-  std::vector<std::string> vsDisabledSongs;
+  std::vector<std::string> disabled_songs;
 
   // Intentionally drop disabled song entries for songs that aren't currently
   // loaded.
 
-  const std::vector<Song*>& apSongs = SONGMAN->GetAllSongs();
-  for (Song* pSong : apSongs) {
+  const std::vector<Song*>& songs = SONGMAN->GetAllSongs();
+  for (Song* song : songs) {
     SongID sid;
-    sid.FromSong(pSong);
-    if (!pSong->GetEnabled()) {
-      vsDisabledSongs.push_back(sid.ToString());
+    sid.FromSong(song);
+    if (!song->GetEnabled()) {
+      disabled_songs.push_back(sid.ToString());
     }
   }
-  g_sDisabledSongs.Set(join(";", vsDisabledSongs));
+  g_sDisabledSongs.Set(join(";", disabled_songs));
 }
 
 void SongManager::LoadEnabledSongsFromPref() {
-  std::vector<std::string> asDisabledSongs;
-  split(g_sDisabledSongs, ";", asDisabledSongs, true);
+  std::vector<std::string> disabled_songs;
+  split(g_sDisabledSongs, ";", disabled_songs, true);
 
-  for (const std::string& s : asDisabledSongs) {
+  for (const std::string& s : disabled_songs) {
     SongID sid;
     sid.FromString(s);
-    Song* pSong = sid.ToSong();
-    if (pSong) {
-      pSong->SetEnabled(false);
+    Song* song = sid.ToSong();
+    if (song) {
+      song->SetEnabled(false);
     }
   }
 }
 
 void SongManager::GetStepsLoadedFromProfile(
-    std::vector<Steps*>& AddTo, ProfileSlot slot) const {
-  const std::vector<Song*>& vSongs = GetAllSongs();
-  for (Song* song : vSongs) {
-    song->GetStepsLoadedFromProfile(slot, AddTo);
+    std::vector<Steps*>& add_to, ProfileSlot slot) const {
+  const std::vector<Song*>& songs = GetAllSongs();
+  for (Song* song : songs) {
+    song->GetStepsLoadedFromProfile(slot, add_to);
   }
 }
 
-void SongManager::DeleteSteps(Steps* pSteps) {
-  pSteps->m_pSong->DeleteSteps(pSteps);
+void SongManager::DeleteSteps(Steps* steps) {
+  steps->song_->DeleteSteps(steps);
 }
 
 void SongManager::GetAllCourses(
-    std::vector<Course*>& AddTo, bool bIncludeAutogen) const {
-  for (unsigned i = 0; i < m_pCourses.size(); i++) {
-    if (bIncludeAutogen || !m_pCourses[i]->m_bIsAutogen) {
-      AddTo.push_back(m_pCourses[i]);
+    std::vector<Course*>& add_to, bool include_autogen) const {
+  for (unsigned i = 0; i < courses_.size(); i++) {
+    if (include_autogen || !courses_[i]->is_autogen_) {
+      add_to.push_back(courses_[i]);
     }
   }
 }
 
 void SongManager::GetCourses(
-    CourseType ct, std::vector<Course*>& AddTo, bool bIncludeAutogen) const {
-  for (unsigned i = 0; i < m_pCourses.size(); i++) {
-    if (m_pCourses[i]->GetCourseType() == ct) {
-      if (bIncludeAutogen || !m_pCourses[i]->m_bIsAutogen) {
-        AddTo.push_back(m_pCourses[i]);
+    CourseType ct, std::vector<Course*>& add_to, bool include_autogen) const {
+  for (unsigned i = 0; i < courses_.size(); i++) {
+    if (courses_[i]->GetCourseType() == ct) {
+      if (include_autogen || !courses_[i]->is_autogen_) {
+        add_to.push_back(courses_[i]);
       }
     }
   }
 }
 
 void SongManager::GetCoursesInGroup(
-    std::vector<Course*>& AddTo, const std::string& sCourseGroup,
-    bool bIncludeAutogen) const {
-  for (unsigned i = 0; i < m_pCourses.size(); i++) {
-    if (m_pCourses[i]->m_sGroupName == sCourseGroup) {
-      if (bIncludeAutogen || !m_pCourses[i]->m_bIsAutogen) {
-        AddTo.push_back(m_pCourses[i]);
+    std::vector<Course*>& add_to, const std::string& course_group,
+    bool include_autogen) const {
+  for (unsigned i = 0; i < courses_.size(); i++) {
+    if (courses_[i]->group_name_ == course_group) {
+      if (include_autogen || !courses_[i]->is_autogen_) {
+        add_to.push_back(courses_[i]);
       }
     }
   }
 }
 
 bool SongManager::GetExtraStageInfoFromCourse(
-    bool bExtra2, std::string sPreferredGroup, Song*& pSongOut,
-    Steps*& pStepsOut, StepsType stype) {
-  const std::string sCourseSuffix =
-      sPreferredGroup + (bExtra2 ? "/extra2.crs" : "/extra1.crs");
-  std::string sCoursePath = SpecialFiles::SONGS_DIR + sCourseSuffix;
+    bool extra2, std::string preferred_group, Song*& song_out,
+    Steps*& steps_out, StepsType stype) {
+  const std::string course_suffix =
+      preferred_group + (extra2 ? "/extra2.crs" : "/extra1.crs");
+  std::string course_path = SpecialFiles::SONGS_DIR + course_suffix;
 
   Course course;
-  CourseLoaderCRS::LoadFromCRSFile(sCoursePath, course);
+  CourseLoaderCRS::LoadFromCRSFile(course_path, course);
   if (course.GetEstimatedNumStages() <= 0) {
     return false;
   }
 
-  Trail* pTrail = course.GetTrail(stype);
-  if (pTrail->m_vEntries.empty()) {
+  Trail* trail = course.GetTrail(stype);
+  if (trail->entries_.empty()) {
     return false;
   }
 
-  pSongOut = pTrail->m_vEntries[0].pSong;
-  pStepsOut = pTrail->m_vEntries[0].pSteps;
+  song_out = trail->entries_[0].song_;
+  steps_out = trail->entries_[0].steps_;
   return true;
 }
 
@@ -1619,142 +1621,142 @@ bool CompareNotesPointersForExtra(const Steps* n1, const Steps* n2) {
 }
 
 void SongManager::GetExtraStageInfo(
-    bool bExtra2, const Style* sd, Song*& pSongOut, Steps*& pStepsOut) {
-  std::string sGroup = GAMESTATE->m_sPreferredSongGroup;
-  if (sGroup == GROUP_ALL) {
-    if (GAMESTATE->m_pCurSong == nullptr) {
+    bool extra2, const Style* sd, Song*& song_out, Steps*& steps_out) {
+  std::string group = GAMESTATE->preferred_song_group_;
+  if (group == GROUP_ALL) {
+    if (GAMESTATE->cur_song_ == nullptr) {
       // This normally shouldn't happen, but it's helpful to permit it for
       // testing.
       LuaHelpers::ReportScriptErrorFmt(
-          "GetExtraStageInfo() called in GROUP_ALL, but GAMESTATE->m_pCurSong "
+          "GetExtraStageInfo() called in GROUP_ALL, but GAMESTATE->cur_song_ "
           "== nullptr");
-      GAMESTATE->m_pCurSong.Set(GetRandomSong());
+      GAMESTATE->cur_song_.Set(GetRandomSong());
     }
-    sGroup = GAMESTATE->m_pCurSong->m_sGroupName;
+    group = GAMESTATE->cur_song_->group_name_;
   }
 
   ASSERT_M(
-      sGroup != "",
+      group != "",
       ssprintf(
-          "%p '%s' '%s'", static_cast<void*>(GAMESTATE->m_pCurSong.Get()),
-          GAMESTATE->m_pCurSong ? GAMESTATE->m_pCurSong->GetSongDir().c_str()
-                                : "",
-          GAMESTATE->m_pCurSong ? GAMESTATE->m_pCurSong->m_sGroupName.c_str()
-                                : ""));
+          "%p '%s' '%s'", static_cast<void*>(GAMESTATE->cur_song_.Get()),
+          GAMESTATE->cur_song_ ? GAMESTATE->cur_song_->GetSongDir().c_str()
+                               : "",
+          GAMESTATE->cur_song_ ? GAMESTATE->cur_song_->group_name_.c_str()
+                               : ""));
 
   // Check preferred group
   if (GetExtraStageInfoFromCourse(
-          bExtra2, sGroup, pSongOut, pStepsOut, sd->m_StepsType)) {
+          extra2, group, song_out, steps_out, sd->steps_type_)) {
     return;
   }
 
   // Optionally, check the Songs folder for extra1/2.crs files.
   if (GetExtraStageInfoFromCourse(
-          bExtra2, "", pSongOut, pStepsOut, sd->m_StepsType)) {
+          extra2, "", song_out, steps_out, sd->steps_type_)) {
     return;
   }
 
   // Choose a hard song for the extra stage
-  Song* pExtra1Song = nullptr;  // the absolute hardest Song and Steps.  Use
+  Song* extra1_song = nullptr;  // the absolute hardest Song and Steps.  Use
                                 // this for extra stage 1.
-  Steps* pExtra1Notes = nullptr;
-  Song* pExtra2Song =
+  Steps* extra1_notes = nullptr;
+  Song* extra2_song =
       nullptr;  // a medium-hard Song and Steps.  Use this for extra stage 2.
-  Steps* pExtra2Notes = nullptr;
+  Steps* extra2_notes = nullptr;
 
-  const std::vector<Song*>& apSongs = GetSongs(sGroup);
-  for (unsigned s = 0; s < apSongs.size(); s++)  // foreach song
+  const std::vector<Song*>& songs = GetSongs(group);
+  for (unsigned s = 0; s < songs.size(); s++)  // foreach song
   {
-    Song* pSong = apSongs[s];
+    Song* song = songs[s];
 
-    std::vector<Steps*> apSteps;
-    SongUtil::GetSteps(pSong, apSteps, sd->m_StepsType);
-    for (unsigned n = 0; n < apSteps.size(); n++)  // foreach Steps
+    std::vector<Steps*> ap_steps;
+    SongUtil::GetSteps(song, ap_steps, sd->steps_type_);
+    for (unsigned n = 0; n < ap_steps.size(); n++)  // foreach Steps
     {
-      Steps* pSteps = apSteps[n];
+      Steps* p_steps = ap_steps[n];
 
-      if (pExtra1Notes == nullptr ||
+      if (extra1_notes == nullptr ||
           CompareNotesPointersForExtra(
-              pExtra1Notes, pSteps))  // pSteps is harder than pHardestNotes
+              extra1_notes, p_steps))  // pSteps is harder than pHardestNotes
       {
-        pExtra1Song = pSong;
-        pExtra1Notes = pSteps;
+        extra1_song = song;
+        extra1_notes = p_steps;
       }
 
       // for extra 2, we don't want to choose the hardest notes possible.  So,
       // we'll disgard Steps with meter > 8 (assuming dance)
-      if (bExtra2 && pSteps->GetMeter() > EXTRA_STAGE2_DIFFICULTY_MAX) {
+      if (extra2 && p_steps->GetMeter() > EXTRA_STAGE2_DIFFICULTY_MAX) {
         continue;  // skip
       }
-      if (pExtra2Notes == nullptr ||
+      if (extra2_notes == nullptr ||
           CompareNotesPointersForExtra(
-              pExtra2Notes, pSteps))  // pSteps is harder than pHardestNotes
+              extra2_notes, p_steps))  // pSteps is harder than pHardestNotes
       {
-        pExtra2Song = pSong;
-        pExtra2Notes = pSteps;
+        extra2_song = song;
+        extra2_notes = p_steps;
       }
     }
   }
 
-  if (pExtra2Song == nullptr && pExtra1Song != nullptr) {
-    pExtra2Song = pExtra1Song;
-    pExtra2Notes = pExtra1Notes;
+  if (extra2_song == nullptr && extra1_song != nullptr) {
+    extra2_song = extra1_song;
+    extra2_notes = extra1_notes;
   }
 
   // If there are any notes at all that match this StepsType, everything should
   // be filled out. Also, it's guaranteed that there is at least one Steps that
   // matches the StepsType because the player had to play something before
   // reaching the extra stage!
-  ASSERT(pExtra2Song && pExtra1Song && pExtra2Notes && pExtra1Notes);
+  ASSERT(extra2_song && extra1_song && extra2_notes && extra1_notes);
 
-  pSongOut = (bExtra2 ? pExtra2Song : pExtra1Song);
-  pStepsOut = (bExtra2 ? pExtra2Notes : pExtra1Notes);
+  song_out = (extra2 ? extra2_song : extra1_song);
+  steps_out = (extra2 ? extra2_notes : extra1_notes);
 }
 
 Song* SongManager::GetRandomSong() {
-  if (m_pShuffledSongs.empty()) {
+  if (shuffled_songs_.empty()) {
     return nullptr;
   }
 
   static int i = 0;
 
-  for (int iThrowAway = 0; iThrowAway < 100; iThrowAway++) {
+  for (int throw_away = 0; throw_away < 100; throw_away++) {
     i++;
-    wrap(i, m_pShuffledSongs.size());
-    Song* pSong = m_pShuffledSongs[i];
-    if (pSong->IsTutorial()) {
+    wrap(i, shuffled_songs_.size());
+    Song* song = shuffled_songs_[i];
+    if (song->IsTutorial()) {
       continue;
     }
-    if (!pSong->NormallyDisplayed()) {
+    if (!song->NormallyDisplayed()) {
       continue;
     }
-    return pSong;
+    return song;
   }
 
   return nullptr;
 }
 
 Course* SongManager::GetRandomCourse() {
-  if (m_pShuffledCourses.empty()) {
+  if (shuffled_courses_.empty()) {
     return nullptr;
   }
 
   static int i = 0;
 
-  for (int iThrowAway = 0; iThrowAway < 100; iThrowAway++) {
+  for (int throw_away = 0; throw_away < 100; throw_away++) {
     i++;
-    wrap(i, m_pShuffledCourses.size());
-    Course* pCourse = m_pShuffledCourses[i];
-    if (pCourse->m_bIsAutogen && !PREFSMAN->m_bAutogenGroupCourses) {
+    wrap(i, shuffled_courses_.size());
+    Course* course = shuffled_courses_[i];
+    if (course->is_autogen_ && !PREFSMAN->autogen_group_courses_) {
       continue;
     }
-    if (pCourse->GetCourseType() == COURSE_TYPE_ENDLESS) {
+    if (course->GetCourseType() == COURSE_TYPE_ENDLESS) {
       continue;
     }
-    if (UNLOCKMAN->CourseIsLocked(pCourse)) {
+    if (UNLOCKMAN->CourseIsLocked(course)) {
       continue;
     }
-    return pCourse;
+    return course;
   }
 
   return nullptr;
@@ -1767,20 +1769,20 @@ Song* SongManager::GetSongFromDir(std::string dir) const {
 
   Replace(dir, '\\', '/');
   MakeLower(dir);
-  std::map<std::string, Song*>::const_iterator entry = m_SongsByDir.find(dir);
-  if (entry != m_SongsByDir.end()) {
+  std::map<std::string, Song*>::const_iterator entry = songs_by_dir_.find(dir);
+  if (entry != songs_by_dir_.end()) {
     return entry->second;
   }
   return nullptr;
 }
 
-Course* SongManager::GetCourseFromPath(std::string sPath) const {
-  if (sPath == "") {
+Course* SongManager::GetCourseFromPath(std::string path) const {
+  if (path == "") {
     return nullptr;
   }
 
-  for (Course* c : m_pCourses) {
-    if (CompareNoCase(sPath, c->m_sPath) == 0) {
+  for (Course* c : courses_) {
+    if (CompareNoCase(path, c->path_) == 0) {
       return c;
     }
   }
@@ -1788,13 +1790,13 @@ Course* SongManager::GetCourseFromPath(std::string sPath) const {
   return nullptr;
 }
 
-Course* SongManager::GetCourseFromName(std::string sName) const {
-  if (sName == "") {
+Course* SongManager::GetCourseFromName(std::string name) const {
+  if (name == "") {
     return nullptr;
   }
 
-  for (Course* c : m_pCourses) {
-    if (CompareNoCase(sName, c->GetDisplayFullTitle()) == 0) {
+  for (Course* c : courses_) {
+    if (CompareNoCase(name, c->GetDisplayFullTitle()) == 0) {
       return c;
     }
   }
@@ -1815,10 +1817,10 @@ Course* SongManager::GetCourseFromName(std::string sName) const {
  * a common error, but that would result in course files floating around that
  * only work for people who put songs in "Songs"; we don't want that. */
 
-Song* SongManager::FindSong(std::string sPath) const {
-  Replace(sPath, '\\', '/');
+Song* SongManager::FindSong(std::string path) const {
+  Replace(path, '\\', '/');
   std::vector<std::string> bits;
-  split(sPath, "/", bits);
+  split(path, "/", bits);
 
   if (bits.size() == 1) {
     return FindSong("", bits[0]);
@@ -1829,12 +1831,11 @@ Song* SongManager::FindSong(std::string sPath) const {
   return nullptr;
 }
 
-Song* SongManager::FindSong(std::string sGroup, std::string sSong) const {
+Song* SongManager::FindSong(std::string group, std::string song) const {
   // foreach song
-  const std::vector<Song*>& vSongs =
-      GetSongs(sGroup.empty() ? GROUP_ALL : sGroup);
-  for (Song* s : vSongs) {
-    if (s->Matches(sGroup, sSong)) {
+  const std::vector<Song*>& songs = GetSongs(group.empty() ? GROUP_ALL : group);
+  for (Song* s : songs) {
+    if (s->Matches(group, song)) {
       return s;
     }
   }
@@ -1842,10 +1843,10 @@ Song* SongManager::FindSong(std::string sGroup, std::string sSong) const {
   return nullptr;
 }
 
-Course* SongManager::FindCourse(std::string sPath) const {
-  Replace(sPath, '\\', '/');
+Course* SongManager::FindCourse(std::string path) const {
+  Replace(path, '\\', '/');
   std::vector<std::string> bits;
-  split(sPath, "/", bits);
+  split(path, "/", bits);
 
   if (bits.size() == 1) {
     return FindCourse("", bits[0]);
@@ -1856,9 +1857,9 @@ Course* SongManager::FindCourse(std::string sPath) const {
   return nullptr;
 }
 
-Course* SongManager::FindCourse(std::string sGroup, std::string sName) const {
-  for (Course* c : m_pCourses) {
-    if (c->Matches(sGroup, sName)) {
+Course* SongManager::FindCourse(std::string group, std::string name) const {
+  for (Course* c : courses_) {
+    if (c->Matches(group, name)) {
       return c;
     }
   }
@@ -1868,159 +1869,216 @@ Course* SongManager::FindCourse(std::string sGroup, std::string sName) const {
 
 void SongManager::UpdatePopular() {
   // update players best
-  std::vector<Song*> apBestSongs = m_pSongs;
-  for (unsigned j = 0; j < apBestSongs.size(); ++j) {
-    bool bFiltered = false;
+  std::vector<Song*> best_songs = songs_;
+  for (unsigned j = 0; j < best_songs.size(); ++j) {
+    bool filtered = false;
     // Filter out locked songs.
-    if (!apBestSongs[j]->NormallyDisplayed()) {
-      bFiltered = true;
+    if (!best_songs[j]->NormallyDisplayed()) {
+      filtered = true;
     }
-    if (!bFiltered) {
+    if (!filtered) {
       continue;
     }
 
     // Remove it.
-    std::swap(apBestSongs[j], apBestSongs.back());
-    apBestSongs.erase(apBestSongs.end() - 1);
+    std::swap(best_songs[j], best_songs.back());
+    best_songs.erase(best_songs.end() - 1);
     --j;
   }
 
-  SongUtil::SortSongPointerArrayByTitle(apBestSongs);
+  SongUtil::SortSongPointerArrayByTitle(best_songs);
 
-  std::vector<Course*> apBestCourses[NUM_CourseType];
+  std::vector<Course*> best_courses[NUM_CourseType];
   FOREACH_ENUM(CourseType, ct) {
-    GetCourses(ct, apBestCourses[ct], PREFSMAN->m_bAutogenGroupCourses);
-    CourseUtil::SortCoursePointerArrayByTitle(apBestCourses[ct]);
+    GetCourses(ct, best_courses[ct], PREFSMAN->autogen_group_courses_);
+    CourseUtil::SortCoursePointerArrayByTitle(best_courses[ct]);
   }
 
-  m_pPopularSongs = apBestSongs;
+  popular_songs_ = best_songs;
   SongUtil::SortSongPointerArrayByNumPlays(
-      m_pPopularSongs, ProfileSlot_Machine, true);
+      popular_songs_, ProfileSlot_Machine, true);
 
   FOREACH_CourseType(ct) {
-    std::vector<Course*>& vpCourses = m_pPopularCourses[ct];
-    vpCourses = apBestCourses[ct];
+    std::vector<Course*>& courses = popular_courses_[ct];
+    courses = best_courses[ct];
     CourseUtil::SortCoursePointerArrayByNumPlays(
-        vpCourses, ProfileSlot_Machine, true);
+        courses, ProfileSlot_Machine, true);
   }
 }
 
 std::map<int, std::vector<Song*>> SongManager::UpdateMeterSort(
     std::vector<Song*> songs) {
   // Empty the map
-  m_mapSongsByDifficulty.clear();
-  std::vector<Song*> apDifficultSongs = songs;
+  map_songs_by_difficulty_.clear();
+  std::vector<Song*> difficult_songs = songs;
   // For each song, for each step
-  for (unsigned i = 0; i < apDifficultSongs.size(); ++i) {
-    std::vector<Steps*> vpSteps;
-    SongUtil::GetPlayableSteps(apDifficultSongs[i], vpSteps);
-    for (unsigned j = 0; j < vpSteps.size(); ++j) {
-      Steps* pSteps = vpSteps[j];
+  for (unsigned i = 0; i < difficult_songs.size(); ++i) {
+    std::vector<Steps*> vp_steps;
+    SongUtil::GetPlayableSteps(difficult_songs[i], vp_steps);
+    for (unsigned j = 0; j < vp_steps.size(); ++j) {
+      Steps* p_steps = vp_steps[j];
       // Check if the meter is already in m_mapSongsByDifficulty
       if (std::find(
-              m_mapSongsByDifficulty[pSteps->GetMeter()].begin(),
-              m_mapSongsByDifficulty[pSteps->GetMeter()].end(),
-              apDifficultSongs[i]) !=
-          m_mapSongsByDifficulty[pSteps->GetMeter()].end()) {
+              map_songs_by_difficulty_[p_steps->GetMeter()].begin(),
+              map_songs_by_difficulty_[p_steps->GetMeter()].end(),
+              difficult_songs[i]) !=
+          map_songs_by_difficulty_[p_steps->GetMeter()].end()) {
         continue;
       } else {
-        m_mapSongsByDifficulty[pSteps->GetMeter()].push_back(
-            apDifficultSongs[i]);
+        map_songs_by_difficulty_[p_steps->GetMeter()].push_back(
+            difficult_songs[i]);
       }
     }
   }
-  return m_mapSongsByDifficulty;
+  return map_songs_by_difficulty_;
 }
 
 void SongManager::UpdateShuffled() {
   // update shuffled
-  m_pShuffledSongs = m_pSongs;
+  shuffled_songs_ = songs_;
   std::shuffle(
-      m_pShuffledSongs.begin(), m_pShuffledSongs.end(),
-      g_RandomNumberGenerator);
+      shuffled_songs_.begin(), shuffled_songs_.end(), g_RandomNumberGenerator);
 
-  m_pShuffledCourses = m_pCourses;
+  shuffled_courses_ = courses_;
   std::shuffle(
-      m_pShuffledCourses.begin(), m_pShuffledCourses.end(),
+      shuffled_courses_.begin(), shuffled_courses_.end(),
       g_RandomNumberGenerator);
 }
 
+void SongManager::SetPreferredSongsFromTable(
+    std::map<std::string, std::vector<Song*>> map_section_to_songs) {
+  ASSERT(UNLOCKMAN != nullptr);
+  preferred_song_sort_.clear();
+  map_preferred_section_to_songs_.clear();
+
+  PreferredSortSection section;
+  for (const std::pair<const std::string, std::vector<Song*>>& pair :
+       map_section_to_songs) {
+    if (pair.second.empty()) {
+      continue;
+    }
+    section = PreferredSortSection();
+    section.name_ = pair.first;
+    for (Song* song : pair.second) {
+      if (song == nullptr) {
+        continue;
+      }
+      if (UNLOCKMAN->SongIsLocked(song) & LOCKED_SELECTABLE) {
+        continue;
+      }
+
+      section.songs_.push_back(song);
+    }
+    preferred_song_sort_.push_back(section);
+    map_preferred_section_to_songs_[section.name_] = section.songs_;
+  }
+
+  if (MOVE_UNLOCKS_TO_BOTTOM_OF_PREFERRED_SORT.GetValue()) {
+    // move all unlock songs to a group at the bottom
+    PreferredSortSection pf_section;
+    pf_section.name_ = "Unlocks";
+    for (const UnlockEntry& ue : UNLOCKMAN->unlock_entries_) {
+      if (ue.type_ == UnlockRewardType_Song) {
+        Song* p_song = ue.song_.ToSong();
+        if (p_song) {
+          pf_section.songs_.push_back(p_song);
+        }
+      }
+    }
+
+    preferred_song_sort_.push_back(pf_section);
+    map_preferred_section_to_songs_[pf_section.name_] = pf_section.songs_;
+  }
+
+  // prune empty groups
+  for (int i = preferred_song_sort_.size() - 1; i >= 0; i--) {
+    if (preferred_song_sort_[i].songs_.empty()) {
+      map_preferred_section_to_songs_.erase(preferred_song_sort_[i].name_);
+      preferred_song_sort_.erase(preferred_song_sort_.begin() + i);
+    }
+  }
+
+  for (const PreferredSortSection& i : preferred_song_sort_) {
+    for (const Song* j : i.songs_) {
+      ASSERT(j != nullptr);
+    }
+  }
+}
+
 void SongManager::SetPreferredSongs(
-    std::string sPreferredSongs, bool bIsAbsolute) {
+    std::string preferred_songs, bool is_absolute) {
   ASSERT(UNLOCKMAN != nullptr);
 
-  m_vPreferredSongSort.clear();
-  m_mapPreferredSectionToSongs.clear();
-  std::vector<std::string> asLines;
-  std::string sFile = sPreferredSongs;
-  if (!bIsAbsolute) {
-    sFile = THEME->GetPathO("SongManager", sPreferredSongs);
+  preferred_song_sort_.clear();
+  map_preferred_section_to_songs_.clear();
+  std::vector<std::string> lines;
+  std::string file = preferred_songs;
+  if (!is_absolute) {
+    file = THEME->GetPathO("SongManager", preferred_songs);
   }
-  GetFileContents(sFile, asLines);
-  if (asLines.empty()) {
+  GetFileContents(file, lines);
+  if (lines.empty()) {
     return;
   }
 
   PreferredSortSection section;
-  std::map<Song*, float> mapSongToPri;
 
-  for (std::string sLine : asLines) {
-    bool bSectionDivider = BeginsWith(sLine, "---");
-    if (bSectionDivider) {
-      if (!section.vpSongs.empty()) {
-        m_vPreferredSongSort.push_back(section);
-        m_mapPreferredSectionToSongs[section.sName] = section.vpSongs;
+  for (std::string line : lines) {
+    bool section_divider = BeginsWith(line, "---");
+    if (section_divider) {
+      if (!section.songs_.empty()) {
+        preferred_song_sort_.push_back(section);
+        map_preferred_section_to_songs_[section.name_] = section.songs_;
         section = PreferredSortSection();
       }
 
-      section.sName =
-          Right(sLine, sLine.length() - std::string("---").length());
-      TrimLeft(section.sName);
-      TrimRight(section.sName);
+      section.name_ = Right(line, line.length() - std::string("---").length());
+      TrimLeft(section.name_);
+      TrimRight(section.name_);
     } else {
       /* if the line ends in slash-star, check if the section exists,
        * and if it does, add all the songs in that group to the list. */
-      if (EndsWith(sLine, "/*")) {
+      if (EndsWith(line, "/*")) {
         std::string group =
-            Left(sLine, sLine.length() - std::string("/*").length());
+            Left(line, line.length() - std::string("/*").length());
         if (DoesSongGroupExist(group)) {
           // add all songs in group
-          const std::vector<Song*>& vSongs = GetSongs(group);
-          for (Song* song : vSongs) {
+          const std::vector<Song*>& songs = GetSongs(group);
+          for (Song* song : songs) {
             if (UNLOCKMAN->SongIsLocked(song) & LOCKED_SELECTABLE) {
               continue;
             }
-            section.vpSongs.push_back(song);
+            section.songs_.push_back(song);
           }
         }
       }
 
-      Song* pSong = FindSong(sLine);
-      if (pSong == nullptr) {
+      Song* p_song = FindSong(line);
+      if (p_song == nullptr) {
         continue;
       }
-      if (UNLOCKMAN->SongIsLocked(pSong) & LOCKED_SELECTABLE) {
+      if (UNLOCKMAN->SongIsLocked(p_song) & LOCKED_SELECTABLE) {
         continue;
       }
-      section.vpSongs.push_back(pSong);
+      section.songs_.push_back(p_song);
     }
   }
 
-  if (!section.vpSongs.empty()) {
-    m_vPreferredSongSort.push_back(section);
-    m_mapPreferredSectionToSongs[section.sName] = section.vpSongs;
+  if (!section.songs_.empty()) {
+    preferred_song_sort_.push_back(section);
+    map_preferred_section_to_songs_[section.name_] = section.songs_;
     section = PreferredSortSection();
   }
 
   if (MOVE_UNLOCKS_TO_BOTTOM_OF_PREFERRED_SORT.GetValue()) {
     // move all unlock songs to a group at the bottom
-    PreferredSortSection PFSection;
-    PFSection.sName = "Unlocks";
-    for (const UnlockEntry& ue : UNLOCKMAN->m_UnlockEntries) {
-      if (ue.m_Type == UnlockRewardType_Song) {
-        Song* pSong = ue.m_Song.ToSong();
-        if (pSong) {
-          PFSection.vpSongs.push_back(pSong);
+    PreferredSortSection pf_section;
+    pf_section.name_ = "Unlocks";
+    for (const UnlockEntry& ue : UNLOCKMAN->unlock_entries_) {
+      if (ue.type_ == UnlockRewardType_Song) {
+        Song* p_song = ue.song_.ToSong();
+        if (p_song) {
+          pf_section.songs_.push_back(p_song);
         }
       }
     }
@@ -2044,100 +2102,100 @@ void SongManager::SetPreferredSongs(
     // 	}
     // }
 
-    m_vPreferredSongSort.push_back(PFSection);
-    m_mapPreferredSectionToSongs[PFSection.sName] = PFSection.vpSongs;
+    preferred_song_sort_.push_back(pf_section);
+    map_preferred_section_to_songs_[pf_section.name_] = pf_section.songs_;
   }
 
   // prune empty groups
-  for (int i = m_vPreferredSongSort.size() - 1; i >= 0; i--) {
-    if (m_vPreferredSongSort[i].vpSongs.empty()) {
-      m_vPreferredSongSort.erase(m_vPreferredSongSort.begin() + i);
-      m_mapPreferredSectionToSongs.erase(m_vPreferredSongSort[i].sName);
+  for (int i = preferred_song_sort_.size() - 1; i >= 0; i--) {
+    if (preferred_song_sort_[i].songs_.empty()) {
+      preferred_song_sort_.erase(preferred_song_sort_.begin() + i);
+      map_preferred_section_to_songs_.erase(preferred_song_sort_[i].name_);
     }
   }
 
-  for (const PreferredSortSection& i : m_vPreferredSongSort) {
-    for (const Song* j : i.vpSongs) {
+  for (const PreferredSortSection& i : preferred_song_sort_) {
+    for (const Song* j : i.songs_) {
       ASSERT(j != nullptr);
     }
   }
 }
 
 void SongManager::SetPreferredCourses(
-    std::string sPreferredCourses, bool bIsAbsolute) {
+    std::string preferred_courses, bool is_absolute) {
   ASSERT(UNLOCKMAN != nullptr);
 
-  m_vPreferredCourseSort.clear();
+  preferred_course_sort_.clear();
 
-  std::vector<std::string> asLines;
-  std::string sFile = sPreferredCourses;
-  if (!bIsAbsolute) {
-    sFile = THEME->GetPathO("SongManager", sPreferredCourses);
+  std::vector<std::string> lines;
+  std::string file = preferred_courses;
+  if (!is_absolute) {
+    file = THEME->GetPathO("SongManager", preferred_courses);
   }
-  if (!GetFileContents(sFile, asLines)) {
+  if (!GetFileContents(file, lines)) {
     return;
   }
 
-  std::vector<Course*> vpCourses;
+  std::vector<Course*> courses;
 
-  for (std::string sLine : asLines) {
-    bool bSectionDivider = BeginsWith(sLine, "---");
-    if (bSectionDivider) {
-      if (!vpCourses.empty()) {
-        m_vPreferredCourseSort.push_back(vpCourses);
-        vpCourses.clear();
+  for (std::string line : lines) {
+    bool section_divider = BeginsWith(line, "---");
+    if (section_divider) {
+      if (!courses.empty()) {
+        preferred_course_sort_.push_back(courses);
+        courses.clear();
       }
       continue;
     }
 
-    Course* pCourse = FindCourse(sLine);
-    if (pCourse == nullptr) {
+    Course* course = FindCourse(line);
+    if (course == nullptr) {
       continue;
     }
-    if (UNLOCKMAN->CourseIsLocked(pCourse) & LOCKED_SELECTABLE) {
+    if (UNLOCKMAN->CourseIsLocked(course) & LOCKED_SELECTABLE) {
       continue;
     }
-    vpCourses.push_back(pCourse);
+    courses.push_back(course);
   }
 
-  if (!vpCourses.empty()) {
-    m_vPreferredCourseSort.push_back(vpCourses);
-    vpCourses.clear();
+  if (!courses.empty()) {
+    preferred_course_sort_.push_back(courses);
+    courses.clear();
   }
 
   if (MOVE_UNLOCKS_TO_BOTTOM_OF_PREFERRED_SORT.GetValue()) {
     // move all unlock Courses to a group at the bottom
-    std::vector<Course*> vpUnlockCourses;
-    for (const UnlockEntry& ue : UNLOCKMAN->m_UnlockEntries) {
-      if (ue.m_Type == UnlockRewardType_Course) {
-        if (ue.m_Course.IsValid()) {
-          vpUnlockCourses.push_back(ue.m_Course.ToCourse());
+    std::vector<Course*> unlock_courses;
+    for (const UnlockEntry& ue : UNLOCKMAN->unlock_entries_) {
+      if (ue.type_ == UnlockRewardType_Course) {
+        if (ue.course_.IsValid()) {
+          unlock_courses.push_back(ue.course_.ToCourse());
         }
       }
     }
 
-    for (auto v = m_vPreferredCourseSort.begin();
-         v != m_vPreferredCourseSort.end(); ++v) {
+    for (auto v = preferred_course_sort_.begin();
+         v != preferred_course_sort_.end(); ++v) {
       for (int i = v->size() - 1; i >= 0; i--) {
-        Course* pCourse = (*v)[i];
-        if (find(vpUnlockCourses.begin(), vpUnlockCourses.end(), pCourse) !=
-            vpUnlockCourses.end()) {
+        Course* course = (*v)[i];
+        if (find(unlock_courses.begin(), unlock_courses.end(), course) !=
+            unlock_courses.end()) {
           v->erase(v->begin() + i);
         }
       }
     }
 
-    m_vPreferredCourseSort.push_back(vpUnlockCourses);
+    preferred_course_sort_.push_back(unlock_courses);
   }
 
   // prune empty groups
-  for (int i = m_vPreferredCourseSort.size() - 1; i >= 0; i--) {
-    if (m_vPreferredCourseSort[i].empty()) {
-      m_vPreferredCourseSort.erase(m_vPreferredCourseSort.begin() + i);
+  for (int i = preferred_course_sort_.size() - 1; i >= 0; i--) {
+    if (preferred_course_sort_[i].empty()) {
+      preferred_course_sort_.erase(preferred_course_sort_.begin() + i);
     }
   }
 
-  for (const CoursePointerVector& i : m_vPreferredCourseSort) {
+  for (const CoursePointerVector& i : preferred_course_sort_) {
     for (Course* j : i) {
       ASSERT(j != nullptr);
     }
@@ -2145,69 +2203,67 @@ void SongManager::SetPreferredCourses(
 }
 
 void SongManager::UpdatePreferredSort(
-    std::string sPreferredSongs, std::string sPreferredCourses) {
-  SetPreferredSongs(sPreferredSongs);
-  SetPreferredCourses(sPreferredCourses);
+    std::string preferred_songs, std::string preferred_courses) {
+  SetPreferredSongs(preferred_songs);
+  SetPreferredCourses(preferred_courses);
 }
 
-void SongManager::SortSongs() {
-  SongUtil::SortSongPointerArrayByTitle(m_pSongs);
-}
+void SongManager::SortSongs() { SongUtil::SortSongPointerArrayByTitle(songs_); }
 
 void SongManager::UpdateRankingCourses() {
   /* Updating the ranking courses data is fairly expensive since it involves
    * comparing strings. Do so sparingly. */
-  std::vector<std::string> RankingCourses;
+  std::vector<std::string> ranking_courses;
   split(
-      THEME->GetMetric("ScreenRanking", "CoursesToShow"), ",", RankingCourses);
+      THEME->GetMetric("ScreenRanking", "CoursesToShow"), ",", ranking_courses);
 
-  for (Course* c : m_pCourses) {
-    bool bLotsOfStages = c->GetEstimatedNumStages() > 7;
-    c->m_SortOrder_Ranking = bLotsOfStages ? 3 : 2;
+  for (Course* c : courses_) {
+    bool lots_of_stages = c->GetEstimatedNumStages() > 7;
+    c->sort_order_ranking_ = lots_of_stages ? 3 : 2;
 
-    for (unsigned j = 0; j < RankingCourses.size(); j++) {
-      if (!CompareNoCase(RankingCourses[j], c->m_sPath)) {
-        c->m_SortOrder_Ranking = 1;
+    for (unsigned j = 0; j < ranking_courses.size(); j++) {
+      if (!CompareNoCase(ranking_courses[j], c->path_)) {
+        c->sort_order_ranking_ = 1;
       }
     }
   }
 }
 
 void SongManager::RefreshCourseGroupInfo() {
-  m_mapCourseGroupToInfo.clear();
+  map_course_group_to_info_.clear();
 
-  for (const Course* c : m_pCourses) {
-    m_mapCourseGroupToInfo[c->m_sGroupName];  // insert
+  for (const Course* c : courses_) {
+    map_course_group_to_info_[c->group_name_];  // insert
   }
 }
 
 void SongManager::LoadStepEditsFromProfileDir(
-    const std::string& sProfileDir, ProfileSlot slot) {
+    const std::string& profile_dir, ProfileSlot slot) {
   // Load all edit steps
-  std::string sDir = sProfileDir + EDIT_STEPS_SUBDIR;
-  SSCLoader loaderSSC;
-  SMLoader loaderSM;
-  int iNumEditsLoaded = GetNumEditsLoadedFromProfile(slot);
+  std::string dir = profile_dir + EDIT_STEPS_SUBDIR;
+  SSCLoader loader_ssc;
+  SMLoader loader_sm;
+  int num_edits_loaded = GetNumEditsLoadedFromProfile(slot);
 
   // Pass 1: Flat folder (old style)
-  std::vector<std::string> vsFiles;
+  std::vector<std::string> files;
   int size = std::min(
-      (int)vsFiles.size(), MAX_EDIT_STEPS_PER_PROFILE - iNumEditsLoaded);
-  GetDirListing(sDir + "*.edit", vsFiles, false, true);
+      (int)files.size(), MAX_EDIT_STEPS_PER_PROFILE - num_edits_loaded);
+  GetDirListing(dir + "*.edit", files, false, true);
 
   // XXX: If some edits are invalid and they're close to the edit limit, this
   // may erroneously skip some edits, and won't warn.
   for (int i = 0; i < size; i++) {
-    std::string fn = vsFiles[i];
-    bool bLoadedFromSSC = loaderSSC.LoadEditFromFile(fn, slot, true);
+    std::string fn = files[i];
+    bool loaded_from_ssc = loader_ssc.LoadEditFromFile(fn, slot, true);
     // If we don't load the edit from a .ssc-style .edit, then we should
     // also try the .sm-style edit file. -aj
-    if (!bLoadedFromSSC) {
-      loaderSM.LoadEditFromFile(fn, slot, true);
+    if (!loaded_from_ssc) {
+      loader_sm.LoadEditFromFile(fn, slot, true);
     }
   }
 
-  if ((int)vsFiles.size() > MAX_EDIT_STEPS_PER_PROFILE - iNumEditsLoaded) {
+  if ((int)files.size() > MAX_EDIT_STEPS_PER_PROFILE - num_edits_loaded) {
     LuaHelpers::ReportScriptErrorFmt(
         "Profile %s has too many edits; some have been skipped.",
         ProfileSlotToString(slot).c_str());
@@ -2216,43 +2272,44 @@ void SongManager::LoadStepEditsFromProfileDir(
 
   // Some .edit files may have been invalid, so re-query instead of just +=
   // size.
-  iNumEditsLoaded = GetNumEditsLoadedFromProfile(slot);
+  num_edits_loaded = GetNumEditsLoadedFromProfile(slot);
 
   // Pass 2: Group and song folders with #SONG inferred from folder (optional
   // new style)
-  std::vector<std::string> vsGroups;
-  GetDirListing(sDir + "*", vsGroups, true, false);
+  std::vector<std::string> groups;
+  GetDirListing(dir + "*", groups, true, false);
 
   // XXX: Same as above, edits may be skipped in error in some cases
-  for (unsigned i = 0; i < vsGroups.size(); i++) {
-    std::string sGroupDir = vsGroups[i] + "/";
-    std::vector<std::string> vsSongs;
-    GetDirListing(sDir + sGroupDir + "*", vsSongs, true, false);
+  for (unsigned i = 0; i < groups.size(); i++) {
+    std::string group_dir = groups[i] + "/";
+    std::vector<std::string> songs;
+    GetDirListing(dir + group_dir + "*", songs, true, false);
 
-    for (unsigned j = 0; j < vsSongs.size(); j++) {
-      std::vector<std::string> vsEdits;
-      std::string sSongDir = sGroupDir + vsSongs[j] + "/";
+    for (unsigned j = 0; j < songs.size(); j++) {
+      std::vector<std::string> edits;
+      std::string song_dir = group_dir + songs[j] + "/";
       // XXX There doesn't appear to be a songdir const?
-      Song* given = GetSongFromDir("/Songs/" + sSongDir);
+      Song* given = GetSongFromDir("/Songs/" + song_dir);
       // NOTE: We don't have to check the return value of GetSongFromDir here,
       // because if it fails, it returns nullptr, which is then passed to
       // NotesLoader*.LoadEditFromFile(), which will interpret that as "we
       // couldn't infer the song from the path", which is what we want in that
       // case anyway.
-      GetDirListing(sDir + sSongDir + "/*.edit", vsEdits, false, true);
+      GetDirListing(dir + song_dir + "/*.edit", edits, false, true);
       size = std::min(
-          (int)vsEdits.size(), MAX_EDIT_STEPS_PER_PROFILE - iNumEditsLoaded);
+          (int)edits.size(), MAX_EDIT_STEPS_PER_PROFILE - num_edits_loaded);
 
       for (int k = 0; k < size; k++) {
-        std::string fn = vsEdits[k];
-        bool bLoadedFromSSC = loaderSSC.LoadEditFromFile(fn, slot, true, given);
+        std::string fn = edits[k];
+        bool loaded_from_ssc =
+            loader_ssc.LoadEditFromFile(fn, slot, true, given);
         // And try again with SM
-        if (!bLoadedFromSSC) {
-          loaderSM.LoadEditFromFile(fn, slot, true, given);
+        if (!loaded_from_ssc) {
+          loader_sm.LoadEditFromFile(fn, slot, true, given);
         }
       }
 
-      if ((int)vsEdits.size() > MAX_EDIT_STEPS_PER_PROFILE - iNumEditsLoaded) {
+      if ((int)edits.size() > MAX_EDIT_STEPS_PER_PROFILE - num_edits_loaded) {
         LuaHelpers::ReportScriptErrorFmt(
             "Profile %s has too many edits; some have been skipped.",
             ProfileSlotToString(slot).c_str());
@@ -2261,78 +2318,78 @@ void SongManager::LoadStepEditsFromProfileDir(
 
       // Some .edit files may have been invalid, so re-query instead of just +=
       // size.
-      iNumEditsLoaded = GetNumEditsLoadedFromProfile(slot);
+      num_edits_loaded = GetNumEditsLoadedFromProfile(slot);
     }
   }
 }
 
 void SongManager::LoadCourseEditsFromProfileDir(
-    const std::string& sProfileDir, ProfileSlot slot) {
+    const std::string& profile_dir, ProfileSlot slot) {
   // Load all edit courses
-  std::string sDir = sProfileDir + EDIT_COURSES_SUBDIR;
+  std::string dir = profile_dir + EDIT_COURSES_SUBDIR;
 
-  std::vector<std::string> vsFiles;
-  GetDirListing(sDir + "*.crs", vsFiles, false, true);
+  std::vector<std::string> files;
+  GetDirListing(dir + "*.crs", files, false, true);
 
-  int iNumEditsLoaded = GetNumEditsLoadedFromProfile(slot);
+  int num_edits_loaded = GetNumEditsLoadedFromProfile(slot);
   int size = std::min(
-      (int)vsFiles.size(), MAX_EDIT_COURSES_PER_PROFILE - iNumEditsLoaded);
+      (int)files.size(), MAX_EDIT_COURSES_PER_PROFILE - num_edits_loaded);
 
   for (int i = 0; i < size; i++) {
-    std::string fn = vsFiles[i];
+    std::string fn = files[i];
 
     CourseLoaderCRS::LoadEditFromFile(fn, slot);
   }
 }
 
 int SongManager::GetNumEditsLoadedFromProfile(ProfileSlot slot) const {
-  int iCount = 0;
-  for (unsigned s = 0; s < m_pSongs.size(); s++) {
-    const Song* pSong = m_pSongs[s];
-    std::vector<Steps*> apSteps;
-    SongUtil::GetSteps(pSong, apSteps);
+  int count = 0;
+  for (unsigned s = 0; s < songs_.size(); s++) {
+    const Song* song = songs_[s];
+    std::vector<Steps*> ap_steps;
+    SongUtil::GetSteps(song, ap_steps);
 
-    for (unsigned i = 0; i < apSteps.size(); ++i) {
-      const Steps* pSteps = apSteps[i];
-      if (pSteps->WasLoadedFromProfile() &&
-          pSteps->GetLoadedFromProfileSlot() == slot) {
-        ++iCount;
+    for (unsigned i = 0; i < ap_steps.size(); ++i) {
+      const Steps* p_steps = ap_steps[i];
+      if (p_steps->WasLoadedFromProfile() &&
+          p_steps->GetLoadedFromProfileSlot() == slot) {
+        ++count;
       }
     }
   }
-  return iCount;
+  return count;
 }
 
 void SongManager::AddSongToList(Song* new_song) {
   new_song->SetEnabled(true);
-  m_pSongs.push_back(new_song);
+  songs_.push_back(new_song);
   std::string dir = new_song->GetSongDir();
   MakeLower(dir);
-  m_SongsByDir.insert(std::make_pair(dir, new_song));
+  songs_by_dir_.insert(std::make_pair(dir, new_song));
 }
 
 void SongManager::FreeAllLoadedFromProfile(ProfileSlot slot) {
   // Profile courses may refer to profile steps, so free profile courses first.
-  std::vector<Course*> apToDelete;
-  for (Course* pCourse : m_pCourses) {
-    if (pCourse->GetLoadedFromProfileSlot() == ProfileSlot_Invalid) {
+  std::vector<Course*> to_delete;
+  for (Course* course : courses_) {
+    if (course->GetLoadedFromProfileSlot() == ProfileSlot_Invalid) {
       continue;
     }
 
     if (slot == ProfileSlot_Invalid ||
-        pCourse->GetLoadedFromProfileSlot() == slot) {
-      apToDelete.push_back(pCourse);
+        course->GetLoadedFromProfileSlot() == slot) {
+      to_delete.push_back(course);
     }
   }
 
   /* We don't use DeleteCourse here, so we don't UpdatePopular and
    * UpdateShuffled repeatedly. */
-  for (unsigned i = 0; i < apToDelete.size(); ++i) {
+  for (unsigned i = 0; i < to_delete.size(); ++i) {
     std::vector<Course*>::iterator iter =
-        find(m_pCourses.begin(), m_pCourses.end(), apToDelete[i]);
-    ASSERT(iter != m_pCourses.end());
-    m_pCourses.erase(iter);
-    delete apToDelete[i];
+        find(courses_.begin(), courses_.end(), to_delete[i]);
+    ASSERT(iter != courses_.end());
+    courses_.erase(iter);
+    delete to_delete[i];
   }
 
   // Popular and Shuffled may refer to courses that we just freed.
@@ -2341,59 +2398,32 @@ void SongManager::FreeAllLoadedFromProfile(ProfileSlot slot) {
   RefreshCourseGroupInfo();
 
   // Free profile steps.
-  std::set<Steps*> setInUse;
+  std::set<Steps*> set_in_use;
   if (STATSMAN) {
-    STATSMAN->GetStepsInUse(setInUse);
+    STATSMAN->GetStepsInUse(set_in_use);
   }
-  for (Song* s : m_pSongs) {
-    s->FreeAllLoadedFromProfile(slot, &setInUse);
+  for (Song* s : songs_) {
+    s->FreeAllLoadedFromProfile(slot, &set_in_use);
   }
 }
 
 int SongManager::GetNumStepsLoadedFromProfile() {
-  int iCount = 0;
-  for (const Song* s : m_pSongs) {
-    std::vector<Steps*> vpAllSteps = s->GetAllSteps();
+  int count = 0;
+  for (const Song* s : songs_) {
+    std::vector<Steps*> all_steps = s->GetAllSteps();
 
-    iCount += std::count_if(
-        vpAllSteps.begin(), vpAllSteps.end(), [](const Steps* step) {
+    count += std::count_if(
+        all_steps.begin(), all_steps.end(), [](const Steps* step) {
           return step->GetLoadedFromProfileSlot() != ProfileSlot_Invalid;
         });
   }
 
-  return iCount;
+  return count;
 }
 
-template <class T>
-int FindCourseIndexOfSameMode(T begin, T end, const Course* p) {
-  const PlayMode pm = p->GetPlayMode();
-
-  int n = 0;
-  for (T it = begin; it != end; ++it) {
-    if (*it == p) {
-      return n;
-    }
-
-    /* If it's not playable in this mode, don't increment. It might result in
-     * different output in different modes, but that's better than having holes.
-     */
-    if (!(*it)->IsPlayableIn(
-            GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-                ->m_StepsType)) {
-      continue;
-    }
-    if ((*it)->GetPlayMode() != pm) {
-      continue;
-    }
-    ++n;
-  }
-
-  return -1;
-}
-
-int SongManager::GetSongRank(Song* pSong) {
+int SongManager::GetSongRank(Song* song) {
   const int index =
-      FindIndex(m_pPopularSongs.begin(), m_pPopularSongs.end(), pSong);
+      FindIndex(popular_songs_.begin(), popular_songs_.end(), song);
   return index;  // -1 means we didn't find it
 }
 
@@ -2404,21 +2434,55 @@ int SongManager::GetSongRank(Song* pSong) {
 class LunaSongManager : public Luna<SongManager> {
  public:
   static int SetPreferredSongs(T* p, lua_State* L) {
-    std::string sPreferredSongs = SArg(1);
+    std::string preferred_songs = SArg(1);
     if (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) {
-      p->SetPreferredSongs(sPreferredSongs, BArg(2));
+      p->SetPreferredSongs(preferred_songs, BArg(2));
     } else {
-      p->SetPreferredSongs(sPreferredSongs);
+      p->SetPreferredSongs(preferred_songs);
     }
 
     COMMON_RETURN_SELF;
   }
+
+  static int SetPreferredSongsFromTable(T* p, lua_State* L) {
+    if (!lua_istable(L, 1)) {
+      return luaL_error(
+          L, "Expected a table for SetPreferredSongsFromTable. Got %s.",
+          luaL_typename(L, 1));
+    }
+
+    std::map<std::string, std::vector<Song*>> map_section_to_songs;
+    lua_pushnil(L);  // first key
+    while (lua_next(L, 1) != 0) {
+      std::string section_name = SArg(-2);
+      std::vector<Song*> songs;
+
+      if (lua_istable(L, -1)) {
+        lua_pushnil(L);  // first key in the inner table
+        while (lua_next(L, -2) != 0) {
+          // value is at index -1
+          Song* song = Luna<Song>::check(L, -1);
+          if (song) {
+            songs.push_back(song);
+          }
+          lua_pop(L, 1);  // remove value, keep key for next iteration
+        }
+      }
+
+      map_section_to_songs[section_name] = songs;
+      lua_pop(L, 1);  // remove value, keep key for next iteration
+    }
+
+    p->SetPreferredSongsFromTable(map_section_to_songs);
+    COMMON_RETURN_SELF;
+  }
+
   static int SetPreferredCourses(T* p, lua_State* L) {
-    std::string sPreferredCourses = SArg(1);
+    std::string preferred_courses = SArg(1);
     if (lua_gettop(L) >= 2 && !lua_isnil(L, 2)) {
-      p->SetPreferredSongs(sPreferredCourses, BArg(2));
+      p->SetPreferredSongs(preferred_courses, BArg(2));
     } else {
-      p->SetPreferredSongs(sPreferredCourses);
+      p->SetPreferredSongs(preferred_courses);
     }
     COMMON_RETURN_SELF;
   }
@@ -2449,36 +2513,36 @@ class LunaSongManager : public Luna<SongManager> {
   }
 
   static int FindSong(T* p, lua_State* L) {
-    Song* pS = p->FindSong(SArg(1));
-    if (pS) {
-      pS->PushSelf(L);
+    Song* s = p->FindSong(SArg(1));
+    if (s) {
+      s->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
     return 1;
   }
   static int FindCourse(T* p, lua_State* L) {
-    Course* pC = p->FindCourse(SArg(1));
-    if (pC) {
-      pC->PushSelf(L);
+    Course* c = p->FindCourse(SArg(1));
+    if (c) {
+      c->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
     return 1;
   }
   static int GetRandomSong(T* p, lua_State* L) {
-    Song* pS = p->GetRandomSong();
-    if (pS) {
-      pS->PushSelf(L);
+    Song* s = p->GetRandomSong();
+    if (s) {
+      s->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
     return 1;
   }
   static int GetRandomCourse(T* p, lua_State* L) {
-    Course* pC = p->GetRandomCourse();
-    if (pC) {
-      pC->PushSelf(L);
+    Course* c = p->GetRandomCourse();
+    if (c) {
+      c->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
@@ -2523,15 +2587,15 @@ class LunaSongManager : public Luna<SongManager> {
 
   /* Note: this could now be implemented as Luna<Steps>::GetSong */
   static int GetSongFromSteps(T* p, lua_State* L) {
-    Song* pSong = nullptr;
+    Song* song = nullptr;
     if (lua_isnil(L, 1)) {
-      pSong = nullptr;
+      song = nullptr;
     } else {
-      Steps* pSteps = Luna<Steps>::check(L, 1);
-      pSong = pSteps->m_pSong;
+      Steps* steps = Luna<Steps>::check(L, 1);
+      song = steps->song_;
     }
-    if (pSong) {
-      pSong->PushSelf(L);
+    if (song) {
+      song->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
@@ -2539,14 +2603,14 @@ class LunaSongManager : public Luna<SongManager> {
   }
 
   static int GetExtraStageInfo(T* p, lua_State* L) {
-    bool bExtra2 = BArg(1);
-    const Style* pStyle = Luna<Style>::check(L, 2);
-    Song* pSong;
-    Steps* pSteps;
+    bool extra2 = BArg(1);
+    const Style* style = Luna<Style>::check(L, 2);
+    Song* song;
+    Steps* steps;
 
-    p->GetExtraStageInfo(bExtra2, pStyle, pSong, pSteps);
-    pSong->PushSelf(L);
-    pSteps->PushSelf(L);
+    p->GetExtraStageInfo(extra2, style, song, steps);
+    song->PushSelf(L);
+    steps->PushSelf(L);
 
     return 2;
   }
@@ -2555,8 +2619,8 @@ class LunaSongManager : public Luna<SongManager> {
   DEFINE_METHOD(GetCourseColor, GetCourseColor(Luna<Course>::check(L, 1)))
 
   static int GetSongRank(T* p, lua_State* L) {
-    Song* pSong = Luna<Song>::check(L, 1);
-    int index = p->GetSongRank(pSong);
+    Song* song = Luna<Song>::check(L, 1);
+    int index = p->GetSongRank(song);
     if (index != -1) {
       lua_pushnumber(L, index + 1);
     } else {
@@ -2579,10 +2643,10 @@ class LunaSongManager : public Luna<SongManager> {
   }
 
   static int GetGroup(T* p, lua_State* L) {
-    Song* pSong = Luna<Song>::check(L, 1);
-    Group* pGroup = p->GetGroup(pSong);
-    if (pGroup != nullptr) {
-      pGroup->PushSelf(L);
+    Song* song = Luna<Song>::check(L, 1);
+    Group* group = p->GetGroup(song);
+    if (group != nullptr) {
+      group->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
@@ -2603,6 +2667,7 @@ class LunaSongManager : public Luna<SongManager> {
   }
 
   DEFINE_METHOD(ShortenGroupName, ShortenGroupName(SArg(1)))
+  DEFINE_METHOD(ShortenSeriesName, ShortenSeriesName(SArg(1)))
 
   static int GetCourseGroupNames(T* p, lua_State* L) {
     std::vector<std::string> v;
@@ -2612,6 +2677,7 @@ class LunaSongManager : public Luna<SongManager> {
   }
 
   DEFINE_METHOD(GetSongGroupBannerPath, GetSongGroupBannerPath(SArg(1)));
+  DEFINE_METHOD(GetSeriesBannerPath, GetSeriesBannerPath(SArg(1)));
   DEFINE_METHOD(GetCourseGroupBannerPath, GetCourseGroupBannerPath(SArg(1)));
   DEFINE_METHOD(DoesSongGroupExist, DoesSongGroupExist(SArg(1)));
   DEFINE_METHOD(DoesCourseGroupExist, DoesCourseGroupExist(SArg(1)));
@@ -2628,8 +2694,8 @@ class LunaSongManager : public Luna<SongManager> {
     return 1;
   }
   static int SongToPreferredSortSectionName(T* p, lua_State* L) {
-    const Song* pSong = Luna<Song>::check(L, 1);
-    lua_pushstring(L, p->SongToPreferredSortSectionName(pSong).c_str());
+    const Song* song = Luna<Song>::check(L, 1);
+    lua_pushstring(L, p->SongToPreferredSortSectionName(song).c_str());
     return 1;
   }
   static int GetPreferredSortSongsBySectionName(T* p, lua_State* L) {
@@ -2676,11 +2742,14 @@ class LunaSongManager : public Luna<SongManager> {
     ADD_METHOD(GetSongsInGroup);
     ADD_METHOD(GetCoursesInGroup);
     ADD_METHOD(ShortenGroupName);
+    ADD_METHOD(ShortenSeriesName);
     ADD_METHOD(SetPreferredSongs);
+    ADD_METHOD(SetPreferredSongsFromTable);
     ADD_METHOD(SetPreferredCourses);
     ADD_METHOD(GetPreferredSortSongs);
     ADD_METHOD(GetPreferredSortCourses);
     ADD_METHOD(GetSongGroupBannerPath);
+    ADD_METHOD(GetSeriesBannerPath);
     ADD_METHOD(GetCourseGroupBannerPath);
     ADD_METHOD(DoesSongGroupExist);
     ADD_METHOD(DoesCourseGroupExist);

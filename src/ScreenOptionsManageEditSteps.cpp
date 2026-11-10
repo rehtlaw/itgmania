@@ -57,7 +57,7 @@ REGISTER_SCREEN_CLASS(ScreenOptionsManageEditSteps);
 void ScreenOptionsManageEditSteps::Init() {
   ScreenOptions::Init();
 
-  CREATE_NEW_SCREEN.Load(m_sName, "CreateNewScreen");
+  CREATE_NEW_SCREEN.Load(name_, "CreateNewScreen");
 }
 
 void ScreenOptionsManageEditSteps::BeginScreen() {
@@ -68,55 +68,55 @@ void ScreenOptionsManageEditSteps::BeginScreen() {
       PROFILEMAN->GetProfileDir(ProfileSlot_Machine), ProfileSlot_Machine);
   SONGMAN->LoadCourseEditsFromProfileDir(
       PROFILEMAN->GetProfileDir(ProfileSlot_Machine), ProfileSlot_Machine);
-  GAMESTATE->m_pCurSong.Set(nullptr);
-  GAMESTATE->m_pCurSteps[PLAYER_1].Set(nullptr);
+  GAMESTATE->cur_song_.Set(nullptr);
+  GAMESTATE->cur_steps_[PLAYER_1].Set(nullptr);
 
-  std::vector<OptionRowHandler*> vHands;
+  std::vector<OptionRowHandler*> hands;
 
-  int iIndex = 0;
+  int index = 0;
 
   {
-    vHands.push_back(OptionRowHandlerUtil::MakeNull());
-    OptionRowDefinition& def = vHands.back()->m_Def;
-    def.m_layoutType = LAYOUT_SHOW_ONE_IN_ROW;
-    def.m_bOneChoiceForAllPlayers = true;
-    def.m_sName = "Create New Edit Steps";
-    def.m_sExplanationName = "Create New Edit Steps";
-    def.m_vsChoices.clear();
-    def.m_vsChoices.push_back("");
-    iIndex++;
+    hands.push_back(OptionRowHandlerUtil::MakeNull());
+    OptionRowDefinition& def = hands.back()->def_;
+    def.layout_type_ = LAYOUT_SHOW_ONE_IN_ROW;
+    def.one_choice_for_all_players_ = true;
+    def.name_ = "Create New Edit Steps";
+    def.explanation_name_ = "Create New Edit Steps";
+    def.choices_.clear();
+    def.choices_.push_back("");
+    index++;
   }
 
-  SONGMAN->GetStepsLoadedFromProfile(m_vpSteps, ProfileSlot_Machine);
+  SONGMAN->GetStepsLoadedFromProfile(steps_, ProfileSlot_Machine);
 
-  for (const Steps* s : m_vpSteps) {
-    vHands.push_back(OptionRowHandlerUtil::MakeNull());
-    OptionRowDefinition& def = vHands.back()->m_Def;
+  for (const Steps* s : steps_) {
+    hands.push_back(OptionRowHandlerUtil::MakeNull());
+    OptionRowDefinition& def = hands.back()->def_;
 
-    Song* pSong = s->m_pSong;
+    Song* song = s->song_;
 
-    def.m_sName = pSong->GetTranslitFullTitle() + " - " + s->GetDescription();
-    def.m_bAllowThemeTitle = false;  // not themable
-    def.m_sExplanationName = "Select Edit Steps";
-    def.m_vsChoices.clear();
-    StepsType st = s->m_StepsType;
-    std::string sType = GAMEMAN->GetStepsTypeInfo(st).GetLocalizedString();
-    def.m_vsChoices.push_back(sType);
-    def.m_bAllowThemeItems = false;  // already themed
-    iIndex++;
+    def.name_ = song->GetTranslitFullTitle() + " - " + s->GetDescription();
+    def.allow_theme_title_ = false;  // not themable
+    def.explanation_name_ = "Select Edit Steps";
+    def.choices_.clear();
+    StepsType st = s->steps_type_;
+    std::string type = GAMEMAN->GetStepsTypeInfo(st).GetLocalizedString();
+    def.choices_.push_back(type);
+    def.allow_theme_items_ = false;  // already themed
+    index++;
   }
 
-  ScreenOptions::InitMenu(vHands);
+  ScreenOptions::InitMenu(hands);
 
   ScreenOptions::BeginScreen();
 
   // select the last chosen course
-  if (GAMESTATE->m_pCurSteps[PLAYER_1]) {
-    std::vector<Steps*>::const_iterator iter = find(
-        m_vpSteps.begin(), m_vpSteps.end(), GAMESTATE->m_pCurSteps[PLAYER_1]);
-    if (iter != m_vpSteps.end()) {
-      iIndex = iter - m_vpSteps.begin();
-      this->MoveRowAbsolute(PLAYER_1, 1 + iIndex);
+  if (GAMESTATE->cur_steps_[PLAYER_1]) {
+    std::vector<Steps*>::const_iterator iter =
+        find(steps_.begin(), steps_.end(), GAMESTATE->cur_steps_[PLAYER_1]);
+    if (iter != steps_.end()) {
+      index = iter - steps_.begin();
+      this->MoveRowAbsolute(PLAYER_1, 1 + index);
     }
   }
 
@@ -129,71 +129,70 @@ static LocalizedString CONTINUE_WITH_DELETE(
     "ScreenOptionsManageEditSteps", "Continue with delete?");
 static LocalizedString ENTER_NAME_FOR_STEPS(
     "ScreenOptionsManageEditSteps", "Enter a name for these steps.");
-void ScreenOptionsManageEditSteps::HandleScreenMessage(const ScreenMessage SM) {
-  if (SM == SM_GoToNextScreen) {
-    int iCurRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
+void ScreenOptionsManageEditSteps::HandleScreenMessage(const ScreenMessage sm) {
+  if (sm == SM_GoToNextScreen) {
+    int cur_row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
 
-    if (iCurRow == 0)  // "create new"
+    if (cur_row == 0)  // "create new"
     {
       SCREENMAN->SetNewScreen(CREATE_NEW_SCREEN);
       return;  // don't call base
-    } else if (m_pRows[iCurRow]->GetRowType() == OptionRow::RowType_Exit) {
+    } else if (rows_[cur_row]->GetRowType() == OptionRow::RowType_Exit) {
       this->HandleScreenMessage(SM_GoToPrevScreen);
       return;  // don't call base
     } else     // a Steps
     {
-      Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
-      ASSERT(pSteps != nullptr);
-      const Style* pStyle =
-          GAMEMAN->GetEditorStyleForStepsType(pSteps->m_StepsType);
-      GAMESTATE->SetCurrentStyle(pStyle, PLAYER_INVALID);
+      Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
+      ASSERT(steps != nullptr);
+      const Style* style =
+          GAMEMAN->GetEditorStyleForStepsType(steps->steps_type_);
+      GAMESTATE->SetCurrentStyle(style, PLAYER_INVALID);
       // do base behavior
     }
-  } else if (SM == SM_BackFromRename) {
-    if (!ScreenTextEntry::s_bCancelledLast) {
+  } else if (sm == SM_BackFromRename) {
+    if (!ScreenTextEntry::cancelled_last_) {
       ASSERT(
-          ScreenTextEntry::s_sLastAnswer !=
+          ScreenTextEntry::last_answer_ !=
           "");  // validate should have assured this
 
-      Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
-      Song* pSong = pSteps->m_pSong;
+      Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
+      Song* song = steps->song_;
 
-      std::string sOldDescription = pSteps->GetDescription();
-      pSteps->SetDescription(ScreenTextEntry::s_sLastAnswer);
+      steps->SetDescription(ScreenTextEntry::last_answer_);
 
-      std::string sError;
-      if (!NotesWriterSM::WriteEditFileToMachine(pSong, pSteps, sError)) {
-        ScreenPrompt::Prompt(SM_None, sError);
+      std::string error;
+      if (!NotesWriterSM::WriteEditFileToMachine(song, steps, error)) {
+        ScreenPrompt::Prompt(SM_None, error);
         return;
       }
 
-      SCREENMAN->SetNewScreen(this->m_sName);  // reload
+      SCREENMAN->SetNewScreen(this->name_);  // reload
     }
-  } else if (SM == SM_BackFromDelete) {
-    if (ScreenPrompt::s_LastAnswer == ANSWER_YES) {
+  } else if (sm == SM_BackFromDelete) {
+    if (ScreenPrompt::last_answer_ == ANSWER_YES) {
       LOG->Trace("Delete successful; deleting Steps from memory");
 
-      Steps* pSteps = GetStepsWithFocus();
-      FILEMAN->Remove(pSteps->GetFilename());
-      SONGMAN->DeleteSteps(pSteps);
-      GAMESTATE->m_pCurSteps[PLAYER_1].Set(nullptr);
-      SCREENMAN->SetNewScreen(this->m_sName);  // reload
+      Steps* steps = GetStepsWithFocus();
+      FILEMAN->Remove(steps->GetFilename());
+      SONGMAN->DeleteSteps(steps);
+      GAMESTATE->cur_steps_[PLAYER_1].Set(nullptr);
+      SCREENMAN->SetNewScreen(this->name_);  // reload
     }
-  } else if (SM == SM_BackFromContextMenu) {
-    if (!ScreenMiniMenu::s_bCancelled) {
-      switch (ScreenMiniMenu::s_iLastRowCode) {
+  } else if (sm == SM_BackFromContextMenu) {
+    if (!ScreenMiniMenu::cancelled_) {
+      switch (ScreenMiniMenu::last_row_code_) {
         case StepsEditAction_Edit: {
-          Steps* pSteps = GetStepsWithFocus();
-          Song* pSong = pSteps->m_pSong;
-          GAMESTATE->m_pCurSong.Set(pSong);
-          GAMESTATE->m_pCurSteps[PLAYER_1].Set(pSteps);
+          Steps* steps = GetStepsWithFocus();
+          Song* song = steps->song_;
+          GAMESTATE->cur_song_.Set(song);
+          GAMESTATE->cur_steps_[PLAYER_1].Set(steps);
 
           ScreenOptions::BeginFadingOut();
         } break;
         case StepsEditAction_Rename: {
           ScreenTextEntry::TextEntry(
               SM_BackFromRename, ENTER_NAME_FOR_STEPS,
-              GAMESTATE->m_pCurSteps[PLAYER_1]->GetDescription(),
+              GAMESTATE->cur_steps_[PLAYER_1]->GetDescription(),
               MAX_STEPS_DESCRIPTION_LENGTH,
               SongUtil::ValidateCurrentEditStepsDescription);
         } break;
@@ -206,21 +205,21 @@ void ScreenOptionsManageEditSteps::HandleScreenMessage(const ScreenMessage SM) {
         } break;
       }
     }
-  } else if (SM == SM_LoseFocus) {
+  } else if (sm == SM_LoseFocus) {
     this->PlayCommand("ScreenLoseFocus");
-  } else if (SM == SM_GainFocus) {
+  } else if (sm == SM_GainFocus) {
     this->PlayCommand("ScreenGainFocus");
   }
 
-  ScreenOptions::HandleScreenMessage(SM);
+  ScreenOptions::HandleScreenMessage(sm);
 }
 
 void ScreenOptionsManageEditSteps::AfterChangeRow(PlayerNumber pn) {
-  Steps* pSteps = GetStepsWithFocus();
-  Song* pSong = pSteps ? pSteps->m_pSong : nullptr;
+  Steps* steps = GetStepsWithFocus();
+  Song* song = steps ? steps->song_ : nullptr;
 
-  GAMESTATE->m_pCurSong.Set(pSong);
-  GAMESTATE->m_pCurSteps[PLAYER_1].Set(pSteps);
+  GAMESTATE->cur_song_.Set(song);
+  GAMESTATE->cur_steps_[PLAYER_1].Set(steps);
 
   ScreenOptions::AfterChangeRow(pn);
 }
@@ -236,9 +235,9 @@ void ScreenOptionsManageEditSteps::ProcessMenuStart(const InputEventPlus&) {
     return;
   }
 
-  int iCurRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
+  int cur_row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
 
-  if (iCurRow == 0)  // "create new"
+  if (cur_row == 0)  // "create new"
   {
     std::vector<Steps*> v;
     SONGMAN->GetStepsLoadedFromProfile(v, ProfileSlot_Machine);
@@ -253,44 +252,44 @@ void ScreenOptionsManageEditSteps::ProcessMenuStart(const InputEventPlus&) {
     }
     SCREENMAN->PlayStartSound();
     this->BeginFadingOut();
-  } else if (m_pRows[iCurRow]->GetRowType() == OptionRow::RowType_Exit) {
+  } else if (rows_[cur_row]->GetRowType() == OptionRow::RowType_Exit) {
     SCREENMAN->PlayStartSound();
     this->BeginFadingOut();
   } else  // a Steps
   {
-    g_TempMenu.rows.clear();
+    g_TempMenu.rows_.clear();
     FOREACH_StepsEditAction(i) {
       MenuRowDef mrd(
           i, StepsEditActionToString(i), true, EditMode_Home, true, true, 0,
           "");
-      g_TempMenu.rows.push_back(mrd);
+      g_TempMenu.rows_.push_back(mrd);
     }
 
-    int iWidth, iX, iY;
-    this->GetWidthXY(PLAYER_1, iCurRow, 0, iWidth, iX, iY);
+    int width, x, y;
+    this->GetWidthXY(PLAYER_1, cur_row, 0, width, x, y);
     ScreenMiniMenu::MiniMenu(
-        &g_TempMenu, SM_BackFromContextMenu, SM_BackFromContextMenu, (float)iX,
-        (float)iY);
+        &g_TempMenu, SM_BackFromContextMenu, SM_BackFromContextMenu, (float)x,
+        (float)y);
   }
 }
 
 void ScreenOptionsManageEditSteps::ImportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {}
+    int row, const std::vector<PlayerNumber>& vpns) {}
 
 void ScreenOptionsManageEditSteps::ExportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {}
+    int row, const std::vector<PlayerNumber>& vpns) {}
 
 Steps* ScreenOptionsManageEditSteps::GetStepsWithFocus() const {
-  int iCurRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
-  if (iCurRow == 0) {
+  int cur_row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
+  if (cur_row == 0) {
     return nullptr;
-  } else if (m_pRows[iCurRow]->GetRowType() == OptionRow::RowType_Exit) {
+  } else if (rows_[cur_row]->GetRowType() == OptionRow::RowType_Exit) {
     return nullptr;
   }
 
   // a Steps
-  int iStepsIndex = iCurRow - 1;
-  return m_vpSteps[iStepsIndex];
+  int steps_index = cur_row - 1;
+  return steps_[steps_index];
 }
 
 /*

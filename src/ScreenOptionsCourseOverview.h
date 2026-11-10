@@ -23,11 +23,11 @@ class ScreenOptionsCourseOverview : public ScreenOptions {
   virtual void ImportOptions(int row, const std::vector<PlayerNumber>& vpns);
   virtual void ExportOptions(int row, const std::vector<PlayerNumber>& vpns);
 
-  virtual void HandleScreenMessage(const ScreenMessage SM);
-  virtual void AfterChangeValueInRow(int iRow, PlayerNumber pn);
+  virtual void HandleScreenMessage(const ScreenMessage sm);
+  virtual void AfterChangeValueInRow(int row, PlayerNumber pn);
   virtual void ProcessMenuStart(const InputEventPlus& input);
 
-  RageSound m_soundSave;
+  RageSound sound_save_;
   ThemeMetric<std::string> PLAY_SCREEN;
   ThemeMetric<std::string> EDIT_SCREEN;
 };

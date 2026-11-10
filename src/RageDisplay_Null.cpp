@@ -55,25 +55,25 @@ RageDisplay_Null::RageDisplay_Null() {
 
 std::string RageDisplay_Null::Init(
     const VideoModeParams& p, bool /* bAllowUnacceleratedRenderer */) {
-  bool bIgnore = false;
-  SetVideoMode(p, bIgnore);
+  bool ignore = false;
+  SetVideoMode(p, ignore);
   return std::string();
 }
 
 void RageDisplay_Null::GetDisplaySpecs(DisplaySpecs& out) const {
   out.clear();
-  DisplayMode nullMode = {640U, 480U, 30.0};
-  DisplaySpec nullSpec("NullDisplay", "NullDisplay", nullMode);
-  out.insert(nullSpec);
+  DisplayMode null_mode = {640U, 480U, 30.0};
+  DisplaySpec null_spec("NullDisplay", "NullDisplay", null_mode);
+  out.insert(null_spec);
 }
 
 RageSurface* RageDisplay_Null::CreateScreenshot() {
   const RagePixelFormatDesc& desc = PIXEL_FORMAT_DESC[RagePixelFormat_RGB8];
   RageSurface* image = CreateSurface(
-      640, 480, desc.bpp, desc.masks[0], desc.masks[1], desc.masks[2],
-      desc.masks[3]);
+      640, 480, desc.bpp_, desc.masks_[0], desc.masks_[1], desc.masks_[2],
+      desc.masks_[3]);
 
-  memset(image->pixels, 0, 480 * image->pitch);
+  memset(image->pixels_, 0, 480 * image->pitch_);
 
   return image;
 }
@@ -98,7 +98,7 @@ class RageCompiledGeometryNull : public RageCompiledGeometry {
  public:
   void Allocate(const std::vector<msMesh>&) {}
   void Change(const std::vector<msMesh>&) {}
-  void Draw(int iMeshIndex) const {}
+  void Draw(int mesh_index) const {}
 };
 
 RageCompiledGeometry* RageDisplay_Null::CreateCompiledGeometry() {

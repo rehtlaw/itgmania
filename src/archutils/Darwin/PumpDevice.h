@@ -9,22 +9,22 @@
 
 class PumpDevice : public HIDDevice {
  private:
-  InputDevice m_Id;
+  InputDevice id_;
 
  protected:
-  bool AddLogicalDevice(int usagePage, int usage) { return true; }
+  bool AddLogicalDevice(int usage_page, int usage) { return true; }
   void AddElement(
-      int usagePage, int usage, IOHIDElementCookie cookie,
+      int usage_page, int usage, IOHIDElementCookie cookie,
       const CFDictionaryRef properties) {}
   void Open();
   bool InitDevice(int vid, int pid) { return vid == 0x0d2f && pid == 0x0001; }
 
  public:
   void GetButtonPresses(
-      std::vector<DeviceInput>& vPresses, IOHIDElementCookie cookie, int value,
+      std::vector<DeviceInput>& presses, IOHIDElementCookie cookie, int value,
       const RageTimer& now) const;
-  int AssignIDs(InputDevice startID);
-  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& vDevices) const;
+  int AssignIDs(InputDevice start_id);
+  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& devices) const;
 };
 
 #endif

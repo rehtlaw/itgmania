@@ -28,236 +28,233 @@
 #include "global.h"
 
 #define LINE(sLineName) \
-  THEME->GetMetric(m_sName, ssprintf("Line%s", sLineName.c_str()))
-#define MAX_ITEMS_BEFORE_SPLIT THEME->GetMetricI(m_sName, "MaxItemsBeforeSplit")
-#define ITEMS_SPLIT_WIDTH THEME->GetMetricF(m_sName, "ItemsSplitWidth")
-#define DIRECT_LINES THEME->GetMetric(m_sName, "DirectLines")
-#define TOP_MENUS THEME->GetMetric(m_sName, "TopMenus")
+  THEME->GetMetric(name_, ssprintf("Line%s", sLineName.c_str()))
+#define MAX_ITEMS_BEFORE_SPLIT THEME->GetMetricI(name_, "MaxItemsBeforeSplit")
+#define ITEMS_SPLIT_WIDTH THEME->GetMetricF(name_, "ItemsSplitWidth")
+#define DIRECT_LINES THEME->GetMetric(name_, "DirectLines")
+#define TOP_MENUS THEME->GetMetric(name_, "TopMenus")
 
 static const std::string RESET_ROW = "ResetOptions";
 
-void OptionListRow::Load(OptionsList* pOptions, const std::string& sType) {
-  m_pOptions = pOptions;
-  ITEMS_SPACING_Y.Load(sType, "ItemsSpacingY");
+void OptionListRow::Load(OptionsList* options, const std::string& type) {
+  options_ = options;
+  ITEMS_SPACING_Y.Load(type, "ItemsSpacingY");
 
-  m_Text.resize(1);
-  m_Text[0].SetName("Text");
-  m_Text[0].LoadFromFont(THEME->GetPathF(sType, "normal"));
-  ActorUtil::LoadAllCommands(m_Text[0], sType);
+  text_.resize(1);
+  text_[0].SetName("Text");
+  text_[0].LoadFromFont(THEME->GetPathF(type, "normal"));
+  ActorUtil::LoadAllCommands(text_[0], type);
 
-  m_Underlines.resize(1);
-  m_Underlines[0].Load(THEME->GetPathG(sType, "underline"));
-  m_Underlines[0]->SetName("Underline");
-  ActorUtil::LoadAllCommands(*m_Underlines[0], sType);
+  underlines_.resize(1);
+  underlines_[0].Load(THEME->GetPathG(type, "underline"));
+  underlines_[0]->SetName("Underline");
+  ActorUtil::LoadAllCommands(*underlines_[0], type);
 
-  m_Text[0].PlayCommand("On");
-  m_Underlines[0]->PlayCommand("On");
+  text_[0].PlayCommand("On");
+  underlines_[0]->PlayCommand("On");
 }
 
 // GetTitleForHandler
 // can always use the title
 // can have special speed row titles, note skin, or any SELECT_ONE
 
-void OptionListRow::SetFromHandler(const OptionRowHandler* pHandler) {
+void OptionListRow::SetFromHandler(const OptionRowHandler* handler) {
   this->FinishTweening();
   this->RemoveAllChildren();
 
-  if (pHandler == nullptr) {
+  if (handler == nullptr) {
     return;
   }
 
-  unsigned int iNum =
-      std::max(pHandler->m_Def.m_vsChoices.size(), m_Text.size()) + 1;
-  m_Text.resize(iNum, m_Text[0]);
-  m_Underlines.resize(iNum, m_Underlines[0]);
+  unsigned int num = std::max(handler->def_.choices_.size(), text_.size()) + 1;
+  text_.resize(num, text_[0]);
+  underlines_.resize(num, underlines_[0]);
 
-  for (unsigned i = 0; i < pHandler->m_Def.m_vsChoices.size(); ++i) {
+  for (unsigned i = 0; i < handler->def_.choices_.size(); ++i) {
     // init underlines
-    this->AddChild(m_Underlines[i]);
+    this->AddChild(underlines_[i]);
 
     // init text
-    this->AddChild(&m_Text[i]);
+    this->AddChild(&text_[i]);
   }
 
-  SetTextFromHandler(pHandler);
+  SetTextFromHandler(handler);
 
-  const unsigned iCnt = pHandler->m_Def.m_vsChoices.size();
-  m_bItemsInTwoRows = (int)iCnt > MAX_ITEMS_BEFORE_SPLIT;
-  const float fWidth = ITEMS_SPLIT_WIDTH;
-  float fY = 0;
-  for (unsigned i = 0; i < iCnt; ++i) {
-    float fX = 0;
-    if (m_bItemsInTwoRows) {
+  const unsigned cnt = handler->def_.choices_.size();
+  items_in_two_rows_ = (int)cnt > MAX_ITEMS_BEFORE_SPLIT;
+  const float width = ITEMS_SPLIT_WIDTH;
+  float y = 0;
+  for (unsigned i = 0; i < cnt; ++i) {
+    float x = 0;
+    if (items_in_two_rows_) {
       if ((i % 2) == 0) {
-        fX = -fWidth / 2;
+        x = -width / 2;
       } else {
-        fX = +fWidth / 2;
+        x = +width / 2;
       }
     }
 
     // set the Y position of each item in the line
-    m_Text[i].SetXY(fX, fY);
-    m_Underlines[i]->SetXY(fX, fY);
+    text_[i].SetXY(x, y);
+    underlines_[i]->SetXY(x, y);
 
-    if (m_bItemsInTwoRows) {
-      m_Underlines[i]->PlayCommand("SetTwoRows");
+    if (items_in_two_rows_) {
+      underlines_[i]->PlayCommand("SetTwoRows");
     } else {
-      m_Underlines[i]->PlayCommand("SetOneRow");
+      underlines_[i]->PlayCommand("SetOneRow");
     }
 
-    if (!m_bItemsInTwoRows || (i % 2) == 1 || i + 1 == iCnt) {
-      fY += ITEMS_SPACING_Y;
+    if (!items_in_two_rows_ || (i % 2) == 1 || i + 1 == cnt) {
+      y += ITEMS_SPACING_Y;
     }
   }
 
-  int iExit = pHandler->m_Def.m_vsChoices.size();
-  m_Text[iExit].SetText("Exit");  // XXX localize
-  m_Text[iExit].SetXY(0, fY);
-  this->AddChild(&m_Text[iExit]);
+  int exit = handler->def_.choices_.size();
+  text_[exit].SetText("Exit");  // XXX localize
+  text_[exit].SetXY(0, y);
+  this->AddChild(&text_[exit]);
 }
 
-void OptionListRow::SetTextFromHandler(const OptionRowHandler* pHandler) {
-  ASSERT(pHandler != nullptr);
-  for (unsigned i = 0; i < pHandler->m_Def.m_vsChoices.size(); ++i) {
+void OptionListRow::SetTextFromHandler(const OptionRowHandler* handler) {
+  ASSERT(handler != nullptr);
+  for (unsigned i = 0; i < handler->def_.choices_.size(); ++i) {
     // init text
-    std::string sText = pHandler->GetThemedItemText(i);
+    std::string text = handler->GetThemedItemText(i);
 
-    std::string sDest = pHandler->GetScreen(i);
-    if (m_pOptions->m_setDirectRows.find(sDest) !=
-            m_pOptions->m_setDirectRows.end() &&
-        sDest.size()) {
-      const OptionRowHandler* pTarget = m_pOptions->m_Rows[sDest];
-      if (pTarget->m_Def.m_selectType == SELECT_ONE) {
-        int iSelection = m_pOptions->GetOneSelection(sDest);
-        sText += ": " + pTarget->GetThemedItemText(iSelection);
+    std::string dest = handler->GetScreen(i);
+    if (options_->set_direct_rows_.find(dest) !=
+            options_->set_direct_rows_.end() &&
+        dest.size()) {
+      const OptionRowHandler* target = options_->rows_[dest];
+      if (target->def_.select_type_ == SELECT_ONE) {
+        int selection = options_->GetOneSelection(dest);
+        text += ": " + target->GetThemedItemText(selection);
       }
     }
 
-    m_Text[i].SetText(sText);
+    text_[i].SetText(text);
   }
 }
 
 void OptionListRow::SetUnderlines(
-    const std::vector<bool>& aSelections, const OptionRowHandler* pHandler) {
-  for (unsigned i = 0; i < aSelections.size(); ++i) {
-    Actor* pActor = m_Underlines[i];
+    const std::vector<bool>& selections, const OptionRowHandler* p_handler) {
+  for (unsigned i = 0; i < selections.size(); ++i) {
+    Actor* actor = underlines_[i];
 
-    bool bSelected = aSelections[i];
-    std::string sDest = pHandler->GetScreen(i);
-    if (sDest.size()) {
+    bool selected = selections[i];
+    std::string dest = p_handler->GetScreen(i);
+    if (dest.size()) {
       /* This is a submenu.  Underline the row if its options have been changed
        * from the default. */
-      const OptionRowHandler* pTarget = m_pOptions->m_Rows[sDest];
-      if (pTarget->m_Def.m_selectType == SELECT_ONE) {
-        int iSelection = m_pOptions->GetOneSelection(sDest);
-        const OptionRowHandler* lHandler =
-            m_pOptions->m_Rows.find(sDest)->second;
-        int iDefault = lHandler->GetDefaultOption();
-        if (iDefault != -1 && iSelection != iDefault) {
-          bSelected |= true;
+      const OptionRowHandler* target = options_->rows_[dest];
+      if (target->def_.select_type_ == SELECT_ONE) {
+        int selection = options_->GetOneSelection(dest);
+        const OptionRowHandler* l_handler = options_->rows_.find(dest)->second;
+        int i_default = l_handler->GetDefaultOption();
+        if (i_default != -1 && selection != i_default) {
+          selected |= true;
         }
-      } else if (pTarget->m_Def.m_selectType == SELECT_MULTIPLE) {
-        const std::vector<bool>& bTargetSelections =
-            m_pOptions->m_bSelections.find(sDest)->second;
-        for (unsigned j = 0; j < bTargetSelections.size(); j++) {
-          if (bTargetSelections[j]) {
-            bSelected = true;
+      } else if (target->def_.select_type_ == SELECT_MULTIPLE) {
+        const std::vector<bool>& target_selections =
+            options_->selections_.find(dest)->second;
+        for (unsigned j = 0; j < target_selections.size(); j++) {
+          if (target_selections[j]) {
+            selected = true;
           }
         }
       }
     }
 
-    pActor->PlayCommand(bSelected ? "Show" : "Hide");
+    actor->PlayCommand(selected ? "Show" : "Hide");
   }
 }
 
-void OptionListRow::PositionCursor(Actor* pCursor, int iSelection) {
-  float fX = m_Text[iSelection].GetDestX();
-  float fY = m_Text[iSelection].GetDestY();
-  if (m_bItemsInTwoRows) {
-    pCursor->PlayCommand("PositionTwoRows");
+void OptionListRow::PositionCursor(Actor* cursor, int selection) {
+  float x = text_[selection].GetDestX();
+  float y = text_[selection].GetDestY();
+  if (items_in_two_rows_) {
+    cursor->PlayCommand("PositionTwoRows");
   } else {
-    pCursor->PlayCommand("PositionOneRow");
+    cursor->PlayCommand("PositionOneRow");
   }
-  pCursor->SetXY(fX, fY);
+  cursor->SetXY(x, y);
 }
 
 OptionsList::OptionsList() {
-  m_iCurrentRow = 0;
-  m_pLinked = nullptr;
+  current_row_ = 0;
+  linked_ = nullptr;
 }
 
 OptionsList::~OptionsList() {
-  for (std::pair<const std::string&, OptionRowHandler*> hand : m_Rows) {
+  for (std::pair<const std::string&, OptionRowHandler*> hand : rows_) {
     delete hand.second;
   }
 }
 
 // This is the initialization function.
-void OptionsList::Load(std::string sType, PlayerNumber pn) {
-  TOP_MENU.Load(sType, "TopMenu");
+void OptionsList::Load(std::string type, PlayerNumber pn) {
+  TOP_MENU.Load(type, "TopMenu");
 
-  m_pn = pn;
-  m_bStartIsDown = false;
-  m_GameButtonPreviousItem = INPUTMAPPER->GetInputScheme()->ButtonNameToIndex(
-      THEME->GetMetric(m_sName, "PrevItemButton"));
-  m_GameButtonNextItem = INPUTMAPPER->GetInputScheme()->ButtonNameToIndex(
-      THEME->GetMetric(m_sName, "NextItemButton"));
+  pn_ = pn;
+  start_is_down_ = false;
+  game_button_previous_item_ = INPUTMAPPER->GetInputScheme()->ButtonNameToIndex(
+      THEME->GetMetric(name_, "PrevItemButton"));
+  game_button_next_item_ = INPUTMAPPER->GetInputScheme()->ButtonNameToIndex(
+      THEME->GetMetric(name_, "NextItemButton"));
 
-  m_Codes.Load(sType);
+  codes_.Load(type);
 
-  m_Cursor.Load(THEME->GetPathG(sType, "cursor"));
-  m_Cursor->SetName("Cursor");
-  ActorUtil::LoadAllCommands(*m_Cursor, sType);
-  this->AddChild(m_Cursor);
+  cursor_.Load(THEME->GetPathG(type, "cursor"));
+  cursor_->SetName("Cursor");
+  ActorUtil::LoadAllCommands(*cursor_, type);
+  this->AddChild(cursor_);
 
-  std::vector<std::string> asDirectLines;
-  split(DIRECT_LINES, ",", asDirectLines, true);
-  for (std::string& s : asDirectLines) {
-    m_setDirectRows.insert(s);
+  std::vector<std::string> direct_lines;
+  split(DIRECT_LINES, ",", direct_lines, true);
+  for (std::string& s : direct_lines) {
+    set_direct_rows_.insert(s);
   }
 
-  std::vector<std::string> setToLoad;
-  split(TOP_MENUS, ",", setToLoad);
-  m_setTopMenus.insert(setToLoad.begin(), setToLoad.end());
+  std::vector<std::string> set_to_load;
+  split(TOP_MENUS, ",", set_to_load);
+  set_top_menus_.insert(set_to_load.begin(), set_to_load.end());
 
-  while (!setToLoad.empty()) {
-    std::string sLineName = *setToLoad.begin();
-    setToLoad.erase(setToLoad.begin());
+  while (!set_to_load.empty()) {
+    std::string line_name = *set_to_load.begin();
+    set_to_load.erase(set_to_load.begin());
 
-    if (m_Rows.find(sLineName) != m_Rows.end()) {
+    if (rows_.find(line_name) != rows_.end()) {
       continue;
     }
 
-    std::string sRowCommands = LINE(sLineName);
+    std::string row_commands = LINE(line_name);
     Commands cmds;
-    ParseCommands(sRowCommands, cmds, false);
+    ParseCommands(row_commands, cmds, false);
 
-    OptionRowHandler* pHand = OptionRowHandlerUtil::Make(cmds);
-    if (pHand == nullptr) {
+    OptionRowHandler* hand = OptionRowHandlerUtil::Make(cmds);
+    if (hand == nullptr) {
       LuaHelpers::ReportScriptErrorFmt(
           "Invalid OptionRowHandler '%s' in %s::Line%s",
-          cmds.GetOriginalCommandString().c_str(), m_sName.c_str(),
-          sLineName.c_str());
+          cmds.GetOriginalCommandString().c_str(), name_.c_str(),
+          line_name.c_str());
       continue;
     }
 
-    m_Rows[sLineName] = pHand;
-    m_asLoadedRows.push_back(sLineName);
+    rows_[line_name] = hand;
 
-    for (size_t i = 0; i < pHand->m_Def.m_vsChoices.size(); ++i) {
-      std::string sScreen = pHand->GetScreen(i);
-      if (!sScreen.empty()) {
-        setToLoad.push_back(sScreen);
+    for (size_t i = 0; i < hand->def_.choices_.size(); ++i) {
+      std::string screen = hand->GetScreen(i);
+      if (!screen.empty()) {
+        set_to_load.push_back(screen);
       }
     }
   }
 
   for (int i = 0; i < 2; ++i) {
-    m_Row[i].SetName("OptionsList");
-    m_Row[i].Load(this, "OptionsList");
-    ActorUtil::LoadAllCommands(m_Row[i], sType);
-    this->AddChild(&m_Row[i]);
+    row_[i].SetName("OptionsList");
+    row_[i].Load(this, "OptionsList");
+    ActorUtil::LoadAllCommands(row_[i], type);
+    this->AddChild(&row_[i]);
   }
 
   this->PlayCommand("TweenOff");
@@ -266,7 +263,7 @@ void OptionsList::Load(std::string sType, PlayerNumber pn) {
 
 void OptionsList::Reset() {
   /* Import options. */
-  for (std::pair<const std::string&, OptionRowHandler*> hand : m_Rows) {
+  for (std::pair<const std::string&, OptionRowHandler*> hand : rows_) {
     ImportRow(hand.first);
   }
 }
@@ -275,58 +272,58 @@ void OptionsList::Open() {
   this->PlayCommand("Reset");
 
   Message msg("OptionsListOpened");
-  msg.SetParam("Player", m_pn);
+  msg.SetParam("Player", pn_);
   MESSAGEMAN->Broadcast(msg);
 
   /* Push the initial menu. */
-  ASSERT(m_asMenuStack.size() == 0);
+  ASSERT(menu_stack_.size() == 0);
   Push(TOP_MENU);
 
   this->FinishTweening();
-  m_Row[!m_iCurrentRow].SetFromHandler(nullptr);
+  row_[!current_row_].SetFromHandler(nullptr);
   this->PlayCommand("TweenOn");
 }
 
 void OptionsList::Close() {
   Message msg("OptionsListClosed");
-  msg.SetParam("Player", m_pn);
+  msg.SetParam("Player", pn_);
   MESSAGEMAN->Broadcast(msg);
 
-  m_bStartIsDown = false;
-  m_asMenuStack.clear();
+  start_is_down_ = false;
+  menu_stack_.clear();
   this->PlayCommand("TweenOff");
 }
 
 std::string OptionsList::GetCurrentRow() const {
-  ASSERT(!m_asMenuStack.empty());  // called while the menu was closed
-  return m_asMenuStack.back();
+  ASSERT(!menu_stack_.empty());  // called while the menu was closed
+  return menu_stack_.back();
 }
 
 // This can't be const because OptionRowHandler->NotifyOfSelection() will modify
 // the OptionRow.
 OptionRowHandler* OptionsList::GetCurrentHandler() {
-  std::string sCurrentRow = GetCurrentRow();
-  return m_Rows[sCurrentRow];
+  std::string current_row = GetCurrentRow();
+  return rows_[current_row];
 }
 
-int OptionsList::GetOneSelection(std::string sRow, bool bAllowFail) const {
+int OptionsList::GetOneSelection(std::string row, bool allow_fail) const {
   std::map<std::string, std::vector<bool> >::const_iterator it =
-      m_bSelections.find(sRow);
-  ASSERT_M(it != m_bSelections.end(), sRow);
-  const std::vector<bool>& bSelections = it->second;
-  for (unsigned i = 0; i < bSelections.size(); i++) {
-    if (bSelections[i]) {
+      selections_.find(row);
+  ASSERT_M(it != selections_.end(), row);
+  const std::vector<bool>& selections = it->second;
+  for (unsigned i = 0; i < selections.size(); i++) {
+    if (selections[i]) {
       return i;
     }
   }
 
   ASSERT(
-      bAllowFail);  // shouldn't call this if not expecting one to be selected
+      allow_fail);  // shouldn't call this if not expecting one to be selected
   return -1;
 }
 
 void OptionsList::PositionCursor() {
-  m_Row[m_iCurrentRow].PositionCursor(m_Cursor, m_iMenuStackSelection);
+  row_[current_row_].PositionCursor(cursor_, menu_stack_selection_);
 }
 
 /* Toggle to the next menu.  This is used to switch quickly through option
@@ -334,155 +331,154 @@ void OptionsList::PositionCursor() {
  * that goal, it's not helpful to switch only through the options listed in the
  * current parent menu; always toggle through the whole set.  Skip menus that
  * only contain other menus. */
-void OptionsList::SwitchMenu(int iDir) {
+void OptionsList::SwitchMenu(int dir) {
   /* Consider the menu as a list, where the main menu is the first item and the
    * submenus follow.  This allows consistent navigation; moving right from the
    * main menu walks through the menus, moving left goes back as far as the main
    * menu.  Don't loop, so it's harder to lose track of menus. */
-  std::string sTopRow = m_asMenuStack.front();
-  const OptionRowHandler* pHandler = m_Rows[sTopRow];
-  int iCurrentRow = 0;
-  if (m_asMenuStack.size() == 1) {
-    iCurrentRow = -1;
+  std::string top_row = menu_stack_.front();
+  const OptionRowHandler* handler = rows_[top_row];
+  int current_row = 0;
+  if (menu_stack_.size() == 1) {
+    current_row = -1;
   } else {
-    iCurrentRow = FindScreenInHandler(pHandler, m_asMenuStack.back());
+    current_row = FindScreenInHandler(handler, menu_stack_.back());
   }
 
-  iCurrentRow += iDir;
-  if (iCurrentRow >= 0) {
-    if (iCurrentRow >= (int)pHandler->m_Def.m_vsChoices.size()) {
+  current_row += dir;
+  if (current_row >= 0) {
+    if (current_row >= (int)handler->def_.choices_.size()) {
       return;
     }
-    std::string sDest = pHandler->GetScreen(iCurrentRow);
-    if (sDest.empty()) {
+    std::string dest = handler->GetScreen(current_row);
+    if (dest.empty()) {
       return;
     }
 
-    if (m_asMenuStack.size() == 1) {
-      m_asMenuStack.push_back(sDest);
+    if (menu_stack_.size() == 1) {
+      menu_stack_.push_back(dest);
     } else {
-      m_asMenuStack.back() = sDest;
+      menu_stack_.back() = dest;
     }
   } else {
-    if (m_asMenuStack.size() == 1) {
+    if (menu_stack_.size() == 1) {
       return;
     }
 
-    m_asMenuStack.pop_back();
+    menu_stack_.pop_back();
   }
 
   SetDefaultCurrentRow();
   SwitchToCurrentRow();
-  TweenOnCurrentRow(iDir > 0);
+  TweenOnCurrentRow(dir > 0);
 }
-
-void OptionsList::MoveItem(const std::string& sRowName, int iMove) {}
 
 bool OptionsList::Input(const InputEventPlus& input) {
   Message msg("");
-  if (m_Codes.InputMessage(input, msg)) {
+  if (codes_.InputMessage(input, msg)) {
     this->HandleMessage(msg);
   }
 
-  const OptionRowHandler* pHandler = GetCurrentHandler();
+  const OptionRowHandler* handler = GetCurrentHandler();
 
-  PlayerNumber pn = input.pn;
-  if (m_bStartIsDown) {
-    if (input.MenuI == GAME_BUTTON_LEFT || input.MenuI == GAME_BUTTON_RIGHT) {
-      if (input.type != IET_FIRST_PRESS) {
+  PlayerNumber pn = input.pn_;
+  if (start_is_down_) {
+    if (input.menu_i_ == GAME_BUTTON_LEFT ||
+        input.menu_i_ == GAME_BUTTON_RIGHT) {
+      if (input.type_ != IET_FIRST_PRESS) {
         return false;
       }
 
-      m_bAcceptStartRelease = false;
+      accept_start_release_ = false;
 
-      const std::string& sCurrentRow = m_asMenuStack.back();
-      std::vector<bool>& bSelections = m_bSelections[sCurrentRow];
-      if (m_iMenuStackSelection == (int)bSelections.size()) {
+      const std::string& current_row = menu_stack_.back();
+      std::vector<bool>& selections = selections_[current_row];
+      if (menu_stack_selection_ == (int)selections.size()) {
         return false;
       }
 
-      std::string sDest = pHandler->GetScreen(m_iMenuStackSelection);
-      if (m_setDirectRows.find(sDest) != m_setDirectRows.end() &&
-          sDest.size()) {
-        const OptionRowHandler* pTarget = m_Rows[sDest];
-        std::vector<bool>& bTargetSelections = m_bSelections[sDest];
+      std::string dest = handler->GetScreen(menu_stack_selection_);
+      if (set_direct_rows_.find(dest) != set_direct_rows_.end() &&
+          dest.size()) {
+        const OptionRowHandler* target = rows_[dest];
+        std::vector<bool>& target_selections = selections_[dest];
 
-        if (pTarget->m_Def.m_selectType == SELECT_ONE) {
-          int iSelection = GetOneSelection(sDest);
-          int iDir = (input.MenuI == GAME_BUTTON_RIGHT ? +1 : -1);
-          iSelection += iDir;
-          wrap(iSelection, bTargetSelections.size());
-          SelectItem(sDest, iSelection);
+        if (target->def_.select_type_ == SELECT_ONE) {
+          int selection = GetOneSelection(dest);
+          int dir = (input.menu_i_ == GAME_BUTTON_RIGHT ? +1 : -1);
+          selection += dir;
+          wrap(selection, target_selections.size());
+          SelectItem(dest, selection);
 
-          Message lMsg("OptionsListQuickChange");
-          lMsg.SetParam("Player", pn);
-          lMsg.SetParam("Direction", iDir);
-          lMsg.SetParam("Selection", iSelection);
-          MESSAGEMAN->Broadcast(lMsg);
+          Message l_msg("OptionsListQuickChange");
+          l_msg.SetParam("Player", pn);
+          l_msg.SetParam("Direction", dir);
+          l_msg.SetParam("Selection", selection);
+          MESSAGEMAN->Broadcast(l_msg);
         }
       }
       return true;
     }
   }
 
-  if (input.MenuI == m_GameButtonPreviousItem) {
-    if (input.type == IET_RELEASE) {
+  if (input.menu_i_ == game_button_previous_item_) {
+    if (input.type_ == IET_RELEASE) {
       return false;
     }
 
-    --m_iMenuStackSelection;
+    --menu_stack_selection_;
     wrap(
-        m_iMenuStackSelection,
-        pHandler->m_Def.m_vsChoices.size() + 1);  // +1 for exit row
+        menu_stack_selection_,
+        handler->def_.choices_.size() + 1);  // +1 for exit row
     PositionCursor();
 
-    Message lMsg("OptionsListLeft");
-    lMsg.SetParam("Player", input.pn);
-    lMsg.SetParam("Selection", m_iMenuStackSelection);
-    MESSAGEMAN->Broadcast(lMsg);
+    Message l_msg("OptionsListLeft");
+    l_msg.SetParam("Player", input.pn_);
+    l_msg.SetParam("Selection", menu_stack_selection_);
+    MESSAGEMAN->Broadcast(l_msg);
     return true;
-  } else if (input.MenuI == m_GameButtonNextItem) {
-    if (input.type == IET_RELEASE) {
+  } else if (input.menu_i_ == game_button_next_item_) {
+    if (input.type_ == IET_RELEASE) {
       return false;
     }
 
-    ++m_iMenuStackSelection;
+    ++menu_stack_selection_;
     wrap(
-        m_iMenuStackSelection,
-        pHandler->m_Def.m_vsChoices.size() + 1);  // +1 for exit row
+        menu_stack_selection_,
+        handler->def_.choices_.size() + 1);  // +1 for exit row
     PositionCursor();
 
-    Message lMsg("OptionsListRight");
-    lMsg.SetParam("Player", input.pn);
-    lMsg.SetParam("Selection", m_iMenuStackSelection);
-    MESSAGEMAN->Broadcast(lMsg);
+    Message l_msg("OptionsListRight");
+    l_msg.SetParam("Player", input.pn_);
+    l_msg.SetParam("Selection", menu_stack_selection_);
+    MESSAGEMAN->Broadcast(l_msg);
     return true;
-  } else if (CodeDetector::EnteredPrevOpList(input.GameI.controller)) {
-    if (input.type == IET_FIRST_PRESS) {
+  } else if (CodeDetector::EnteredPrevOpList(input.game_i_.controller_)) {
+    if (input.type_ == IET_FIRST_PRESS) {
       SwitchMenu(-1);
     }
     return true;
-  } else if (CodeDetector::EnteredNextOpList(input.GameI.controller)) {
-    if (input.type == IET_FIRST_PRESS) {
+  } else if (CodeDetector::EnteredNextOpList(input.game_i_.controller_)) {
+    if (input.type_ == IET_FIRST_PRESS) {
       SwitchMenu(+1);
     }
     return true;
-  } else if (input.MenuI == GAME_BUTTON_START) {
-    if (input.type == IET_FIRST_PRESS) {
-      m_bStartIsDown = true;
-      m_bAcceptStartRelease = true;
+  } else if (input.menu_i_ == GAME_BUTTON_START) {
+    if (input.type_ == IET_FIRST_PRESS) {
+      start_is_down_ = true;
+      accept_start_release_ = true;
       return true;
     }
-    if (input.type == IET_RELEASE) {
-      if (m_bAcceptStartRelease) {
+    if (input.type_ == IET_RELEASE) {
+      if (accept_start_release_) {
         Start();
       }
-      m_bStartIsDown = false;
+      start_is_down_ = false;
     }
 
     return true;
-  } else if (input.MenuI == GAME_BUTTON_SELECT) {
-    if (input.type != IET_FIRST_PRESS) {
+  } else if (input.menu_i_ == GAME_BUTTON_SELECT) {
+    if (input.type_ != IET_FIRST_PRESS) {
       return false;
     }
     //		if( input.type == IET_RELEASE )
@@ -496,87 +492,87 @@ bool OptionsList::Input(const InputEventPlus& input) {
 }
 
 void OptionsList::SwitchToCurrentRow() {
-  m_iCurrentRow = !m_iCurrentRow;
+  current_row_ = !current_row_;
 
   /* Set up the new row. */
-  m_Row[m_iCurrentRow].SetFromHandler(GetCurrentHandler());
-  m_Row[m_iCurrentRow].SetUnderlines(
-      m_bSelections[m_asMenuStack.back()], GetCurrentHandler());
+  row_[current_row_].SetFromHandler(GetCurrentHandler());
+  row_[current_row_].SetUnderlines(
+      selections_[menu_stack_.back()], GetCurrentHandler());
   PositionCursor();
 
   Message msg("OptionsMenuChanged");
-  msg.SetParam("Player", m_pn);
-  msg.SetParam("Menu", m_asMenuStack.back());
+  msg.SetParam("Player", pn_);
+  msg.SetParam("Menu", menu_stack_.back());
   MESSAGEMAN->Broadcast(msg);
 }
 
 /* After setting up a new row, tween it on. */
-void OptionsList::TweenOnCurrentRow(bool bForward) {
-  OptionListRow& OldRow = m_Row[!m_iCurrentRow];
-  OptionListRow& NewRow = m_Row[m_iCurrentRow];
+void OptionsList::TweenOnCurrentRow(bool forward) {
+  OptionListRow& old_row = row_[!current_row_];
+  OptionListRow& new_row = row_[current_row_];
 
   /* Tween out the old row. */
-  if (bForward) {
-    OldRow.PlayCommand("TweenOutForward");
+  if (forward) {
+    old_row.PlayCommand("TweenOutForward");
   } else {
-    OldRow.PlayCommand("TweenOutBackward");
+    old_row.PlayCommand("TweenOutBackward");
   }
 
   /* Tween in the old row. */
-  if (bForward) {
-    NewRow.PlayCommand("TweenInForward");
+  if (forward) {
+    new_row.PlayCommand("TweenInForward");
   } else {
-    NewRow.PlayCommand("TweenInBackward");
+    new_row.PlayCommand("TweenInBackward");
   }
 }
 
-void OptionsList::ImportRow(std::string sRow) {
-  std::vector<bool> aSelections[NUM_PLAYERS];
+void OptionsList::ImportRow(std::string row) {
+  std::vector<bool> selections[NUM_PLAYERS];
   std::vector<PlayerNumber> vpns;
-  vpns.push_back(m_pn);
-  OptionRowHandler* pHandler = m_Rows[sRow];
-  aSelections[m_pn].resize(pHandler->m_Def.m_vsChoices.size());
-  pHandler->ImportOption(nullptr, vpns, aSelections);
-  m_bSelections[sRow] = aSelections[m_pn];
+  vpns.push_back(pn_);
+  OptionRowHandler* handler = rows_[row];
+  selections[pn_].resize(handler->def_.choices_.size());
+  handler->ImportOption(nullptr, vpns, selections);
+  selections_[row] = selections[pn_];
 
-  if (m_setTopMenus.find(sRow) != m_setTopMenus.end()) {
-    fill(m_bSelections[sRow].begin(), m_bSelections[sRow].end(), false);
+  if (set_top_menus_.find(row) != set_top_menus_.end()) {
+    fill(selections_[row].begin(), selections_[row].end(), false);
   }
 }
 
-void OptionsList::ExportRow(std::string sRow) {
-  if (m_setTopMenus.find(sRow) != m_setTopMenus.end()) {
+void OptionsList::ExportRow(std::string row) {
+  if (set_top_menus_.find(row) != set_top_menus_.end()) {
     return;
   }
 
-  std::vector<bool> aSelections[NUM_PLAYERS];
-  aSelections[m_pn] = m_bSelections[sRow];
+  std::vector<bool> selections[NUM_PLAYERS];
+  selections[pn_] = selections_[row];
 
   std::vector<PlayerNumber> vpns;
-  vpns.push_back(m_pn);
+  vpns.push_back(pn_);
 
-  m_Rows[sRow]->ExportOption(vpns, aSelections);
+  rows_[row]->ExportOption(vpns, selections);
 }
 
 void OptionsList::SetDefaultCurrentRow() {
   /* If all items on the row just point to other menus, default to 0. */
-  m_iMenuStackSelection = 0;
+  menu_stack_selection_ = 0;
 
-  const std::string& sCurrentRow = m_asMenuStack.back();
-  const OptionRowHandler* pHandler = m_Rows.find(sCurrentRow)->second;
-  if (pHandler->m_Def.m_selectType == SELECT_ONE) {
+  const std::string& current_row = menu_stack_.back();
+  const OptionRowHandler* handler = rows_.find(current_row)->second;
+  if (handler->def_.select_type_ == SELECT_ONE) {
     /* One item is selected, so position the cursor on it. */
-    m_iMenuStackSelection = GetOneSelection(sCurrentRow, true);
-    if (m_iMenuStackSelection == -1) {
-      m_iMenuStackSelection = 0;
+    menu_stack_selection_ = GetOneSelection(current_row, true);
+    if (menu_stack_selection_ == -1) {
+      menu_stack_selection_ = 0;
     }
   }
 }
 
 int OptionsList::FindScreenInHandler(
-    const OptionRowHandler* pHandler, std::string sScreen) {
-  for (size_t i = 0; i < pHandler->m_Def.m_vsChoices.size(); ++i) {
-    if (pHandler->GetScreen(i) == sScreen) {
+    const OptionRowHandler* handler, std::string screen) {
+  for (size_t i = 0; i < handler->def_.choices_.size(); ++i) {
+    if (handler->GetScreen(i) == screen) {
       return i;
     }
   }
@@ -584,42 +580,42 @@ int OptionsList::FindScreenInHandler(
 }
 
 void OptionsList::Pop() {
-  if (m_asMenuStack.size() == 1) {
+  if (menu_stack_.size() == 1) {
     Close();
     return;
   }
 
-  std::string sLastMenu = m_asMenuStack.back();
+  std::string last_menu = menu_stack_.back();
 
-  m_asMenuStack.pop_back();
+  menu_stack_.pop_back();
 
   /* Choose the default option. */
   SetDefaultCurrentRow();
 
   /* If the old menu exists as a target from the new menu, switch to it. */
-  const OptionRowHandler* pHandler = GetCurrentHandler();
-  int iIndex = FindScreenInHandler(pHandler, sLastMenu);
-  if (iIndex != -1) {
-    m_iMenuStackSelection = iIndex;
+  const OptionRowHandler* handler = GetCurrentHandler();
+  int index = FindScreenInHandler(handler, last_menu);
+  if (index != -1) {
+    menu_stack_selection_ = index;
   }
 
   SwitchToCurrentRow();
   TweenOnCurrentRow(false);
 }
 
-void OptionsList::Push(std::string sDest) {
-  m_asMenuStack.push_back(sDest);
+void OptionsList::Push(std::string dest) {
+  menu_stack_.push_back(dest);
   SetDefaultCurrentRow();
   SwitchToCurrentRow();
 }
 
-void OptionsList::SelectItem(const std::string& sRowName, int iMenuItem) {
-  const OptionRowHandler* pHandler = m_Rows[sRowName];
-  std::vector<bool>& bSelections = m_bSelections[sRowName];
+void OptionsList::SelectItem(const std::string& row_name, int menu_item) {
+  const OptionRowHandler* handler = rows_[row_name];
+  std::vector<bool>& selections = selections_[row_name];
 
-  if (pHandler->m_Def.m_selectType == SELECT_MULTIPLE) {
-    bool bSelected = !bSelections[iMenuItem];
-    bSelections[iMenuItem] = bSelected;
+  if (handler->def_.select_type_ == SELECT_MULTIPLE) {
+    bool selected = !selections[menu_item];
+    selections[menu_item] = selected;
 
     //		if( bSelected )
     //			m_SoundToggleOn.Play();
@@ -627,64 +623,64 @@ void OptionsList::SelectItem(const std::string& sRowName, int iMenuItem) {
     //			m_SoundToggleOff.Play();
   } else  // data.selectType != SELECT_MULTIPLE
   {
-    fill(bSelections.begin(), bSelections.end(), false);
-    bSelections[iMenuItem] = true;
+    fill(selections.begin(), selections.end(), false);
+    selections[menu_item] = true;
   }
 
-  SelectionsChanged(sRowName);
+  SelectionsChanged(row_name);
   UpdateMenuFromSelections();
 }
 
-void OptionsList::SelectionsChanged(const std::string& sRowName) {
-  const OptionRowHandler* pHandler = m_Rows[sRowName];
-  std::vector<bool>& bSelections = m_bSelections[sRowName];
+void OptionsList::SelectionsChanged(const std::string& row_name) {
+  const OptionRowHandler* handler = rows_[row_name];
+  std::vector<bool>& selections = selections_[row_name];
 
-  if (pHandler->m_Def.m_bOneChoiceForAllPlayers && m_pLinked != nullptr) {
-    std::vector<bool>& bLinkedSelections = m_pLinked->m_bSelections[sRowName];
-    bLinkedSelections = bSelections;
+  if (handler->def_.one_choice_for_all_players_ && linked_ != nullptr) {
+    std::vector<bool>& linked_selections = linked_->selections_[row_name];
+    linked_selections = selections;
 
-    if (m_pLinked->IsOpened()) {
-      m_pLinked->UpdateMenuFromSelections();
+    if (linked_->IsOpened()) {
+      linked_->UpdateMenuFromSelections();
     }
 
-    m_pLinked->ExportRow(sRowName);
+    linked_->ExportRow(row_name);
   }
 
-  ExportRow(sRowName);
+  ExportRow(row_name);
 }
 
 void OptionsList::UpdateMenuFromSelections() {
-  const std::vector<bool>& bCurrentSelections =
-      m_bSelections.find(GetCurrentRow())->second;
-  m_Row[m_iCurrentRow].SetUnderlines(bCurrentSelections, GetCurrentHandler());
-  m_Row[m_iCurrentRow].SetTextFromHandler(GetCurrentHandler());
+  const std::vector<bool>& current_selections =
+      selections_.find(GetCurrentRow())->second;
+  row_[current_row_].SetUnderlines(current_selections, GetCurrentHandler());
+  row_[current_row_].SetTextFromHandler(GetCurrentHandler());
 }
 
 bool OptionsList::Start() {
-  OptionRowHandler* pHandler = GetCurrentHandler();
-  const std::string& sCurrentRow = m_asMenuStack.back();
-  std::vector<bool>& bSelections = m_bSelections[sCurrentRow];
-  if (m_iMenuStackSelection == (int)bSelections.size()) {
+  OptionRowHandler* handler = GetCurrentHandler();
+  const std::string& current_row = menu_stack_.back();
+  std::vector<bool>& selections = selections_[current_row];
+  if (menu_stack_selection_ == (int)selections.size()) {
     Pop();
 
     Message msg("OptionsListPop");
-    msg.SetParam("Player", m_pn);
+    msg.SetParam("Player", pn_);
     MESSAGEMAN->Broadcast(msg);
 
-    return m_asMenuStack.empty();
+    return menu_stack_.empty();
   }
 
   {
-    std::string sIconText;
+    std::string icon_text;
     GameCommand gc;
-    pHandler->GetIconTextAndGameCommand(m_iMenuStackSelection, sIconText, gc);
-    if (gc.m_sName == RESET_ROW) {
-      GAMESTATE->m_pPlayerState[m_pn]->ResetToDefaultPlayerOptions(
+    handler->GetIconTextAndGameCommand(menu_stack_selection_, icon_text, gc);
+    if (gc.name_ == RESET_ROW) {
+      GAMESTATE->player_state_[pn_]->ResetToDefaultPlayerOptions(
           ModsLevel_Preferred);
       GAMESTATE->ResetToDefaultSongOptions(ModsLevel_Preferred);
 
       /* Import options. */
-      for (std::pair<const std::string&, OptionRowHandler*> hand : m_Rows) {
+      for (std::pair<const std::string&, OptionRowHandler*> hand : rows_) {
         ImportRow(hand.first);
         SelectionsChanged(hand.first);
       }
@@ -692,36 +688,36 @@ bool OptionsList::Start() {
       UpdateMenuFromSelections();
 
       Message msg("OptionsListReset");
-      msg.SetParam("Player", m_pn);
+      msg.SetParam("Player", pn_);
       MESSAGEMAN->Broadcast(msg);
 
       return false;
     }
   }
 
-  std::string sDest = pHandler->GetScreen(m_iMenuStackSelection);
-  if (sDest.size()) {
-    Push(sDest);
+  std::string dest = handler->GetScreen(menu_stack_selection_);
+  if (dest.size()) {
+    Push(dest);
     TweenOnCurrentRow(true);
 
     Message msg("OptionsListPush");
-    msg.SetParam("Player", m_pn);
+    msg.SetParam("Player", pn_);
     MESSAGEMAN->Broadcast(msg);
 
     return false;
   }
 
-  SelectItem(GetCurrentRow(), m_iMenuStackSelection);
+  SelectItem(GetCurrentRow(), menu_stack_selection_);
 
   /* Move to the exit row, but only if it's SelectOne. */
-  if (pHandler->m_Def.m_selectType == SELECT_ONE) {
-    m_iMenuStackSelection = (int)bSelections.size();
+  if (handler->def_.select_type_ == SELECT_ONE) {
+    menu_stack_selection_ = (int)selections.size();
     PositionCursor();
   }
-  if (pHandler->NotifyOfSelection(m_pn, m_iMenuStackSelection)) {
+  if (handler->NotifyOfSelection(pn_, menu_stack_selection_)) {
     /* The current selections are irrelevant when we're getting them
      * from NotifyOfSelection. Re import them from the OptionRow. */
-    ImportRow(sCurrentRow);
+    ImportRow(current_row);
     UpdateMenuFromSelections();
   }
 
@@ -729,8 +725,8 @@ bool OptionsList::Start() {
    * the index may or may not change depending on if SelectType
    * is SELECT_ONE or SELECT_MULTIPLE. */
   Message msg("OptionsListStart");
-  msg.SetParam("Player", m_pn);
-  msg.SetParam("Selection", m_iMenuStackSelection);
+  msg.SetParam("Player", pn_);
+  msg.SetParam("Selection", menu_stack_selection_);
   MESSAGEMAN->Broadcast(msg);
 
   return false;

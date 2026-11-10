@@ -13,19 +13,9 @@
 #include "ScreenOptions.h"
 #include "global.h"
 
-void PrepareToLoadScreen(const std::string& sScreenName);
-void FinishedLoadingScreen();
-
-AutoScreenMessage(SM_GoToOK);
-AutoScreenMessage(SM_GoToCancel);
-
-bool ScreenMiniMenu::s_bCancelled = false;
-int ScreenMiniMenu::s_iLastRowCode = -1;
-std::vector<int> ScreenMiniMenu::s_viLastAnswers;
-
-// Hooks for profiling
-void PrepareToLoadScreen(const std::string& sScreenName) {}
-void FinishedLoadingScreen() {}
+bool ScreenMiniMenu::cancelled_ = false;
+int ScreenMiniMenu::last_row_code_ = -1;
+std::vector<int> ScreenMiniMenu::last_answers_;
 
 // Settings:
 namespace {
@@ -35,25 +25,21 @@ ScreenMessage g_SendOnCancel;
 };  // namespace
 
 void ScreenMiniMenu::MiniMenu(
-    const MenuDef* pDef, ScreenMessage SM_SendOnOK,
-    ScreenMessage SM_SendOnCancel, float fX, float fY) {
-  PrepareToLoadScreen(pDef->sClassName);
+    const MenuDef* def, ScreenMessage sm_send_on_ok,
+    ScreenMessage sm_send_on_cancel, float x, float y) {
+  g_pMenuDef = def;
+  g_SendOnOK = sm_send_on_ok;
+  g_SendOnCancel = sm_send_on_cancel;
 
-  g_pMenuDef = pDef;
-  g_SendOnOK = SM_SendOnOK;
-  g_SendOnCancel = SM_SendOnCancel;
-
-  SCREENMAN->AddNewScreenToTop(pDef->sClassName);
-  Screen* pNewScreen = SCREENMAN->GetTopScreen();
-  pNewScreen->SetXY(fX, fY);
-
-  FinishedLoadingScreen();
+  SCREENMAN->AddNewScreenToTop(def->class_name_);
+  Screen* new_screen = SCREENMAN->GetTopScreen();
+  new_screen->SetXY(x, y);
 }
 
 REGISTER_SCREEN_CLASS(ScreenMiniMenu);
 
 void ScreenMiniMenu::Init() {
-  if (PREFSMAN->m_iArcadeOptionsNavigation) {
+  if (PREFSMAN->arcade_options_navigation_) {
     SetNavigation(NAV_THREE_KEY_MENU);
   }
 
@@ -64,8 +50,8 @@ void ScreenMiniMenu::BeginScreen() {
   ASSERT(g_pMenuDef != nullptr);
 
   LoadMenu(g_pMenuDef);
-  m_SMSendOnOK = g_SendOnOK;
-  m_SMSendOnCancel = g_SendOnCancel;
+  send_on_ok_ = g_SendOnOK;
+  send_on_cancel_ = g_SendOnCancel;
   g_pMenuDef = nullptr;
 
   ScreenOptions::BeginScreen();
@@ -73,22 +59,22 @@ void ScreenMiniMenu::BeginScreen() {
   /* HACK: An OptionRow exits if a screen is set. ScreenMiniMenu is always
    * pushed, so we don't set screens to load. Set a dummy screen, so
    * ScreenOptions::GetNextScreenForSelection will know to move on. */
-  m_sNextScreen = "xxx";
+  next_screen_ = "xxx";
 }
 
-void ScreenMiniMenu::LoadMenu(const MenuDef* pDef) {
-  m_vMenuRows = pDef->rows;
+void ScreenMiniMenu::LoadMenu(const MenuDef* def) {
+  menu_rows_ = def->rows_;
 
-  s_viLastAnswers.resize(m_vMenuRows.size());
+  last_answers_.resize(menu_rows_.size());
   // Convert from m_vMenuRows to std::vector<OptionRowDefinition>
-  std::vector<OptionRowHandler*> vHands;
-  for (unsigned r = 0; r < m_vMenuRows.size(); r++) {
-    const MenuRowDef& mr = m_vMenuRows[r];
-    OptionRowHandler* pHand = OptionRowHandlerUtil::MakeSimple(mr);
-    vHands.push_back(pHand);
+  std::vector<OptionRowHandler*> hands;
+  for (unsigned r = 0; r < menu_rows_.size(); r++) {
+    const MenuRowDef& mr = menu_rows_[r];
+    OptionRowHandler* hand = OptionRowHandlerUtil::MakeSimple(mr);
+    hands.push_back(hand);
   }
 
-  ScreenOptions::InitMenu(vHands);
+  ScreenOptions::InitMenu(hands);
 }
 
 void ScreenMiniMenu::AfterChangeValueOrRow(PlayerNumber pn) {
@@ -96,31 +82,31 @@ void ScreenMiniMenu::AfterChangeValueOrRow(PlayerNumber pn) {
 
   std::vector<PlayerNumber> vpns;
   FOREACH_PlayerNumber(p) vpns.push_back(p);
-  for (unsigned i = 0; i < m_pRows.size(); i++) {
+  for (unsigned i = 0; i < rows_.size(); i++) {
     ExportOptions(i, vpns);
   }
 
   // Changing one option can affect whether other options are available.
-  for (unsigned i = 0; i < m_pRows.size(); i++) {
-    const MenuRowDef& mr = m_vMenuRows[i];
-    if (mr.pfnEnabled) {
-      OptionRow& optrow = *m_pRows[i];
-      optrow.GetRowDef().m_vEnabledForPlayers.clear();
-      if (mr.pfnEnabled()) {
-        optrow.GetRowDef().m_vEnabledForPlayers.insert(
+  for (unsigned i = 0; i < rows_.size(); i++) {
+    const MenuRowDef& mr = menu_rows_[i];
+    if (mr.pfn_enabled_) {
+      OptionRow& optrow = *rows_[i];
+      optrow.GetRowDef().enabled_for_players_.clear();
+      if (mr.pfn_enabled_()) {
+        optrow.GetRowDef().enabled_for_players_.insert(
             GAMESTATE->GetMasterPlayerNumber());
       }
     }
-    m_pRows[i]->UpdateEnabledDisabled();
+    rows_[i]->UpdateEnabledDisabled();
   }
 }
 
 void ScreenMiniMenu::ImportOptions(
     int r, const std::vector<PlayerNumber>& vpns) {
-  OptionRow& optrow = *m_pRows[r];
-  const MenuRowDef& mr = m_vMenuRows[r];
-  if (!mr.choices.empty()) {
-    optrow.SetOneSharedSelection(mr.iDefaultChoice);
+  OptionRow& optrow = *rows_[r];
+  const MenuRowDef& mr = menu_rows_[r];
+  if (!mr.choices_.empty()) {
+    optrow.SetOneSharedSelection(mr.default_choice_);
   }
 }
 
@@ -128,24 +114,24 @@ void ScreenMiniMenu::ExportOptions(
     int r, const std::vector<PlayerNumber>& vpns) {
   PlayerNumber main_player = vpns.empty() ? PLAYER_1 : vpns.front();
   if (r == GetCurrentRow(main_player)) {
-    s_iLastRowCode = m_vMenuRows[r].iRowCode;
+    last_row_code_ = menu_rows_[r].row_code_;
   }
-  s_viLastAnswers.resize(m_vMenuRows.size());
-  s_viLastAnswers[r] = m_pRows[r]->GetOneSharedSelection(true);
+  last_answers_.resize(menu_rows_.size());
+  last_answers_[r] = rows_[r]->GetOneSharedSelection(true);
 }
 
-void ScreenMiniMenu::HandleScreenMessage(const ScreenMessage SM) {
-  if (SM == SM_GoToNextScreen) {
-    s_bCancelled = false;
-    SCREENMAN->PopTopScreen(m_SMSendOnOK);
+void ScreenMiniMenu::HandleScreenMessage(const ScreenMessage sm) {
+  if (sm == SM_GoToNextScreen) {
+    cancelled_ = false;
+    SCREENMAN->PopTopScreen(send_on_ok_);
     return;
-  } else if (SM == SM_GoToPrevScreen) {
-    s_bCancelled = true;
-    SCREENMAN->PopTopScreen(m_SMSendOnCancel);
+  } else if (sm == SM_GoToPrevScreen) {
+    cancelled_ = true;
+    SCREENMAN->PopTopScreen(send_on_cancel_);
     return;
   }
 
-  ScreenOptions::HandleScreenMessage(SM);
+  ScreenOptions::HandleScreenMessage(sm);
 }
 
 bool ScreenMiniMenu::FocusedItemEndsScreen(PlayerNumber pn) const {

@@ -11,18 +11,18 @@
 
 class RageWorkerThread {
  public:
-  RageWorkerThread(const std::string& sName);
+  RageWorkerThread(const std::string& name);
   virtual ~RageWorkerThread();
 
   /* Call SetTimeout(10) to start a timeout period of 10 seconds.  This is not a
    * per-request timeout; you have 10 seconds to do your work, at which point
    * all requests time out until SetTimeout is called again. */
-  void SetTimeout(float fSeconds);
-  bool TimeoutEnabled() const { return !m_Timeout.IsZero(); }
+  void SetTimeout(float seconds);
+  bool TimeoutEnabled() const { return !timeout_.IsZero(); }
 
   /* Return true if the last operation has timed out and has not yet recovered.
    */
-  bool IsTimedOut() const { return m_bTimedOut; }
+  bool IsTimedOut() const { return timed_out_; }
 
   /* Pause until the next heartbeat completes.  Returns false if timed out. This
    * triggers no actions, so no cleanup is run and IsTimedOut() is not affected.
@@ -37,10 +37,10 @@ class RageWorkerThread {
   /* Run the given request.  Return true if the operation completed, false on
    * timeout. Always call IsTimedOut() first; if true is returned, the thread is
    * currently timed out and DoRequest() must not be called. */
-  bool DoRequest(int iRequest);
+  bool DoRequest(int request);
 
   /* Overload this in the derived class to handle requests. */
-  virtual void HandleRequest(int iRequest) = 0;
+  virtual void HandleRequest(int request) = 0;
 
   /* If DoRequest times out, this will be called in the thread after completion.
    * Clean up.  No new requests will be allowed until this completes. */
@@ -49,31 +49,31 @@ class RageWorkerThread {
   /* Enable a heartbeat.  DoHeartbeat will be called every fSeconds while idle.
    * DoHeartbeat may safely time out; if DoRequest tries to start a request in
    * the main thread, it'll simply time out. */
-  void SetHeartbeat(float fSeconds) {
-    m_fHeartbeat = fSeconds;
-    m_NextHeartbeat.Touch();
+  void SetHeartbeat(float seconds) {
+    heartbeat_ = seconds;
+    next_heartbeat_.Touch();
   }
   virtual void DoHeartbeat() {}
 
  private:
-  static int StartWorkerMain(void* pThis) {
-    ((RageWorkerThread*)(pThis))->WorkerMain();
+  static int StartWorkerMain(void* p_this) {
+    ((RageWorkerThread*)(p_this))->WorkerMain();
     return 0;
   }
   void WorkerMain();
 
   enum { REQ_SHUTDOWN = -1, REQ_NONE = -2 };
-  RageThread m_WorkerThread;
-  RageEvent m_WorkerEvent;
-  std::string m_sName;
-  int m_iRequest;
-  bool m_bRequestFinished;
-  bool m_bTimedOut;
-  RageTimer m_Timeout;
+  RageThread worker_thread_;
+  RageEvent worker_event_;
+  std::string name_;
+  int request_;
+  bool request_finished_;
+  bool timed_out_;
+  RageTimer timeout_;
 
-  float m_fHeartbeat;
-  RageTimer m_NextHeartbeat;
-  RageEvent m_HeartbeatEvent;
+  float heartbeat_;
+  RageTimer next_heartbeat_;
+  RageEvent heartbeat_event_;
 };
 
 #endif

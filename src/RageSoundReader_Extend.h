@@ -10,11 +10,11 @@
 
 class RageSoundReader_Extend : public RageSoundReader_Filter {
  public:
-  RageSoundReader_Extend(RageSoundReader* pSource);
-  virtual int SetPosition(int iFrame);
-  virtual int Read(float* pBuffer, int iFrames);
+  RageSoundReader_Extend(RageSoundReader* source);
+  virtual int SetPosition(int frame);
+  virtual int Read(float* buffer, int frames);
   virtual int GetNextSourceFrame() const;
-  virtual bool SetProperty(const std::string& sProperty, float fValue);
+  virtual bool SetProperty(const std::string& property, float value);
 
   RageSoundReader_Extend* Copy() const {
     return new RageSoundReader_Extend(*this);
@@ -23,17 +23,17 @@ class RageSoundReader_Extend : public RageSoundReader_Filter {
 
  private:
   int GetEndFrame() const;
-  int GetData(float* pBuffer, int iFrames);
+  int GetData(float* buffer, int frames);
 
-  int m_iPositionFrames;
+  int position_frames_;
 
   enum StopMode { M_LOOP, M_STOP, M_CONTINUE };
-  StopMode m_StopMode;
-  int m_iStartFrames;
-  int m_iLengthFrames;
-  int m_iFadeInFrames;
-  int m_iFadeOutFrames;
-  bool m_bIgnoreFadeInFrames;
+  StopMode stop_mode_;
+  int start_frames_;
+  int length_frames_;
+  int fade_in_frames_;
+  int fade_out_frames_;
+  bool ignore_fade_in_frames_;
 };
 
 #endif

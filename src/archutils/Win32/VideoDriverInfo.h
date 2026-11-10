@@ -6,15 +6,15 @@
 #include <string>
 
 struct VideoDriverInfo {
-  std::string sProvider;
-  std::string sDescription;
-  std::string sVersion;
-  std::string sDate;
-  std::string sDeviceID;
+  std::string provider_;
+  std::string description_;
+  std::string version_;
+  std::string date_;
+  std::string device_id_;
 };
 
 std::string GetPrimaryVideoName();
-bool GetVideoDriverInfo(int iCardno, VideoDriverInfo& info);
+bool GetVideoDriverInfo(int cardno, VideoDriverInfo& info);
 std::string GetPrimaryVideoDriverName();
 
 #endif

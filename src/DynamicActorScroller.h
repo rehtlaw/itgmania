@@ -8,13 +8,13 @@
 class DynamicActorScroller : public ActorScroller {
  public:
   virtual DynamicActorScroller* Copy() const;
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
 
  protected:
-  virtual void ShiftSubActors(int iDist);
-  virtual void ConfigureActor(Actor* pActor, int iItem);
+  virtual void ShiftSubActors(int dist);
+  virtual void ConfigureActor(Actor* actor, int item);
 
-  LuaReference m_LoadFunction;
+  LuaReference load_function_;
 };
 /** @brief an ActorScroller that deletes its children automatically. */
 class DynamicActorScrollerAutoDeleteChildren : public DynamicActorScroller {

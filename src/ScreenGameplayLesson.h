@@ -17,20 +17,20 @@ class ScreenGameplayLesson : public ScreenGameplayNormal {
   virtual void Init();
 
   virtual bool Input(const InputEventPlus& input);
-  virtual void HandleScreenMessage(const ScreenMessage SM);
+  virtual void HandleScreenMessage(const ScreenMessage sm);
 
   virtual bool MenuStart(const InputEventPlus& input);
   virtual bool MenuBack(const InputEventPlus& input);
 
  protected:
-  void ChangeLessonPage(int iDir);
+  void ChangeLessonPage(int dir);
   void ResetAndRestartCurrentSong();
 
-  std::vector<AutoActor> m_vPages;
-  int m_iCurrentPageIndex;
+  std::vector<AutoActor> pages_;
+  int current_page_index_;
 
   enum Try { Try_1, Try_2, Try_3, NUM_Try };
-  Try m_Try;
+  Try try_;
 };
 
 #endif

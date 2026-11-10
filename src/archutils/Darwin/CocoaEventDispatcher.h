@@ -15,25 +15,25 @@
 
 class CocoaEventDispatcher {
  public:
-  static CocoaEventDispatcher sharedDispatcher;
+  static CocoaEventDispatcher shared_dispatcher_;
 
   CocoaEventDispatcher();
   CocoaEventDispatcher(const CocoaEventDispatcher&) = delete;
   CocoaEventDispatcher(CocoaEventDispatcher&&) = delete;
 
   unsigned AddResponder(const std::function<void(EVENT_TYPE)>& resp);
-  void RemoveResponder(unsigned respID);
+  void RemoveResponder(unsigned resp_id);
   void DispatchEvent(EVENT_TYPE e);
 
  private:
   struct Responder {
-    unsigned ID;
-    std::function<void(EVENT_TYPE)> Function;
+    unsigned id_;
+    std::function<void(EVENT_TYPE)> function_;
   };
 
-  RageMutex m_Mutex;
-  std::vector<Responder> m_Responders;
-  unsigned m_NextResponderID;
+  RageMutex mutex_;
+  std::vector<Responder> responders_;
+  unsigned next_responder_id_;
 };
 
 #endif  // COCOA_EVENT_DISPATCHER_H

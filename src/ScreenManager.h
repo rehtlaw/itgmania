@@ -9,7 +9,6 @@
 
 class Actor;
 class Screen;
-struct Menu;
 struct lua_State;
 class InputEventPlus;
 /** @brief Manager/container for Screens. */
@@ -19,39 +18,38 @@ class ScreenManager {
   ~ScreenManager();
 
   // pass these messages along to the current state
-  void Update(float fDeltaTime);
+  void Update(float delta_time);
   void Draw();
   void Input(const InputEventPlus& input);
 
   // Main screen stack management
-  void SetNewScreen(const std::string& sName);
+  void SetNewScreen(const std::string& name);
   void AddNewScreenToTop(
-      const std::string& sName, ScreenMessage SendOnPop = SM_None);
+      const std::string& name, ScreenMessage send_on_pop = SM_None);
   /**
    * @brief Create and cache the requested Screen.
    *
    * This is so that the next call to SetNewScreen for this Screen
    * will be very quick.
    * @param sScreenName the Screen to prepare. */
-  void PrepareScreen(const std::string& sScreenName);
-  void GroupScreen(const std::string& sScreenName);
-  void PersistantScreen(const std::string& sScreenName);
-  void PopTopScreen(ScreenMessage SM);
+  void PrepareScreen(const std::string& screen_name);
+  void GroupScreen(const std::string& screen_name);
+  void PersistantScreen(const std::string& screen_name);
+  void PopTopScreen(ScreenMessage sm);
   void PopAllScreens();
   Screen* GetTopScreen();
-  Screen* GetScreen(int iPosition);
+  Screen* GetScreen(int position);
   bool AllowOperatorMenuButton() const;
 
   bool IsScreenNameValid(const std::string& name) const;
 
   // System messages
-  void SystemMessage(const std::string& sMessage);
-  void SystemMessageNoAnimate(const std::string& sMessage);
-  void HideSystemMessage();
+  void SystemMessage(const std::string& message);
+  void SystemMessageNoAnimate(const std::string& message);
 
   // Screen messages
-  void PostMessageToTopScreen(ScreenMessage SM, float fDelay);
-  void SendMessageToTopScreen(ScreenMessage SM);
+  void PostMessageToTopScreen(ScreenMessage sm, float delay);
+  void SendMessageToTopScreen(ScreenMessage sm);
 
   void RefreshCreditsMessages();
   void ThemeChanged();
@@ -67,7 +65,7 @@ class ScreenManager {
    * @param pScreen the Screen to check.
    * @return true if it's on the stack while not on the bottom, or false
    * otherwise. */
-  bool IsStackedScreen(const Screen* pScreen) const;
+  bool IsStackedScreen(const Screen* screen) const;
 
   bool get_input_redirected(PlayerNumber pn);
   void set_input_redirected(PlayerNumber pn, bool redir);
@@ -79,28 +77,24 @@ class ScreenManager {
   void ZeroNextUpdate();
 
  private:
-  Screen* m_pInputFocus;  // nullptr = top of m_ScreenStack
-
   // Screen loads, removals, and concurrent prepares are delayed until the next
   // update.
-  std::string m_sDelayedScreen;
-  std::string m_sDelayedConcurrentPrepare;
-  ScreenMessage m_OnDonePreparingScreen;
-  ScreenMessage m_PopTopScreen;
+  std::string delayed_screen_;
+  ScreenMessage pop_top_screen_;
 
   // Set this to true anywhere we create of delete objects.  These
   // operations take a long time, and will cause a skip on the next update.
-  bool m_bZeroNextUpdate;
+  bool zero_next_update_;
 
   // This exists so the debug overlay can reload the overlay screens without seg
   // faulting. It's "AfterInput" because the debug overlay carries out actions
   // in Input.
-  bool m_bReloadOverlayScreensAfterInput;
+  bool reload_overlay_screens_after_input_;
 
-  Screen* MakeNewScreen(const std::string& sName);
+  Screen* MakeNewScreen(const std::string& name);
   void LoadDelayedScreen();
-  bool ActivatePreparedScreenAndBackground(const std::string& sScreenName);
-  ScreenMessage PopTopScreenInternal(bool bSendLoseFocus = true);
+  bool ActivatePreparedScreenAndBackground(const std::string& screen_name);
+  ScreenMessage PopTopScreenInternal(bool send_lose_focus = true);
 
   // Keep these sounds always loaded, because they could be
   // played at any time.  We want to eliminate SOUND->PlayOnce
@@ -112,14 +106,14 @@ class ScreenManager {
   void PlayScreenshotSound();
 
  private:
-  RageSound m_soundStart;
+  RageSound sound_start_;
   /** @brief The sound played when a coin has been put into the machine. */
-  RageSound m_soundCoin;
-  RageSound m_soundCancel;
-  RageSound m_soundInvalid;
+  RageSound sound_coin_;
+  RageSound sound_cancel_;
+  RageSound sound_invalid_;
   /** @brief The sound played when a Player wishes to take a picture of their
    * Score. */
-  RageSound m_soundScreenshot;
+  RageSound sound_screenshot_;
 };
 
 extern ScreenManager*

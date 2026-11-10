@@ -10,57 +10,57 @@ inline float sample_step_size(int samples_per_second) {
 }
 
 SampleHistory::SampleHistory() {
-  m_iLastHistory = 0;
-  m_iHistorySamplesPerSecond = 60;
-  m_fHistorySeconds = 0.0f;
-  m_fToSample = sample_step_size(m_iHistorySamplesPerSecond);
-  m_fHistorySeconds = 10.0f;
-  int iSamples = std::lrint(m_iHistorySamplesPerSecond * m_fHistorySeconds);
-  m_afHistory.resize(iSamples);
+  last_history_ = 0;
+  history_samples_per_second_ = 60;
+  history_seconds_ = 0.0f;
+  to_sample_ = sample_step_size(history_samples_per_second_);
+  history_seconds_ = 10.0f;
+  int samples = std::lrint(history_samples_per_second_ * history_seconds_);
+  history_.resize(samples);
 }
 
-float SampleHistory::GetSampleNum(float fSamplesAgo) const {
-  fSamplesAgo = std::min(fSamplesAgo, (float)m_afHistory.size() - 1);
-  if (fSamplesAgo < 0) {
-    fSamplesAgo = 0;
+float SampleHistory::GetSampleNum(float samples_ago) const {
+  samples_ago = std::min(samples_ago, (float)history_.size() - 1);
+  if (samples_ago < 0) {
+    samples_ago = 0;
   }
-  if (m_afHistory.size() == 0) {
+  if (history_.size() == 0) {
     return 0.0f;
   }
 
-  float fSample = m_iLastHistory - fSamplesAgo - 1;
+  float f_sample = last_history_ - samples_ago - 1;
 
-  float f = std::floor(fSample);
-  int iSample = std::lrint(f);
-  int iNextSample = iSample + 1;
-  wrap(iSample, m_afHistory.size());
-  wrap(iNextSample, m_afHistory.size());
+  float f = std::floor(f_sample);
+  int i_sample = std::lrint(f);
+  int next_sample = i_sample + 1;
+  wrap(i_sample, history_.size());
+  wrap(next_sample, history_.size());
 
-  float p = fSample - f;
-  float fRet = lerp(p, m_afHistory[iSample], m_afHistory[iNextSample]);
+  float p = f_sample - f;
+  float ret = lerp(p, history_[i_sample], history_[next_sample]);
   //	LOG->Trace( "%.3f: %i, %i, %.3f (f %.3f, %.3f)", fSample, iSample,
   // iNextSample, fRet, f, p );
-  return fRet;
+  return ret;
 }
 
-float SampleHistory::GetSample(float fSecondsAgo) const {
-  float fSamplesAgo = fSecondsAgo * m_iHistorySamplesPerSecond;
-  return GetSampleNum(fSamplesAgo);
+float SampleHistory::GetSample(float seconds_ago) const {
+  float samples_ago = seconds_ago * history_samples_per_second_;
+  return GetSampleNum(samples_ago);
 }
 
-void SampleHistory::AddSample(float fSample, float fDeltaTime) {
-  while (fDeltaTime > 0.0001f) {
-    float fTime = std::min(m_fToSample, fDeltaTime);
-    m_fToSample -= fTime;
-    fDeltaTime -= fTime;
+void SampleHistory::AddSample(float sample, float delta_time) {
+  while (delta_time > 0.0001f) {
+    float time = std::min(to_sample_, delta_time);
+    to_sample_ -= time;
+    delta_time -= time;
 
-    if (m_fToSample < 0.0001f) {
-      ++m_iLastHistory;
-      m_iLastHistory %= m_afHistory.size();
-      m_fToSample += sample_step_size(m_iHistorySamplesPerSecond);
+    if (to_sample_ < 0.0001f) {
+      ++last_history_;
+      last_history_ %= history_.size();
+      to_sample_ += sample_step_size(history_samples_per_second_);
     }
 
-    m_afHistory[m_iLastHistory] = fSample;
+    history_[last_history_] = sample;
   }
 }
 

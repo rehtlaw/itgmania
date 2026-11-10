@@ -27,32 +27,30 @@
 class InputHandler : public RageDriver {
  public:
   static void Create(
-      const std::string& sDrivers, std::vector<InputHandler*>& apAdd);
-  static DriverList m_pDriverList;
+      const std::string& drivers, std::vector<InputHandler*>& add);
+  static DriverList driver_list_;
 
-  InputHandler() : m_LastUpdate(), m_iInputsSinceUpdate(0) {}
+  InputHandler() : last_update_(), inputs_since_update_(0) {}
   virtual ~InputHandler() {}
   virtual void Update() {}
   virtual bool DevicesChanged() { return false; }
   virtual void GetDevicesAndDescriptions(
-      std::vector<InputDeviceInfo>& vDevicesOut) = 0;
+      std::vector<InputDeviceInfo>& devices_out) = 0;
 
   // Override to return a pretty string that's specific to the controller type.
   virtual std::string GetDeviceSpecificInputString(const DeviceInput& di);
   virtual std::string GetLocalizedInputString(const DeviceInput& di);
   virtual wchar_t DeviceButtonToChar(
-      DeviceButton button, bool bUseCurrentKeyModifiers);
-
-  // Override to find out whether the controller is currently plugged in.
-  // Not all InputHandlers will support this.  Not applicable to all
-  // InputHandlers.
-  virtual InputDeviceState GetInputDeviceState(InputDevice /* id */) {
-    return InputDeviceState_Connected;
-  }
+      DeviceButton button, bool use_current_key_modifiers);
 
   /* In Windows, some devices need to be recreated if we recreate our main
    * window. Override this if you need to do that. */
   virtual void WindowReset() {}
+
+  // Certain devices/input handlers have extra overhead to acquire the sensor
+  // state so we need to tell the InputHandler when we want this data.
+  virtual void StartSensorDebugging() {}
+  virtual void StopSensorDebugging() {}
 
  protected:
   /* Convenience function: Call this to queue a received event.
@@ -74,13 +72,13 @@ class InputHandler : public RageDriver {
   void UpdateTimer();
 
  private:
-  RageTimer m_LastUpdate;
-  int m_iInputsSinceUpdate;
+  RageTimer last_update_;
+  int inputs_since_update_;
 };
 
 #define REGISTER_INPUT_HANDLER_CLASS2(name, x) \
   static RegisterRageDriver register_##name(   \
-      &InputHandler::m_pDriverList, #name,     \
+      &InputHandler::driver_list_, #name,      \
       CreateClass<InputHandler_##x, RageDriver>)
 #define REGISTER_INPUT_HANDLER_CLASS(name) \
   REGISTER_INPUT_HANDLER_CLASS2(name, name)

@@ -9,15 +9,16 @@
 
 /* XXX remove? */
 struct RageSurfaceColor {
-  uint8_t r, g, b, a;
-  RageSurfaceColor() : r(0), g(0), b(0), a(0) {}
-  RageSurfaceColor(uint8_t r_, uint8_t g_, uint8_t b_, uint8_t a_)
-      : r(r_), g(g_), b(b_), a(a_) {}
+  uint8_t r_, g_, b_, a_;
+  RageSurfaceColor() : r_(0), g_(0), b_(0), a_(0) {}
+  RageSurfaceColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+      : r_(r), g_(g), b_(b), a_(a) {}
 };
 
 inline bool operator==(
     const RageSurfaceColor& lhs, const RageSurfaceColor& rhs) {
-  return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
+  return lhs.r_ == rhs.r_ && lhs.g_ == rhs.g_ && lhs.b_ == rhs.b_ &&
+         lhs.a_ == rhs.a_;
 }
 
 inline bool operator!=(
@@ -26,12 +27,11 @@ inline bool operator!=(
 }
 
 struct RageSurfacePalette {
-  RageSurfaceColor colors[256];
-  int32_t ncolors;
+  RageSurfaceColor colors_[256];
+  int32_t ncolors_;
 
   /* Find the exact color; returns -1 if not found. */
   int32_t FindColor(const RageSurfaceColor& color) const;
-  int32_t FindClosestColor(const RageSurfaceColor& color) const;
 };
 
 struct RageSurfaceFormat {
@@ -39,14 +39,14 @@ struct RageSurfaceFormat {
   RageSurfaceFormat(const RageSurfaceFormat& cpy);
   ~RageSurfaceFormat() = default;
 
-  int32_t BytesPerPixel;
-  int32_t BitsPerPixel;
-  std::array<uint32_t, 4> Mask;
-  std::array<uint32_t, 4> Shift;
-  std::array<uint32_t, 4> Loss;
-  uint32_t &Rmask, &Gmask, &Bmask, &Amask;     /* deprecated */
-  uint32_t &Rshift, &Gshift, &Bshift, &Ashift; /* deprecated */
-  std::unique_ptr<RageSurfacePalette> palette;
+  int32_t bytes_per_pixel_;
+  int32_t bits_per_pixel_;
+  std::array<uint32_t, 4> mask_;
+  std::array<uint32_t, 4> shift_;
+  std::array<uint32_t, 4> loss_;
+  uint32_t &rmask_, &gmask_, &bmask_, &amask_;     /* deprecated */
+  uint32_t &rshift_, &gshift_, &bshift_, &ashift_; /* deprecated */
+  std::unique_ptr<RageSurfacePalette> palette_;
 
   void GetRGB(uint32_t val, uint8_t* r, uint8_t* g, uint8_t* b) const;
 
@@ -55,36 +55,30 @@ struct RageSurfaceFormat {
    * val is undefined and false is returned. */
   bool MapRGBA(uint8_t r, uint8_t g, uint8_t b, uint8_t a, uint32_t& val) const;
 
-  /* MapRGBA, but also do a nearest-match on palette colors. */
-  uint32_t MapNearestRGBA(uint8_t r, uint8_t g, uint8_t b, uint8_t a) const;
-
-  bool operator==(const RageSurfaceFormat& rhs) const;
-
   /* Like operator==, but ignores the palette (which is really a part of the
    * surface, not the format). */
   bool Equivalent(const RageSurfaceFormat& rhs) const;
 };
 
 struct RageSurface {
-  RageSurfaceFormat* format; /* compatibility only */
-  RageSurfaceFormat fmt;
+  RageSurfaceFormat* format_; /* compatibility only */
+  RageSurfaceFormat fmt_;
 
-  uint8_t* pixels;
-  bool pixels_owned;
-  int32_t w, h, pitch;
-  int32_t flags;
+  uint8_t* pixels_;
+  bool pixels_owned_;
+  int32_t w_, h_, pitch_;
+  int32_t flags_;
 
   RageSurface();
-  RageSurface(const RageSurface& cpy);
   ~RageSurface();
 };
 
 RageSurface* CreateSurface(
-    int width, int height, int bpp, uint32_t Rmask, uint32_t Gmask,
-    uint32_t Bmask, uint32_t Amask);
+    int width, int height, int bpp, uint32_t rmask, uint32_t gmask,
+    uint32_t bmask, uint32_t amask);
 RageSurface* CreateSurfaceFrom(
-    int width, int height, int bpp, uint32_t Rmask, uint32_t Gmask,
-    uint32_t Bmask, uint32_t Amask, uint8_t* pPixels, uint32_t pitch);
+    int width, int height, int bpp, uint32_t rmask, uint32_t gmask,
+    uint32_t bmask, uint32_t amask, uint8_t* pixels, uint32_t pitch);
 
 #endif
 

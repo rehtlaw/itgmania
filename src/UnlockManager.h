@@ -65,44 +65,44 @@ class UnlockEntry {
    * m_sEntryID starts as an empty string. It will be filled automatically
    * if not specified. */
   UnlockEntry()
-      : m_Type(UnlockRewardType_Invalid),
-        m_cmd(),
-        m_Song(),
-        m_dc(Difficulty_Invalid),
-        m_Course(),
-        m_StepsType(StepsType_Invalid),
-        m_bRequirePassHardSteps(false),
-        m_bRequirePassChallengeSteps(false),
-        m_bRoulette(false),
-        m_sEntryID(std::string("")) {
-    ZERO(m_fRequirement);
+      : type_(UnlockRewardType_Invalid),
+        cmd_(),
+        song_(),
+        dc_(Difficulty_Invalid),
+        course_(),
+        steps_type_(StepsType_Invalid),
+        require_pass_hard_steps_(false),
+        require_pass_challenge_steps_(false),
+        roulette_(false),
+        entry_id_(std::string("")) {
+    ZERO(requirement_);
   }
 
-  UnlockRewardType m_Type;
-  Command m_cmd;
+  UnlockRewardType type_;
+  Command cmd_;
 
   /* A cached pointer to the song or course this entry refers to.  Only one of
    * these will be non-nullptr. */
-  SongID m_Song;
-  Difficulty m_dc;
-  CourseID m_Course;
-  StepsType m_StepsType;
+  SongID song_;
+  Difficulty dc_;
+  CourseID course_;
+  StepsType steps_type_;
 
-  float m_fRequirement[NUM_UnlockRequirement];  // unlocked if any of of these
-                                                // are met
+  float requirement_[NUM_UnlockRequirement];  // unlocked if any of of these
+                                              // are met
   /** @brief Must the hard steps be passed to unlock a higher level? */
-  bool m_bRequirePassHardSteps;
+  bool require_pass_hard_steps_;
   /** @brief Must the challenge steps be passed to unlock a higher level? */
-  bool m_bRequirePassChallengeSteps;
-  bool m_bRoulette;
-  std::string m_sEntryID;
+  bool require_pass_challenge_steps_;
+  bool roulette_;
+  std::string entry_id_;
 
   bool IsValid() const;
   bool IsLocked() const {
     return GetUnlockEntryStatus() != UnlockEntryStatus_Unlocked;
   }
   UnlockEntryStatus GetUnlockEntryStatus() const;
-  std::string GetModifier() const { return m_cmd.GetArg(1).s; }
+  std::string GetModifier() const { return cmd_.GetArg(1).s_; }
   std::string GetDescription() const;
   std::string GetBannerFile() const;
   std::string GetBackgroundFile() const;
@@ -133,12 +133,10 @@ class UnlockManager {
   void Reload();
 
   float PointsUntilNextUnlock(UnlockRequirement t) const;
-  int SongIsLocked(const Song* pSong) const;
-  bool StepsIsLocked(const Song* pSong, const Steps* pSteps) const;
-  bool StepsTypeIsLocked(
-      const Song* pSong, const Steps* pSteps, const StepsType* pSType) const;
+  int SongIsLocked(const Song* song) const;
+  bool StepsIsLocked(const Song* song, const Steps* steps) const;
   int CourseIsLocked(const Course* course) const;
-  bool ModifierIsLocked(const std::string& sOneMod) const;
+  bool ModifierIsLocked(const std::string& one_mod) const;
 
   // Gets number of unlocks for title screen
   int GetNumUnlocks() const;
@@ -147,45 +145,39 @@ class UnlockManager {
   bool AnyUnlocksToCelebrate() const;
 
   void GetPoints(
-      const Profile* pProfile, float fScores[NUM_UnlockRequirement]) const;
+      const Profile* profile, float scores[NUM_UnlockRequirement]) const;
 
   // Unlock an entry by code.
-  void UnlockEntryID(std::string sEntryID);
-  void UnlockEntryIndex(int iEntryIndex);
+  void UnlockEntryID(std::string entry_id);
+  void UnlockEntryIndex(int entry_index);
 
   // Lock an entry by code.
-  void LockEntryID(std::string entryID);
-  void LockEntryIndex(int entryIndex);
+  void LockEntryID(std::string entry_id);
+  void LockEntryIndex(int entry_index);
 
   /*
    * If a code is associated with at least one song or course, set the preferred
    * song and/or course in GAMESTATE to them.
    */
-  void PreferUnlockEntryID(std::string sEntryID);
-
-  // Unlocks a song.
-  void UnlockSong(const Song* pSong);
+  void PreferUnlockEntryID(std::string entry_id);
 
   // Return the associated EntryID.
-  std::string FindEntryID(const std::string& sName) const;
+  std::string FindEntryID(const std::string& name) const;
 
   // All locked songs are stored here
-  std::vector<UnlockEntry> m_UnlockEntries;
+  std::vector<UnlockEntry> unlock_entries_;
 
-  void GetUnlocksByType(
-      UnlockRewardType t, std::vector<UnlockEntry*>& apEntries);
+  void GetUnlocksByType(UnlockRewardType t, std::vector<UnlockEntry*>& entries);
   void GetSongsUnlockedByEntryID(
-      std::vector<Song*>& apSongsOut, std::string sEntryID);
+      std::vector<Song*>& songs_out, std::string entry_id);
   void GetStepsUnlockedByEntryID(
-      std::vector<Song*>& apSongsOut, std::vector<Difficulty>& apStepsOut,
-      std::string sEntryID);
+      std::vector<Song*>& songs_out, std::vector<Difficulty>& steps_out,
+      std::string entry_id);
 
-  const UnlockEntry* FindSong(const Song* pSong) const;
-  const UnlockEntry* FindSteps(const Song* pSong, const Steps* pSteps) const;
-  const UnlockEntry* FindStepsType(
-      const Song* pSong, const Steps* pSteps, const StepsType* pSType) const;
-  const UnlockEntry* FindCourse(const Course* pCourse) const;
-  const UnlockEntry* FindModifier(const std::string& sOneMod) const;
+  const UnlockEntry* FindSong(const Song* song) const;
+  const UnlockEntry* FindSteps(const Song* song, const Steps* steps) const;
+  const UnlockEntry* FindCourse(const Course* course) const;
+  const UnlockEntry* FindModifier(const std::string& one_mod) const;
 
   // Lua
   void PushSelf(lua_State* L);
@@ -195,7 +187,7 @@ class UnlockManager {
   void Load();
 
   std::set<std::string>
-      m_RouletteCodes;  // "codes" which are available in roulette and which
+      roulette_codes_;  // "codes" which are available in roulette and which
                         // unlock if rouletted
 };
 

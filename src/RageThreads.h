@@ -14,16 +14,16 @@ class RageThread {
   RageThread(const RageThread& cpy);
   ~RageThread();
 
-  void SetName(const std::string& n) { m_sName = n; }
-  std::string GetName() const { return m_sName; }
+  void SetName(const std::string& n) { name_ = n; }
+  std::string GetName() const { return name_; }
   void Create(int (*fn)(void*), void* data);
 
-  void Halt(bool Kill = false);
+  void Halt(bool kill = false);
   void Resume();
 
   /* For crash handlers: kill or suspend all threads (except for
    * the running one) immediately. */
-  static void HaltAllThreads(bool Kill = false);
+  static void HaltAllThreads(bool kill = false);
 
   /* If HaltAllThreads was called (with Kill==false), resume. */
   static void ResumeAllThreads();
@@ -31,27 +31,20 @@ class RageThread {
   static uint64_t GetCurrentThreadID();
 
   static const char* GetCurrentThreadName();
-  static const char* GetThreadNameByID(uint64_t iID);
-  static bool EnumThreadIDs(int n, uint64_t& iID);
+  static const char* GetThreadNameByID(uint64_t id);
+  static bool EnumThreadIDs(int n, uint64_t& id);
   int Wait();
-  bool IsCreated() const { return m_pSlot != nullptr; }
+  bool IsCreated() const { return slot_ != nullptr; }
 
-  /* A system can define HAVE_TLS, indicating that it can compile thread_local
-   * code, but an individual environment may not actually have functional TLS.
-   * If this returns false, thread_local variables are considered undefined. */
-  static bool GetSupportsTLS() { return s_bSystemSupportsTLS; }
-  static void SetSupportsTLS(bool b) { s_bSystemSupportsTLS = b; }
-
-  static bool GetIsShowingDialog() { return s_bIsShowingDialog.load(); }
-  static void SetIsShowingDialog(bool b) { s_bIsShowingDialog.store(b); }
+  static bool GetIsShowingDialog() { return is_showing_dialog_.load(); }
+  static void SetIsShowingDialog(bool b) { is_showing_dialog_.store(b); }
   static uint64_t GetInvalidThreadID();
 
  private:
-  ThreadSlot* m_pSlot;
-  std::string m_sName;
+  ThreadSlot* slot_;
+  std::string name_;
 
-  static bool s_bSystemSupportsTLS;
-  static std::atomic<bool> s_bIsShowingDialog;
+  static std::atomic<bool> is_showing_dialog_;
 
   // Swallow up warnings. If they must be used, define them.
   RageThread& operator=(const RageThread& rhs);
@@ -64,11 +57,11 @@ class RageThread {
  * and allocates a slot for checkpoints. */
 class RageThreadRegister {
  public:
-  RageThreadRegister(const std::string& sName);
+  RageThreadRegister(const std::string& name);
   ~RageThreadRegister();
 
  private:
-  ThreadSlot* m_pSlot;
+  ThreadSlot* slot_;
   // Swallow up warnings. If they must be used, define them.
   RageThreadRegister& operator=(const RageThreadRegister& rhs);
   RageThreadRegister(const RageThreadRegister& rhs);
@@ -78,7 +71,7 @@ namespace Checkpoints {
 void LogCheckpoints(bool yes = true);
 void SetCheckpoint(const char* file, int line, const char* message);
 void SetCheckpoint(const char* file, int line, const std::string& message);
-void GetLogs(char* pBuf, int iSize, const char* delim);
+void GetLogs(char* buf, int size, const char* delim);
 };  // namespace Checkpoints
 
 #define CHECKPOINT_M(m) (Checkpoints::SetCheckpoint(__FILE__, __LINE__, m))
@@ -92,8 +85,8 @@ void GetLogs(char* pBuf, int iSize, const char* delim);
 class MutexImpl;
 class RageMutex {
  public:
-  std::string GetName() const { return m_sName; }
-  void SetName(const std::string& s) { m_sName = s; }
+  std::string GetName() const { return name_; }
+  void SetName(const std::string& s) { name_ = s; }
   virtual void Lock();
   virtual bool TryLock();
   virtual void Unlock();
@@ -103,15 +96,11 @@ class RageMutex {
   virtual ~RageMutex();
 
  protected:
-  MutexImpl* m_pMutex;
-  std::string m_sName;
+  MutexImpl* mutex_;
+  std::string name_;
 
-  int m_UniqueID;
-
-  uint64_t m_LockedBy;
-  int m_LockCnt;
-
-  void MarkLockedMutex();
+  uint64_t locked_by_;
+  int lock_cnt_;
 
  private:
   // Swallow up warnings. If they must be used, define them.
@@ -124,31 +113,31 @@ class RageMutex {
  *
  * Helps for functions with more than one return path. */
 class LockMutex {
-  RageMutex& mutex;
+  RageMutex& mutex_;
 
-  const char* file;
-  int line;
-  uint64_t locked_at;
-  bool locked;
+  const char* file_;
+  int line_;
+  uint64_t locked_at_;
+  bool locked_;
 
  public:
   LockMutex(RageMutex& mut, const char* file, int line);
   LockMutex(RageMutex& mut)
-      : mutex(mut),
-        file(nullptr),
-        line(-1),
-        locked_at(UINT64_MAX),
-        locked(true) {
-    mutex.Lock();
+      : mutex_(mut),
+        file_(nullptr),
+        line_(-1),
+        locked_at_(UINT64_MAX),
+        locked_(true) {
+    mutex_.Lock();
   }
   ~LockMutex();
   LockMutex(LockMutex& cpy)
-      : mutex(cpy.mutex),
-        file(nullptr),
-        line(-1),
-        locked_at(cpy.locked_at),
-        locked(true) {
-    mutex.Lock();
+      : mutex_(cpy.mutex_),
+        file_(nullptr),
+        line_(-1),
+        locked_at_(cpy.locked_at_),
+        locked_(true) {
+    mutex_.Lock();
   }
 
   /**
@@ -162,7 +151,7 @@ class LockMutex {
   LockMutex& operator=(const LockMutex& rhs);
 };
 
-#define LockMut(m) LockMutex SM_UNIQUE_NAME(LocalLock)(m, __FILE__, __LINE__)
+#define LockMut(m) LockMutex LocalLock(m, __FILE__, __LINE__)
 
 class EventImpl;
 class RageEvent : public RageMutex {
@@ -176,7 +165,7 @@ class RageEvent : public RageMutex {
    * archs support it. If false is returned, the wait timed out (and the mutex
    * is locked, as if the event had been signalled).
    */
-  bool Wait(RageTimer* pTimeout = nullptr);
+  bool Wait(RageTimer* timeout = nullptr);
   void Signal();
   void Broadcast();
   bool WaitTimeoutSupported() const;
@@ -185,24 +174,22 @@ class RageEvent : public RageMutex {
   RageEvent(const RageEvent& rhs);
 
  private:
-  EventImpl* m_pEvent;
+  EventImpl* event_;
 };
 
 class SemaImpl;
 class RageSemaphore {
  public:
-  RageSemaphore(std::string sName, int iInitialValue = 0);
+  RageSemaphore(std::string name, int initial_value = 0);
   ~RageSemaphore();
 
-  std::string GetName() const { return m_sName; }
-  int GetValue() const;
+  std::string GetName() const { return name_; }
   void Post();
-  void Wait(bool bFailOnTimeout = true);
-  bool TryWait();
+  void Wait(bool fail_on_timeout = true);
 
  private:
-  SemaImpl* m_pSema;
-  std::string m_sName;
+  SemaImpl* sema_;
+  std::string name_;
 
   // Swallow up warnings. If they must be used, define them.
   RageSemaphore& operator=(const RageSemaphore& rhs);

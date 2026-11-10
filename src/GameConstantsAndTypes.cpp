@@ -16,10 +16,10 @@
 #include "StdString.h"
 
 static std::vector<std::string> GenerateRankingToFillInMarker() {
-  std::vector<std::string> vRankings;
+  std::vector<std::string> rankings;
   FOREACH_ENUM(PlayerNumber, pn)
-  vRankings.push_back(ssprintf("#P%d#", pn + 1));
-  return vRankings;
+  rankings.push_back(ssprintf("#P%d#", pn + 1));
+  return rankings;
 }
 extern const std::vector<std::string> RANKING_TO_FILL_IN_MARKER(
     GenerateRankingToFillInMarker());
@@ -38,19 +38,19 @@ LuaFunction(
 LuaXType(RadarCategory);
 
 std::string StepsTypeToString(StepsType st) {
-  std::string s = GAMEMAN->GetStepsTypeInfo(st).szName;  // "dance-single"
+  std::string s = GameManager::GetStepsTypeInfo(st).name_;  // "dance-single"
   /* foo-bar -> Foo_Bar */
   Replace(s, '-', '_');
 
-  bool bCapitalizeNextLetter = true;
+  bool capitalize_next_letter = true;
   for (int i = 0; i < (int)s.length(); i++) {
-    if (bCapitalizeNextLetter) {
+    if (capitalize_next_letter) {
       s[i] = toupper(s[i]);
-      bCapitalizeNextLetter = false;
+      capitalize_next_letter = false;
     }
 
     if (s[i] == '_') {
-      bCapitalizeNextLetter = true;
+      capitalize_next_letter = true;
     }
   }
 
@@ -76,12 +76,12 @@ LuaFunction(
     PlayModeToLocalizedString(Enum::Check<PlayMode>(L, 1)));
 LuaXType(PlayMode);
 
-RankingCategory AverageMeterToRankingCategory(int iAverageMeter) {
-  if (iAverageMeter <= 3) {
+RankingCategory AverageMeterToRankingCategory(int average_meter) {
+  if (average_meter <= 3) {
     return RANKING_A;
-  } else if (iAverageMeter <= 6) {
+  } else if (average_meter <= 6) {
     return RANKING_B;
-  } else if (iAverageMeter <= 9) {
+  } else if (average_meter <= 9) {
     return RANKING_C;
   } else {
     return RANKING_D;
@@ -146,23 +146,39 @@ XToLocalizedString(Premium);
 LuaXType(Premium);
 
 static const char* SortOrderNames[] = {
-    "Preferred",       "Group",
-    "Title",           "BPM",
-    "Popularity",      "PopularityP1",
-    "PopularityP2",    "TopGrades",
-    "TopP1Grades",     "TopP2Grades",
-    "Artist",          "Genre",
-    "Meter",           "BeginnerMeter",
-    "EasyMeter",       "MediumMeter",
-    "HardMeter",       "ChallengeMeter",
-    "DoubleEasyMeter", "DoubleMediumMeter",
-    "DoubleHardMeter", "DoubleChallengeMeter",
-    "ModeMenu",        "AllCourses",
-    "Nonstop",         "Oni",
-    "Endless",         "Length",
-    "Roulette",        "Recent",
-    "RecentP1",        "RecentP2",
-};
+    "Preferred",
+    "Series",
+    "Group",
+    "Title",
+    "BPM",
+    "Popularity",
+    "PopularityP1",
+    "PopularityP2",
+    "TopGrades",
+    "TopP1Grades",
+    "TopP2Grades",
+    "Recent",
+    "RecentP1",
+    "RecentP2",
+    "Artist",
+    "Genre",
+    "Length",
+    "Meter",
+    "BeginnerMeter",
+    "EasyMeter",
+    "MediumMeter",
+    "HardMeter",
+    "ChallengeMeter",
+    "DoubleEasyMeter",
+    "DoubleMediumMeter",
+    "DoubleHardMeter",
+    "DoubleChallengeMeter",
+    "ModeMenu",
+    "AllCourses",
+    "Nonstop",
+    "Oni",
+    "Endless",
+    "Roulette"};
 XToString(SortOrder);
 StringToX(SortOrder);
 LuaXType(SortOrder);
@@ -176,17 +192,17 @@ static const char* TapNoteScoreNames[] = {
     "W3",   "W2",      "W1",        "CheckpointHit",
 };
 struct tns_conversion_helper {
-  std::map<std::string, TapNoteScore> conversion_map;
+  std::map<std::string, TapNoteScore> conversion_map_;
   tns_conversion_helper() {
     FOREACH_ENUM(TapNoteScore, tns) {
-      conversion_map[TapNoteScoreNames[tns]] = tns;
+      conversion_map_[TapNoteScoreNames[tns]] = tns;
     }
     // for backward compatibility
-    conversion_map["Boo"] = TNS_W5;
-    conversion_map["Good"] = TNS_W4;
-    conversion_map["Great"] = TNS_W3;
-    conversion_map["Perfect"] = TNS_W2;
-    conversion_map["Marvelous"] = TNS_W1;
+    conversion_map_["Boo"] = TNS_W5;
+    conversion_map_["Good"] = TNS_W4;
+    conversion_map_["Great"] = TNS_W3;
+    conversion_map_["Perfect"] = TNS_W2;
+    conversion_map_["Marvelous"] = TNS_W1;
   }
 };
 tns_conversion_helper tns_converter;
@@ -194,8 +210,8 @@ XToString(TapNoteScore);
 LuaXType(TapNoteScore);
 TapNoteScore StringToTapNoteScore(const std::string& s) {
   std::map<std::string, TapNoteScore>::iterator tns =
-      tns_converter.conversion_map.find(s);
-  if (tns != tns_converter.conversion_map.end()) {
+      tns_converter.conversion_map_.find(s);
+  if (tns != tns_converter.conversion_map_.end()) {
     return tns->second;
   }
   return TapNoteScore_Invalid;
@@ -222,27 +238,6 @@ static const char* HoldNoteScoreNames[] = {
 };
 XToString(HoldNoteScore);
 LuaXType(HoldNoteScore);
-HoldNoteScore StringToHoldNoteScore(const std::string& s) {
-  // for backward compatibility
-  if (s == "NG") {
-    return HNS_LetGo;
-  } else if (s == "OK") {
-    return HNS_Held;
-  }
-
-  // new style
-  else if (s == "None") {
-    return HNS_None;
-  } else if (s == "LetGo") {
-    return HNS_LetGo;
-  } else if (s == "Held") {
-    return HNS_Held;
-  } else if (s == "MissedHold") {
-    return HNS_Missed;
-  }
-
-  return HoldNoteScore_Invalid;
-}
 XToLocalizedString(HoldNoteScore);
 
 static const char* TimingWindowNames[] = {"W1",   "W2",        "W3",     "W4",
@@ -318,32 +313,32 @@ LuaFunction(
     PeakComboAwardToLocalizedString(Enum::Check<PeakComboAward>(L, 1)));
 LuaXType(PeakComboAward);
 
-void DisplayBpms::Add(float f) { vfBpms.push_back(f); }
+void DisplayBpms::Add(float f) { bpms_.push_back(f); }
 
 float DisplayBpms::GetMin() const {
-  float fMin = FLT_MAX;
-  for (const float& f : vfBpms) {
+  float min = FLT_MAX;
+  for (const float& f : bpms_) {
     if (f != -1) {
-      fMin = std::min(fMin, f);
+      min = std::min(min, f);
     }
   }
-  if (fMin == FLT_MAX) {
+  if (min == FLT_MAX) {
     return 0;
   } else {
-    return fMin;
+    return min;
   }
 }
 
 float DisplayBpms::GetMax() const { return this->GetMaxWithin(); }
 
 float DisplayBpms::GetMaxWithin(float highest) const {
-  float fMax = 0;
-  for (const float& f : vfBpms) {
+  float max = 0;
+  for (const float& f : bpms_) {
     if (f != -1) {
-      fMax = std::clamp(std::max(fMax, f), 0.0f, highest);
+      max = std::clamp(std::max(max, f), 0.0f, highest);
     }
   }
-  return fMax;
+  return max;
 }
 
 bool DisplayBpms::BpmIsConstant() const {
@@ -352,7 +347,7 @@ bool DisplayBpms::BpmIsConstant() const {
 
 bool DisplayBpms::IsSecret() const {
   return std::any_of(
-      vfBpms.begin(), vfBpms.end(), [](const float& f) { return f == -1; });
+      bpms_.begin(), bpms_.end(), [](const float& f) { return f == -1; });
 }
 
 static const char* StyleTypeNames[] = {
@@ -402,14 +397,6 @@ static const char* EarnedExtraStageNames[] = {
 };
 XToString(EarnedExtraStage);
 LuaXType(EarnedExtraStage);
-
-static const char* MultiPlayerStatusNames[] = {
-    "Joined",
-    "NotJoined",
-    "Unplugged",
-    "MissingMultitap",
-};
-XToString(MultiPlayerStatus);
 
 static const char* CourseTypeNames[] = {
     "Nonstop",

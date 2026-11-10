@@ -97,53 +97,48 @@ struct Message {
   Message(const std::string& s, const LuaReference& params);
   ~Message();
 
-  void SetName(const std::string& sName) { m_sName = sName; }
-  std::string GetName() const { return m_sName; }
+  void SetName(const std::string& name) { name_ = name; }
+  std::string GetName() const { return name_; }
 
-  bool IsBroadcast() const { return m_bBroadcast; }
-  void SetBroadcast(bool b) { m_bBroadcast = b; }
+  bool IsBroadcast() const { return broadcast_; }
+  void SetBroadcast(bool b) { broadcast_ = b; }
 
-  void PushParamTable(lua_State* L);
   const LuaReference& GetParamTable() const;
-  void SetParamTable(const LuaReference& params);
-
-  void GetParamFromStack(lua_State* L, const std::string& sName) const;
-  void SetParamFromStack(lua_State* L, const std::string& sName);
+  void GetParamFromStack(lua_State* L, const std::string& name) const;
+  void SetParamFromStack(lua_State* L, const std::string& name);
 
   template <typename T>
-  bool GetParam(const std::string& sName, T& val) const {
+  bool GetParam(const std::string& name, T& val) const {
     Lua* L = LUA->Get();
-    GetParamFromStack(L, sName);
-    bool bRet = LuaHelpers::Pop(L, val);
+    GetParamFromStack(L, name);
+    bool ret = LuaHelpers::Pop(L, val);
     LUA->Release(L);
-    return bRet;
+    return ret;
   }
 
   template <typename T>
-  void SetParam(const std::string& sName, const T& val) {
+  void SetParam(const std::string& name, const T& val) {
     Lua* L = LUA->Get();
     LuaHelpers::Push(L, val);
-    SetParamFromStack(L, sName);
+    SetParamFromStack(L, name);
     LUA->Release(L);
   }
 
   template <typename T>
-  void SetParam(const std::string& sName, const std::vector<T>& val) {
+  void SetParam(const std::string& name, const std::vector<T>& val) {
     Lua* L = LUA->Get();
     LuaHelpers::CreateTableFromArray(val, L);
-    SetParamFromStack(L, sName);
+    SetParamFromStack(L, name);
     LUA->Release(L);
   }
 
-  bool operator==(const std::string& s) const { return m_sName == s; }
-  bool operator==(MessageID id) const {
-    return MessageIDToString(id) == m_sName;
-  }
+  bool operator==(const std::string& s) const { return name_ == s; }
+  bool operator==(MessageID id) const { return MessageIDToString(id) == name_; }
 
  private:
-  std::string m_sName;
-  LuaTable* m_pParams;
-  bool m_bBroadcast;
+  std::string name_;
+  LuaTable* params_;
+  bool broadcast_;
 
   Message& operator=(const Message& rhs);  // don't use
   /* Work around a gcc bug where HandleMessage( Message("Init") ) fails because
@@ -160,7 +155,6 @@ class IMessageSubscriber {
  public:
   virtual ~IMessageSubscriber() {}
   virtual void HandleMessage(const Message& msg) = 0;
-  void ClearMessages(const std::string sMessage = "");
 
  private:
   friend class MessageManager;
@@ -168,21 +162,20 @@ class IMessageSubscriber {
 
 class MessageSubscriber : public IMessageSubscriber {
  public:
-  MessageSubscriber() : m_vsSubscribedTo() {}
+  MessageSubscriber() : subscribed_to_() {}
   MessageSubscriber(const MessageSubscriber& cpy);
-  MessageSubscriber& operator=(const MessageSubscriber& cpy);
 
   //
   // Messages
   //
   void SubscribeToMessage(MessageID message);  // will automatically unsubscribe
   void SubscribeToMessage(
-      const std::string& sMessageName);  // will automatically unsubscribe
+      const std::string& message_name);  // will automatically unsubscribe
 
   void UnsubscribeAll();
 
  private:
-  std::vector<std::string> m_vsSubscribedTo;
+  std::vector<std::string> subscribed_to_;
 };
 
 /** @brief Deliver messages to any part of the program as needed. */
@@ -191,23 +184,21 @@ class MessageManager {
   MessageManager();
   ~MessageManager();
 
-  void Subscribe(IMessageSubscriber* pSubscriber, const std::string& sMessage);
-  void Subscribe(IMessageSubscriber* pSubscriber, MessageID m);
-  void Unsubscribe(
-      IMessageSubscriber* pSubscriber, const std::string& sMessage);
-  void Unsubscribe(IMessageSubscriber* pSubscriber, MessageID m);
+  void Subscribe(IMessageSubscriber* subscriber, const std::string& message);
+  void Subscribe(IMessageSubscriber* subscriber, MessageID m);
+  void Unsubscribe(IMessageSubscriber* subscriber, const std::string& message);
   void Broadcast(Message& msg) const;
-  void Broadcast(const std::string& sMessage) const;
+  void Broadcast(const std::string& message) const;
   void Broadcast(MessageID m) const;
   bool IsSubscribedToMessage(
-      IMessageSubscriber* pSubscriber, const std::string& sMessage) const;
+      IMessageSubscriber* subscriber, const std::string& message) const;
   inline bool IsSubscribedToMessage(
-      IMessageSubscriber* pSubscriber, MessageID message) const {
-    return IsSubscribedToMessage(pSubscriber, MessageIDToString(message));
+      IMessageSubscriber* subscriber, MessageID message) const {
+    return IsSubscribedToMessage(subscriber, MessageIDToString(message));
   }
 
-  void SetLogging(bool set) { m_Logging = set; }
-  bool m_Logging;
+  void SetLogging(bool set) { logging_ = set; }
+  bool logging_;
 
   // Lua
   void PushSelf(lua_State* L);
@@ -219,26 +210,26 @@ extern MessageManager*
 template <class T>
 class BroadcastOnChange {
  private:
-  MessageID mSendWhenChanged;
-  T val;
+  MessageID send_when_changed_;
+  T val_;
 
  public:
-  explicit BroadcastOnChange(MessageID m) { mSendWhenChanged = m; }
-  const T Get() const { return val; }
+  explicit BroadcastOnChange(MessageID m) { send_when_changed_ = m; }
+  const T Get() const { return val_; }
   void Set(T t) {
-    val = t;
-    MESSAGEMAN->Broadcast(MessageIDToString(mSendWhenChanged));
+    val_ = t;
+    MESSAGEMAN->Broadcast(MessageIDToString(send_when_changed_));
   }
-  operator T() const { return val; }
-  bool operator==(const T& other) const { return val == other; }
-  bool operator!=(const T& other) const { return val != other; }
+  operator T() const { return val_; }
+  bool operator==(const T& other) const { return val_ == other; }
+  bool operator!=(const T& other) const { return val_ != other; }
 };
 
 /** @brief Utilities for working with Lua. */
 namespace LuaHelpers {
 template <class T>
-void Push(lua_State* L, const BroadcastOnChange<T>& Object) {
-  LuaHelpers::Push<T>(L, Object.Get());
+void Push(lua_State* L, const BroadcastOnChange<T>& object) {
+  LuaHelpers::Push<T>(L, object.Get());
 }
 }  // namespace LuaHelpers
 
@@ -246,58 +237,60 @@ template <class T, int N>
 class BroadcastOnChange1D {
  private:
   typedef BroadcastOnChange<T> MyType;
-  std::vector<MyType> val;
+  std::vector<MyType> val_;
 
  public:
   explicit BroadcastOnChange1D(MessageID m) {
     for (unsigned i = 0; i < N; i++) {
-      val.push_back(BroadcastOnChange<T>((MessageID)(m + i)));
+      val_.push_back(BroadcastOnChange<T>((MessageID)(m + i)));
     }
   }
-  const BroadcastOnChange<T>& operator[](unsigned i) const { return val[i]; }
-  BroadcastOnChange<T>& operator[](unsigned i) { return val[i]; }
+  const BroadcastOnChange<T>& operator[](unsigned i) const { return val_[i]; }
+  BroadcastOnChange<T>& operator[](unsigned i) { return val_[i]; }
 };
 
 template <class T>
 class BroadcastOnChangePtr {
  private:
-  MessageID mSendWhenChanged;
-  T* val;
+  MessageID send_when_changed_;
+  T* val_;
 
  public:
   explicit BroadcastOnChangePtr(MessageID m) {
-    mSendWhenChanged = m;
-    val = nullptr;
+    send_when_changed_ = m;
+    val_ = nullptr;
   }
-  T* Get() const { return val; }
+  T* Get() const { return val_; }
   void Set(T* t) {
-    val = t;
+    val_ = t;
     if (MESSAGEMAN) {
-      MESSAGEMAN->Broadcast(MessageIDToString(mSendWhenChanged));
+      MESSAGEMAN->Broadcast(MessageIDToString(send_when_changed_));
     }
   }
   /* This is only intended to be used for setting temporary values; always
    * restore the original value when finished, so listeners don't get confused
    * due to missing a message. */
-  void SetWithoutBroadcast(T* t) { val = t; }
-  operator T*() const { return val; }
-  T* operator->() const { return val; }
+  void SetWithoutBroadcast(T* t) { val_ = t; }
+  operator T*() const { return val_; }
+  T* operator->() const { return val_; }
 };
 
 template <class T, int N>
 class BroadcastOnChangePtr1D {
  private:
   typedef BroadcastOnChangePtr<T> MyType;
-  std::vector<MyType> val;
+  std::vector<MyType> val_;
 
  public:
   explicit BroadcastOnChangePtr1D(MessageID m) {
     for (unsigned i = 0; i < N; i++) {
-      val.push_back(BroadcastOnChangePtr<T>((MessageID)(m + i)));
+      val_.push_back(BroadcastOnChangePtr<T>((MessageID)(m + i)));
     }
   }
-  const BroadcastOnChangePtr<T>& operator[](unsigned i) const { return val[i]; }
-  BroadcastOnChangePtr<T>& operator[](unsigned i) { return val[i]; }
+  const BroadcastOnChangePtr<T>& operator[](unsigned i) const {
+    return val_[i];
+  }
+  BroadcastOnChangePtr<T>& operator[](unsigned i) { return val_[i]; }
 };
 
 #endif

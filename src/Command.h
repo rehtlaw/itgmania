@@ -8,29 +8,29 @@
 
 class Command {
  public:
-  void Load(const std::string& sCommand);
+  void Load(const std::string& command);
 
   std::string GetOriginalCommandString()
       const;  // used when reporting an error in number of args
   std::string GetName()
       const;  // the command name is the first argument in all-lowercase
 
-  void Clear() { m_vsArgs.clear(); }
+  void Clear() { args_.clear(); }
 
   struct Arg {
-    std::string s;
-    Arg() : s("") {}
+    std::string s_;
+    Arg() : s_("") {}
   };
   Arg GetArg(unsigned index) const;
 
-  std::vector<std::string> m_vsArgs;
+  std::vector<std::string> args_;
 
-  Command() : m_vsArgs() {}
+  Command() : args_() {}
 };
 
 class Commands {
  public:
-  std::vector<Command> v;
+  std::vector<Command> v_;
 
   std::string GetOriginalCommandString()
       const;  // used when reporting an error in number of args
@@ -41,8 +41,8 @@ class Commands {
 // TODO: This is expensive to do during the game.  Eventually,  move all calls
 // to ParseCommands to happen during load, then execute from the parsed Command
 // structures.
-void ParseCommands(const std::string& sCmds, Commands& vCmdsOut, bool bLegacy);
-Commands ParseCommands(const std::string& sCmds);
+void ParseCommands(const std::string& cmds, Commands& cmds_out, bool legacy);
+Commands ParseCommands(const std::string& cmds);
 
 #endif
 

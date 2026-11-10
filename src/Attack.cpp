@@ -14,78 +14,73 @@
 #include "global.h"
 
 void Attack::GetAttackBeats(
-    const Song* pSong, float& fStartBeat, float& fEndBeat) const {
-  ASSERT(pSong != nullptr);
-  ASSERT_M(fStartSecond >= 0, ssprintf("StartSecond: %f", fStartSecond));
+    const Song* song, float& start_beat, float& end_beat) const {
+  ASSERT(song != nullptr);
+  ASSERT_M(start_second_ >= 0, ssprintf("StartSecond: %f", start_second_));
 
-  const TimingData& timing = pSong->m_SongTiming;
-  fStartBeat = timing.GetBeatFromElapsedTime(fStartSecond);
-  fEndBeat = timing.GetBeatFromElapsedTime(fStartSecond + fSecsRemaining);
+  const TimingData& timing = song->song_timing_;
+  start_beat = timing.GetBeatFromElapsedTime(start_second_);
+  end_beat = timing.GetBeatFromElapsedTime(start_second_ + secs_remaining_);
 }
 
 /* Get the range for an attack that's being applied in realtime, eg. during
  * battle mode.  We need a PlayerState for this, so we can push the region
  * off-screen to prevent popping when the attack has note modifers. */
 void Attack::GetRealtimeAttackBeats(
-    const Song* pSong, const PlayerState* pPlayerState, float& fStartBeat,
-    float& fEndBeat) const {
-  ASSERT(pSong != nullptr);
+    const Song* song, const PlayerState* player_state, float& start_beat,
+    float& end_beat) const {
+  ASSERT(song != nullptr);
 
-  if (fStartSecond >= 0) {
-    GetAttackBeats(pSong, fStartBeat, fEndBeat);
+  if (start_second_ >= 0) {
+    GetAttackBeats(song, start_beat, end_beat);
     return;
   }
 
-  ASSERT(pPlayerState != nullptr);
+  ASSERT(player_state != nullptr);
 
   /* If reasonable, push the attack forward 8 beats so that notes on screen
    * don't change suddenly. */
-  fStartBeat = std::min(
-      GAMESTATE->m_Position.m_fSongBeat + 8, pPlayerState->m_fLastDrawnBeat);
-  fStartBeat = std::trunc(fStartBeat) + 1;
+  start_beat = std::min(
+      GAMESTATE->position_.song_beat_ + 8, player_state->last_drawn_beat_);
+  start_beat = std::trunc(start_beat) + 1;
 
-  const TimingData& timing = pSong->m_SongTiming;
-  const float lStartSecond = timing.GetElapsedTimeFromBeat(fStartBeat);
-  const float fEndSecond = lStartSecond + fSecsRemaining;
-  fEndBeat = timing.GetBeatFromElapsedTime(fEndSecond);
-  fEndBeat = std::trunc(fEndBeat) + 1;
+  const TimingData& timing = song->song_timing_;
+  const float start_second = timing.GetElapsedTimeFromBeat(start_beat);
+  const float end_second = start_second + secs_remaining_;
+  end_beat = timing.GetBeatFromElapsedTime(end_second);
+  end_beat = std::trunc(end_beat) + 1;
 
   // loading the course should have caught this.
   ASSERT_M(
-      fEndBeat >= fStartBeat,
-      ssprintf("EndBeat %f >= StartBeat %f", fEndBeat, fStartBeat));
-}
-
-bool Attack::operator==(const Attack& rhs) const {
-#define EQUAL(a) (a == rhs.a)
-  return EQUAL(level) && EQUAL(fStartSecond) && EQUAL(fSecsRemaining) &&
-         EQUAL(sModifiers) && EQUAL(bOn) && EQUAL(bGlobal);
+      end_beat >= start_beat,
+      ssprintf("EndBeat %f >= StartBeat %f", end_beat, start_beat));
 }
 
 bool Attack::ContainsTransformOrTurn() const {
   PlayerOptions po;
-  po.FromString(sModifiers);
+  po.FromString(modifiers_);
   return po.ContainsTransformOrTurn();
 }
 
-Attack Attack::FromGlobalCourseModifier(const std::string& sModifiers) {
+Attack Attack::FromGlobalCourseModifier(const std::string& modifiers) {
   Attack a;
-  a.fStartSecond = 0;
-  a.fSecsRemaining = 10000; /* whole song */
-  a.level = ATTACK_LEVEL_1;
-  a.sModifiers = sModifiers;
-  a.bGlobal = true;
+  a.start_second_ = 0;
+  a.secs_remaining_ = 10000; /* whole song */
+  a.level_ = ATTACK_LEVEL_1;
+  a.modifiers_ = modifiers;
+  a.global_ = true;
   return a;
 }
 
 std::string Attack::GetTextDescription() const {
-  std::string s = sModifiers + " " + ssprintf("(%.2f seconds)", fSecsRemaining);
+  std::string s =
+      modifiers_ + " " + ssprintf("(%.2f seconds)", secs_remaining_);
   return s;
 }
 
 int Attack::GetNumAttacks() const {
   std::vector<std::string> tmp;
-  split(this->sModifiers, ",", tmp);
+  split(this->modifiers_, ",", tmp);
   return tmp.size();
 }
 
@@ -99,15 +94,15 @@ std::vector<std::string> AttackArray::ToVectorString() const {
   std::vector<std::string> ret;
   for (const Attack& a : *this) {
     ret.push_back(ssprintf(
-        "TIME=%f:LEN=%f:MODS=%s", a.fStartSecond, a.fSecsRemaining,
-        a.sModifiers.c_str()));
+        "TIME=%f:LEN=%f:MODS=%s", a.start_second_, a.secs_remaining_,
+        a.modifiers_.c_str()));
   }
   return ret;
 }
 
 void AttackArray::UpdateStartTimes(float delta) {
   for (Attack& a : *this) {
-    a.fStartSecond += delta;
+    a.start_second_ += delta;
   }
 }
 

@@ -8,17 +8,17 @@
 class SampleHistory {
  public:
   SampleHistory();
-  void AddSample(float fSample, float fDeltaTime);
-  float GetSample(float fSecondsAgo) const;
+  void AddSample(float sample, float delta_time);
+  float GetSample(float seconds_ago) const;
 
  private:
-  float GetSampleNum(float fSamplesAgo) const;
+  float GetSampleNum(float samples_ago) const;
 
-  std::vector<float> m_afHistory;
-  int m_iLastHistory;
-  int m_iHistorySamplesPerSecond;
-  float m_fHistorySeconds;
-  float m_fToSample;
+  std::vector<float> history_;
+  int last_history_;
+  int history_samples_per_second_;
+  float history_seconds_;
+  float to_sample_;
 };
 
 #endif

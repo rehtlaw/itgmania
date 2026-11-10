@@ -30,7 +30,9 @@
 #include "NoteTypes.h"
 #include "PlayerNumber.h"
 #include "PlayerState.h"
+#include "RageDisplay.h"
 #include "RageLog.h"
+#include "RageSoundReader_FileReader.h"
 #include "RageTimer.h"
 #include "RageTypes.h"
 #include "RageUtil.h"
@@ -46,9 +48,9 @@
 #include "global.h"
 
 float FindFirstDisplayedBeat(
-    const PlayerState* pPlayerState, int iDrawDistanceAfterTargetsPixels);
+    const PlayerState* player_state, int draw_distance_after_targets_pixels);
 float FindLastDisplayedBeat(
-    const PlayerState* pPlayerState, int iDrawDistanceBeforeTargetsPixels);
+    const PlayerState* player_state, int draw_distance_before_targets_pixels);
 
 static ThemeMetric<bool> SHOW_BOARD("NoteField", "ShowBoard");
 static ThemeMetric<bool> SHOW_BEAT_BARS("NoteField", "ShowBeatBars");
@@ -59,189 +61,242 @@ static ThemeMetric<float> BAR_4TH_ALPHA("NoteField", "Bar4thAlpha");
 static ThemeMetric<float> BAR_8TH_ALPHA("NoteField", "Bar8thAlpha");
 static ThemeMetric<float> BAR_16TH_ALPHA("NoteField", "Bar16thAlpha");
 static ThemeMetric<float> FADE_FAIL_TIME("NoteField", "FadeFailTime");
-
-static std::string RoutineNoteSkinName(size_t i) {
-  return ssprintf("RoutineNoteSkinP%i", int(i + 1));
-}
-static ThemeMetric1D<std::string> ROUTINE_NOTESKIN(
-    "NoteField", RoutineNoteSkinName, NUM_PLAYERS);
+static ThemeMetric<RageColor> WAVEFORM_COLOR("NoteField", "WaveformColor");
+static ThemeMetric<bool> SHOW_WAVEFORM("NoteField", "ShowWaveform");
+static ThemeMetric<float> WAVEFORM_WIDTH_PERCENT(
+    "NoteField", "WaveformWidthPercent");
+static ThemeMetric<float> WAVEFORM_GAIN("NoteField", "WaveformGain");
+static ThemeMetric<float> WAVEFORM_POINTS_PER_PIXEL(
+    "NoteField", "WaveformPointsPerPixel");
 
 NoteField::NoteField() {
-  m_pNoteData = nullptr;
-  m_pCurDisplay = nullptr;
-  m_drawing_board_primitive = false;
-  m_bShowBeatBars = SHOW_BEAT_BARS;
-  m_fBarMeasureAlpha = BAR_MEASURE_ALPHA;
-  m_fBar4thAlpha = BAR_4TH_ALPHA;
-  m_fBar8thAlpha = BAR_8TH_ALPHA;
-  m_fBar16thAlpha = BAR_16TH_ALPHA;
+  note_data_ = nullptr;
+  cur_display_ = nullptr;
+  drawing_board_primitive_ = false;
+  show_beat_bars_ = SHOW_BEAT_BARS;
+  bar_measure_alpha_ = BAR_MEASURE_ALPHA;
+  bar4th_alpha_ = BAR_4TH_ALPHA;
+  bar8th_alpha_ = BAR_8TH_ALPHA;
+  bar16th_alpha_ = BAR_16TH_ALPHA;
+  show_waveform_ = SHOW_WAVEFORM;
+  waveform_is_stereo_ = false;
+  waveform_sample_rate_ = 0;
 
-  m_textMeasureNumber.LoadFromFont(
+  text_measure_number_.LoadFromFont(
       THEME->GetPathF("NoteField", "MeasureNumber"));
-  m_textMeasureNumber.SetZoom(1.0f);
-  m_textMeasureNumber.SetShadowLength(2);
-  m_textMeasureNumber.SetWrapWidthPixels(300);
+  text_measure_number_.SetZoom(1.0f);
+  text_measure_number_.SetShadowLength(2);
+  text_measure_number_.SetWrapWidthPixels(300);
 
-  m_rectMarkerBar.SetEffectDiffuseShift(
+  rect_marker_bar_.SetEffectDiffuseShift(
       2, RageColor(1, 1, 1, 0.5f), RageColor(0.5f, 0.5f, 0.5f, 0.5f));
 
-  m_sprBoard.Load(THEME->GetPathG("NoteField", "board"));
-  m_sprBoard->SetName("Board");
-  m_sprBoard->PlayCommand("On");
-  this->AddChild(m_sprBoard);
+  spr_board_.Load(THEME->GetPathG("NoteField", "board"));
+  spr_board_->SetName("Board");
+  spr_board_->PlayCommand("On");
+  this->AddChild(spr_board_);
 
-  m_fBoardOffsetPixels = 0;
-  m_fCurrentBeatLastUpdate = -1;
-  m_fYPosCurrentBeatLastUpdate = -1;
+  board_offset_pixels_ = 0;
+  current_beat_last_update_ = -1;
+  y_pos_current_beat_last_update_ = -1;
   this->SubscribeToMessage(Message_CurrentSongChanged);
 
-  m_sprBeatBars.Load(THEME->GetPathG("NoteField", "bars"));
-  m_sprBeatBars.StopAnimating();
+  spr_beat_bars_.Load(THEME->GetPathG("NoteField", "bars"));
+  spr_beat_bars_.StopAnimating();
 
   // I decided to do it this way because I don't want to dig through
   // ScreenEdit to change all the places it touches the markers. -Kyz
-  m_FieldRenderArgs.selection_begin_marker = &m_iBeginMarker;
-  m_FieldRenderArgs.selection_end_marker = &m_iEndMarker;
-  m_iBeginMarker = m_iEndMarker = -1;
+  field_render_args_.selection_begin_marker_ = &begin_marker_;
+  field_render_args_.selection_end_marker_ = &end_marker_;
+  begin_marker_ = end_marker_ = -1;
 
-  m_FieldRenderArgs.fail_fade = -1;
+  field_render_args_.fail_fade_ = -1;
 
-  m_StepCallback.SetFromNil();
-  m_SetPressedCallback.SetFromNil();
-  m_DidTapNoteCallback.SetFromNil();
-  m_DidHoldNoteCallback.SetFromNil();
+  step_callback_.SetFromNil();
+  set_pressed_callback_.SetFromNil();
+  did_tap_note_callback_.SetFromNil();
+  did_hold_note_callback_.SetFromNil();
 }
 
 NoteField::~NoteField() { Unload(); }
 
 void NoteField::Unload() {
   for (std::map<std::string, NoteDisplayCols*>::iterator it =
-           m_NoteDisplays.begin();
-       it != m_NoteDisplays.end(); ++it) {
+           note_displays_.begin();
+       it != note_displays_.end(); ++it) {
     delete it->second;
   }
-  m_NoteDisplays.clear();
-  m_pCurDisplay = nullptr;
-  memset(m_pDisplays, 0, sizeof(m_pDisplays));
+  note_displays_.clear();
+  cur_display_ = nullptr;
+  memset(displays_, 0, sizeof(displays_));
 }
 
-void NoteField::SetBeatBars(bool active) { m_bShowBeatBars = active; }
+void NoteField::SetBeatBars(bool active) { show_beat_bars_ = active; }
 
-bool NoteField::GetBeatBars() { return m_bShowBeatBars; }
+bool NoteField::GetBeatBars() { return show_beat_bars_; }
 
-void NoteField::SetBeatBarsAlpha(
-    float measure, float fourth, float eighth, float sixteenth) {
-  m_fBarMeasureAlpha = measure;
-  m_fBar4thAlpha = fourth;
-  m_fBar8thAlpha = eighth;
-  m_fBar16thAlpha = sixteenth;
+void NoteField::UnloadWaveform() {
+  waveform_samples_l_.clear();
+  waveform_samples_r_.clear();
+  waveform_is_stereo_ = false;
+  waveform_sample_rate_ = 0;
 }
 
-void NoteField::CacheNoteSkin(const std::string& sNoteSkin_) {
-  std::string sNoteSkinLower = sNoteSkin_;
-  MakeLower(sNoteSkinLower);
-
-  if (m_NoteDisplays.find(sNoteSkinLower) != m_NoteDisplays.end()) {
+void NoteField::LoadWaveform(const std::string& music_path) {
+  UnloadWaveform();
+  if (music_path.empty()) {
     return;
   }
 
-  LockNoteSkin l(sNoteSkinLower);
-
-  LOG->Trace("NoteField::CacheNoteSkin: cache %s", sNoteSkinLower.c_str());
-  NoteDisplayCols* nd = new NoteDisplayCols(
-      GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)
-          ->m_iColsPerPlayer);
-
-  for (int c = 0; c < GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)
-                          ->m_iColsPerPlayer;
-       c++) {
-    nd->display[c].Load(c, m_pPlayerState, m_fYReverseOffsetPixels);
+  std::string error;
+  RageSoundReader_FileReader* reader =
+      RageSoundReader_FileReader::OpenFile(music_path, error, nullptr);
+  if (reader == nullptr) {
+    LOG->Warn(
+        "NoteField: couldn't load waveform for \"%s\": %s", music_path.c_str(),
+        error.c_str());
+    return;
   }
-  nd->m_ReceptorArrowRow.Load(m_pPlayerState, m_fYReverseOffsetPixels);
-  nd->m_GhostArrowRow.Load(m_pPlayerState, m_fYReverseOffsetPixels);
 
-  m_NoteDisplays[sNoteSkinLower] = nd;
+  const int sample_rate = reader->GetSampleRate();
+  const unsigned channels = reader->GetNumChannels();
+  if (sample_rate <= 0 || channels == 0) {
+    delete reader;
+    return;
+  }
+  waveform_is_stereo_ = channels >= 2;
+
+  waveform_sample_rate_ = sample_rate;
+  const size_t expected_frames = static_cast<size_t>(std::max(
+      0,
+      (int)((static_cast<int64_t>(reader->GetLength()) * sample_rate) / 1000)));
+  waveform_samples_l_.reserve(expected_frames);
+  waveform_samples_r_.reserve(expected_frames);
+
+  const int buffer_frames = 4096;
+  std::vector<float> buf(static_cast<size_t>(buffer_frames) * channels);
+
+  while (true) {
+    int got = reader->Read(&buf[0], buffer_frames);
+    if (got <= 0) {
+      break;
+    }
+    for (int i = 0; i < got; ++i) {
+      const float sample_l = buf[i * channels + 0];
+      const float sample_r = channels >= 2 ? buf[i * channels + 1] : sample_l;
+      waveform_samples_l_.push_back(sample_l);
+      waveform_samples_r_.push_back(sample_r);
+    }
+  }
+
+  delete reader;
 }
 
-void NoteField::UncacheNoteSkin(const std::string& sNoteSkin_) {
-  std::string sNoteSkinLower = sNoteSkin_;
-  MakeLower(sNoteSkinLower);
+void NoteField::SetBeatBarsAlpha(
+    float measure, float fourth, float eighth, float sixteenth) {
+  bar_measure_alpha_ = measure;
+  bar4th_alpha_ = fourth;
+  bar8th_alpha_ = eighth;
+  bar16th_alpha_ = sixteenth;
+}
 
-  LOG->Trace("NoteField::CacheNoteSkin: release %s", sNoteSkinLower.c_str());
+void NoteField::CacheNoteSkin(const std::string& note_skin) {
+  std::string note_skin_lower = note_skin;
+  MakeLower(note_skin_lower);
+
+  if (note_displays_.find(note_skin_lower) != note_displays_.end()) {
+    return;
+  }
+
+  LockNoteSkin l(note_skin_lower);
+
+  LOG->Trace("NoteField::CacheNoteSkin: cache %s", note_skin_lower.c_str());
+  NoteDisplayCols* nd = new NoteDisplayCols(
+      GAMESTATE->GetCurrentStyle(player_state_->player_number_)
+          ->cols_per_player_);
+
+  for (int c = 0; c < GAMESTATE->GetCurrentStyle(player_state_->player_number_)
+                          ->cols_per_player_;
+       c++) {
+    nd->display_[c].Load(c, player_state_, y_reverse_offset_pixels_);
+  }
+  nd->receptor_arrow_row_.Load(player_state_, y_reverse_offset_pixels_);
+  nd->ghost_arrow_row_.Load(player_state_, y_reverse_offset_pixels_);
+
+  note_displays_[note_skin_lower] = nd;
+}
+
+void NoteField::UncacheNoteSkin(const std::string& note_skin) {
+  std::string note_skin_lower = note_skin;
+  MakeLower(note_skin_lower);
+
+  LOG->Trace("NoteField::CacheNoteSkin: release %s", note_skin_lower.c_str());
   ASSERT_M(
-      m_NoteDisplays.find(sNoteSkinLower) != m_NoteDisplays.end(),
-      sNoteSkinLower);
-  delete m_NoteDisplays[sNoteSkinLower];
-  m_NoteDisplays.erase(sNoteSkinLower);
+      note_displays_.find(note_skin_lower) != note_displays_.end(),
+      note_skin_lower);
+  delete note_displays_[note_skin_lower];
+  note_displays_.erase(note_skin_lower);
 }
 
 void NoteField::CacheAllUsedNoteSkins() {
-  // If we're in Routine mode, apply our per-player noteskins.
-  if (GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)->m_StyleType ==
-      StyleType_TwoPlayersSharedSides) {
-    FOREACH_EnabledPlayer(pn)
-        GAMESTATE->ApplyStageModifiers(pn, ROUTINE_NOTESKIN.GetValue(pn));
-  }
-
   /* Cache all note skins that we might need for the whole song, course or
    * battle play, so we don't have to load them later (such as between course
    * songs). */
-  std::vector<std::string> asSkinsLower;
-  GAMESTATE->GetAllUsedNoteSkins(asSkinsLower);
-  asSkinsLower.push_back(
-      m_pPlayerState->m_PlayerOptions.GetStage().m_sNoteSkin);
-  for (std::string& s : asSkinsLower) {
+  std::vector<std::string> skins_lower;
+  GAMESTATE->GetAllUsedNoteSkins(skins_lower);
+  skins_lower.push_back(player_state_->player_options_.GetStage().note_skin_);
+  for (std::string& s : skins_lower) {
     NOTESKIN->ValidateNoteSkinName(s);
     MakeLower(s);
   }
 
-  for (unsigned i = 0; i < asSkinsLower.size(); ++i) {
-    CacheNoteSkin(asSkinsLower[i]);
+  for (unsigned i = 0; i < skins_lower.size(); ++i) {
+    CacheNoteSkin(skins_lower[i]);
   }
 
   /* If we're changing note skins in the editor, we can have old note skins
    * lying around.  Remove them so they don't accumulate. */
-  std::set<std::string> setNoteSkinsToUnload;
-  for (std::pair<const std::string&, NoteDisplayCols*> d : m_NoteDisplays) {
-    bool unused = find(asSkinsLower.begin(), asSkinsLower.end(), d.first) ==
-                  asSkinsLower.end();
+  std::set<std::string> set_note_skins_to_unload;
+  for (std::pair<const std::string&, NoteDisplayCols*> d : note_displays_) {
+    bool unused = find(skins_lower.begin(), skins_lower.end(), d.first) ==
+                  skins_lower.end();
     if (unused) {
-      setNoteSkinsToUnload.insert(d.first);
+      set_note_skins_to_unload.insert(d.first);
     }
   }
-  for (const std::string& skin : setNoteSkinsToUnload) {
+  for (const std::string& skin : set_note_skins_to_unload) {
     UncacheNoteSkin(skin);
   }
 
-  std::string sCurrentNoteSkinLower =
-      m_pPlayerState->m_PlayerOptions.GetCurrent().m_sNoteSkin;
-  NOTESKIN->ValidateNoteSkinName(sCurrentNoteSkinLower);
-  MakeLower(sCurrentNoteSkinLower);
+  std::string current_note_skin_lower =
+      player_state_->player_options_.GetCurrent().note_skin_;
+  NOTESKIN->ValidateNoteSkinName(current_note_skin_lower);
+  MakeLower(current_note_skin_lower);
 
   std::map<std::string, NoteDisplayCols*>::iterator it =
-      m_NoteDisplays.find(sCurrentNoteSkinLower);
-  ASSERT_M(it != m_NoteDisplays.end(), sCurrentNoteSkinLower);
-  m_pCurDisplay = it->second;
-  memset(m_pDisplays, 0, sizeof(m_pDisplays));
+      note_displays_.find(current_note_skin_lower);
+  ASSERT_M(it != note_displays_.end(), current_note_skin_lower);
+  cur_display_ = it->second;
+  memset(displays_, 0, sizeof(displays_));
 
   FOREACH_EnabledPlayer(pn) {
-    std::string sNoteSkinLower =
-        GAMESTATE->m_pPlayerState[pn]->m_PlayerOptions.GetCurrent().m_sNoteSkin;
-    NOTESKIN->ValidateNoteSkinName(sNoteSkinLower);
-    MakeLower(sNoteSkinLower);
-    it = m_NoteDisplays.find(sNoteSkinLower);
-    ASSERT_M(it != m_NoteDisplays.end(), sNoteSkinLower);
-    m_pDisplays[pn] = it->second;
+    std::string note_skin_lower =
+        GAMESTATE->player_state_[pn]->player_options_.GetCurrent().note_skin_;
+    NOTESKIN->ValidateNoteSkinName(note_skin_lower);
+    MakeLower(note_skin_lower);
+    it = note_displays_.find(note_skin_lower);
+    ASSERT_M(it != note_displays_.end(), note_skin_lower);
+    displays_[pn] = it->second;
   }
 
   InitColumnRenderers();
 }
 
 void NoteField::Init(
-    const PlayerState* pPlayerState, float fYReverseOffsetPixels,
+    const PlayerState* player_state, float y_reverse_offset_pixels,
     bool use_states_zoom) {
-  m_pPlayerState = pPlayerState;
-  m_fYReverseOffsetPixels = fYReverseOffsetPixels;
+  player_state_ = player_state;
+  y_reverse_offset_pixels_ = y_reverse_offset_pixels;
   CacheAllUsedNoteSkins();
   // Design change:  Instead of having a flag in the style that toggles a
   // fixed zoom that is only applied to the columns, ScreenGameplay now
@@ -250,44 +305,45 @@ void NoteField::Init(
   // use_states_zoom flag exists because edit mode has to set its own special
   // zoom factor. -Kyz
   if (use_states_zoom) {
-    SetZoom(pPlayerState->m_NotefieldZoom);
+    SetZoom(player_state->notefield_zoom_);
   }
   // Pass the player state info down to children so that they can set
   // per-player things.  For example, if a screen filter is in the notefield
   // board, this tells it what player it's for. -Kyz
   Message msg("PlayerStateSet");
-  msg.SetParam("PlayerNumber", pPlayerState->m_PlayerNumber);
+  msg.SetParam("PlayerNumber", player_state->player_number_);
   HandleMessage(msg);
 }
 
 void NoteField::Load(
-    const NoteData* pNoteData, int iDrawDistanceAfterTargetsPixels,
-    int iDrawDistanceBeforeTargetsPixels) {
-  ASSERT(pNoteData != nullptr);
-  m_pNoteData = pNoteData;
-  m_iDrawDistanceAfterTargetsPixels = iDrawDistanceAfterTargetsPixels;
-  m_iDrawDistanceBeforeTargetsPixels = iDrawDistanceBeforeTargetsPixels;
+    const NoteData* note_data, int draw_distance_after_targets_pixels,
+    int draw_distance_before_targets_pixels) {
+  ASSERT(note_data != nullptr);
+  note_data_ = note_data;
+  draw_distance_after_targets_pixels_ = draw_distance_after_targets_pixels;
+  draw_distance_before_targets_pixels_ = draw_distance_before_targets_pixels;
   ASSERT(
-      m_iDrawDistanceBeforeTargetsPixels >= m_iDrawDistanceAfterTargetsPixels);
+      draw_distance_before_targets_pixels_ >=
+      draw_distance_after_targets_pixels_);
 
-  m_FieldRenderArgs.fail_fade = -1;
+  field_render_args_.fail_fade_ = -1;
 
   // int i1 = m_pNoteData->GetNumTracks();
   // int i2 =
   // GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)->m_iColsPerPlayer;
   ASSERT_M(
-      m_pNoteData->GetNumTracks() ==
-          GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)
-              ->m_iColsPerPlayer,
+      note_data_->GetNumTracks() ==
+          GAMESTATE->GetCurrentStyle(player_state_->player_number_)
+              ->cols_per_player_,
       ssprintf(
-          "NumTracks %d = ColsPerPlayer %d", m_pNoteData->GetNumTracks(),
-          GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)
-              ->m_iColsPerPlayer));
+          "NumTracks %d = ColsPerPlayer %d", note_data_->GetNumTracks(),
+          GAMESTATE->GetCurrentStyle(player_state_->player_number_)
+              ->cols_per_player_));
 
   // If we're in routine mode, the noteskin is forcibly set to the routine
   // noteskin metrics (which is bad in its own way).  The noteskin set in the
   // options is ignored and probably already set anyway. -Kyz
-  if (GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)->m_StyleType !=
+  if (GAMESTATE->GetCurrentStyle(player_state_->player_number_)->style_type_ !=
       StyleType_TwoPlayersSharedSides) {
     ensure_note_displays_have_skin();
   }
@@ -296,303 +352,440 @@ void NoteField::Load(
 
 void NoteField::ensure_note_displays_have_skin() {
   // The NoteSkin may have changed at the beginning of a new course song.
-  std::string sNoteSkinLower =
-      m_pPlayerState->m_PlayerOptions.GetCurrent().m_sNoteSkin;
+  std::string note_skin_lower =
+      player_state_->player_options_.GetCurrent().note_skin_;
 
   /* XXX: Combination of good idea and bad idea to ensure courses load
    * regardless of noteskin content. This may take a while to fix. */
-  NoteDisplayCols* badIdea = m_pCurDisplay;
+  NoteDisplayCols* bad_idea = cur_display_;
 
-  if (sNoteSkinLower.empty()) {
-    sNoteSkinLower = m_pPlayerState->m_PlayerOptions.GetPreferred().m_sNoteSkin;
+  if (note_skin_lower.empty()) {
+    note_skin_lower = player_state_->player_options_.GetPreferred().note_skin_;
 
-    if (sNoteSkinLower.empty()) {
-      sNoteSkinLower = "default";
+    if (note_skin_lower.empty()) {
+      note_skin_lower = "default";
     }
-    m_NoteDisplays.insert(
-        std::pair<std::string, NoteDisplayCols*>(sNoteSkinLower, badIdea));
+    note_displays_.insert(
+        std::pair<std::string, NoteDisplayCols*>(note_skin_lower, bad_idea));
   }
 
-  MakeLower(sNoteSkinLower);
+  MakeLower(note_skin_lower);
   std::map<std::string, NoteDisplayCols*>::iterator it =
-      m_NoteDisplays.find(sNoteSkinLower);
+      note_displays_.find(note_skin_lower);
   ASSERT_M(
-      it != m_NoteDisplays.end(),
+      it != note_displays_.end(),
       ssprintf(
-          "iterator != m_NoteDisplays.end() [sNoteSkinLower = %s]",
-          sNoteSkinLower.c_str()));
-  memset(m_pDisplays, 0, sizeof(m_pDisplays));
+          "iterator != note_displays_.end() [sNoteSkinLower = %s]",
+          note_skin_lower.c_str()));
+  memset(displays_, 0, sizeof(displays_));
   FOREACH_EnabledPlayer(pn) {
-    sNoteSkinLower =
-        GAMESTATE->m_pPlayerState[pn]->m_PlayerOptions.GetCurrent().m_sNoteSkin;
+    note_skin_lower =
+        GAMESTATE->player_state_[pn]->player_options_.GetCurrent().note_skin_;
 
     // XXX: Re-setup sNoteSkinLower. Unsure if inserting the skin again is
     // needed.
-    if (sNoteSkinLower.empty()) {
-      sNoteSkinLower = GAMESTATE->m_pPlayerState[pn]
-                           ->m_PlayerOptions.GetPreferred()
-                           .m_sNoteSkin;
+    if (note_skin_lower.empty()) {
+      note_skin_lower = GAMESTATE->player_state_[pn]
+                            ->player_options_.GetPreferred()
+                            .note_skin_;
 
-      if (sNoteSkinLower.empty()) {
-        sNoteSkinLower = "default";
+      if (note_skin_lower.empty()) {
+        note_skin_lower = "default";
       }
-      m_NoteDisplays.insert(
-          std::pair<std::string, NoteDisplayCols*>(sNoteSkinLower, badIdea));
+      note_displays_.insert(
+          std::pair<std::string, NoteDisplayCols*>(note_skin_lower, bad_idea));
     }
 
-    MakeLower(sNoteSkinLower);
-    it = m_NoteDisplays.find(sNoteSkinLower);
-    ASSERT_M(it != m_NoteDisplays.end(), sNoteSkinLower);
-    m_pDisplays[pn] = it->second;
+    MakeLower(note_skin_lower);
+    it = note_displays_.find(note_skin_lower);
+    ASSERT_M(it != note_displays_.end(), note_skin_lower);
+    displays_[pn] = it->second;
   }
 }
 
 void NoteField::InitColumnRenderers() {
-  m_FieldRenderArgs.player_state = m_pPlayerState;
-  m_FieldRenderArgs.reverse_offset_pixels = m_fYReverseOffsetPixels;
-  m_FieldRenderArgs.receptor_row = &(m_pCurDisplay->m_ReceptorArrowRow);
-  m_FieldRenderArgs.ghost_row = &(m_pCurDisplay->m_GhostArrowRow);
-  m_FieldRenderArgs.note_data = m_pNoteData;
-  m_ColumnRenderers.resize(
-      GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)
-          ->m_iColsPerPlayer);
-  for (size_t ncr = 0; ncr < m_ColumnRenderers.size(); ++ncr) {
-    FOREACH_EnabledPlayer(pn) {
-      m_ColumnRenderers[ncr].m_displays[pn] = &(m_pDisplays[pn]->display[ncr]);
+  field_render_args_.player_state_ = player_state_;
+  field_render_args_.reverse_offset_pixels_ = y_reverse_offset_pixels_;
+  field_render_args_.receptor_row_ = &(cur_display_->receptor_arrow_row_);
+  field_render_args_.ghost_row_ = &(cur_display_->ghost_arrow_row_);
+  field_render_args_.note_data_ = note_data_;
+  column_renderers_.resize(
+      GAMESTATE->GetCurrentStyle(player_state_->player_number_)
+          ->cols_per_player_);
+  // Check if we're currently in twoplayersharedsides mode if so, we need to
+  // hide the receptor row of player 2
+  if (GAMESTATE->GetCurrentStyle(player_state_->player_number_)->style_type_ ==
+      StyleType_TwoPlayersSharedSides) {
+    // Check if the player state player number is player 2
+    if (player_state_->player_number_ == PLAYER_2) {
+      cur_display_->receptor_arrow_row_.SetDrawOrder(0);
+      cur_display_->receptor_arrow_row_.SetVisible(false);
     }
-    m_ColumnRenderers[ncr].m_displays[PLAYER_INVALID] =
-        &(m_pCurDisplay->display[ncr]);
-    m_ColumnRenderers[ncr].m_column = ncr;
-    m_ColumnRenderers[ncr].m_column_render_args.column = ncr;
-    m_ColumnRenderers[ncr].m_field_render_args = &m_FieldRenderArgs;
   }
-  m_pCurDisplay->m_ReceptorArrowRow.SetColumnRenderers(m_ColumnRenderers);
-  m_pCurDisplay->m_GhostArrowRow.SetColumnRenderers(m_ColumnRenderers);
+  for (size_t ncr = 0; ncr < column_renderers_.size(); ++ncr) {
+    FOREACH_EnabledPlayer(pn) {
+      column_renderers_[ncr].displays_[pn] = &(displays_[pn]->display_[ncr]);
+    }
+    column_renderers_[ncr].displays_[PLAYER_INVALID] =
+        &(cur_display_->display_[ncr]);
+    column_renderers_[ncr].column_ = ncr;
+    column_renderers_[ncr].column_render_args_.column_ = ncr;
+    column_renderers_[ncr].field_render_args_ = &field_render_args_;
+  }
+  cur_display_->receptor_arrow_row_.SetColumnRenderers(column_renderers_);
+  cur_display_->ghost_arrow_row_.SetColumnRenderers(column_renderers_);
 }
 
-void NoteField::Update(float fDeltaTime) {
-  if (m_bFirstUpdate) {
-    m_pCurDisplay->m_ReceptorArrowRow.PlayCommand("On");
+void NoteField::Update(float delta_time) {
+  if (first_update_) {
+    cur_display_->receptor_arrow_row_.PlayCommand("On");
   }
 
-  ActorFrame::Update(fDeltaTime);
-  ArrowEffects::SetCurrentOptions(
-      &m_pPlayerState->m_PlayerOptions.GetCurrent());
+  ActorFrame::Update(delta_time);
+  ArrowEffects::SetCurrentOptions(&player_state_->player_options_.GetCurrent());
 
-  for (size_t c = 0; c < m_ColumnRenderers.size(); ++c) {
-    m_ColumnRenderers[c].Update(fDeltaTime);
+  for (size_t c = 0; c < column_renderers_.size(); ++c) {
+    column_renderers_[c].Update(delta_time);
   }
 
   // update m_fBoardOffsetPixels, m_fCurrentBeatLastUpdate,
   // m_fYPosCurrentBeatLastUpdate
-  const float fCurrentBeat = m_pPlayerState->GetDisplayedPosition().m_fSongBeat;
-  bool bTweeningOn = m_sprBoard->GetCurrentDiffuseAlpha() >= 0.98 &&
-                     m_sprBoard->GetCurrentDiffuseAlpha() < 1.00;  // HACK
-  if (!bTweeningOn && m_fCurrentBeatLastUpdate != -1) {
-    const float fYOffsetLast =
-        ArrowEffects::GetYOffset(m_pPlayerState, 0, m_fCurrentBeatLastUpdate);
-    const float fYPosLast = ArrowEffects::GetYPos(
-        m_pPlayerState, 0, fYOffsetLast, m_fYReverseOffsetPixels);
-    const float fPixelDifference = fYPosLast - m_fYPosCurrentBeatLastUpdate;
+  const float current_beat = player_state_->GetDisplayedPosition().song_beat_;
+  bool tweening_on = spr_board_->GetCurrentDiffuseAlpha() >= 0.98 &&
+                     spr_board_->GetCurrentDiffuseAlpha() < 1.00;  // HACK
+  if (!tweening_on && current_beat_last_update_ != -1) {
+    const float y_offset_last =
+        ArrowEffects::GetYOffset(player_state_, 0, current_beat_last_update_);
+    const float y_pos_last = ArrowEffects::GetYPos(
+        player_state_, 0, y_offset_last, y_reverse_offset_pixels_);
+    const float pixel_difference = y_pos_last - y_pos_current_beat_last_update_;
 
     // LOG->Trace( "speed = %f, %f, %f, %f, %f, %f", fSpeed, fYOffsetAtCurrent,
     // fYOffsetAtNext, fSecondsAtCurrent, fSecondsAtNext, fPixelDifference,
     // fSecondsDifference );
 
-    m_fBoardOffsetPixels += fPixelDifference;
-    wrap(m_fBoardOffsetPixels, m_sprBoard->GetUnzoomedHeight());
+    board_offset_pixels_ += pixel_difference;
+    wrap(board_offset_pixels_, spr_board_->GetUnzoomedHeight());
   }
-  m_fCurrentBeatLastUpdate = fCurrentBeat;
-  const float fYOffsetCurrent =
-      ArrowEffects::GetYOffset(m_pPlayerState, 0, m_fCurrentBeatLastUpdate);
-  m_fYPosCurrentBeatLastUpdate = ArrowEffects::GetYPos(
-      m_pPlayerState, 0, fYOffsetCurrent, m_fYReverseOffsetPixels);
+  current_beat_last_update_ = current_beat;
+  const float y_offset_current =
+      ArrowEffects::GetYOffset(player_state_, 0, current_beat_last_update_);
+  y_pos_current_beat_last_update_ = ArrowEffects::GetYPos(
+      player_state_, 0, y_offset_current, y_reverse_offset_pixels_);
 
-  m_rectMarkerBar.Update(fDeltaTime);
+  rect_marker_bar_.Update(delta_time);
 
-  NoteDisplayCols* cur = m_pCurDisplay;
+  NoteDisplayCols* cur = cur_display_;
 
-  cur->m_ReceptorArrowRow.Update(fDeltaTime);
-  cur->m_GhostArrowRow.Update(fDeltaTime);
+  cur->receptor_arrow_row_.Update(delta_time);
+  cur->ghost_arrow_row_.Update(delta_time);
 
-  if (m_FieldRenderArgs.fail_fade >= 0) {
-    m_FieldRenderArgs.fail_fade = std::min(
-        m_FieldRenderArgs.fail_fade + fDeltaTime / FADE_FAIL_TIME, 1.0f);
+  if (field_render_args_.fail_fade_ >= 0) {
+    field_render_args_.fail_fade_ = std::min(
+        field_render_args_.fail_fade_ + delta_time / FADE_FAIL_TIME, 1.0f);
   }
 
   // Update fade to failed
-  m_pCurDisplay->m_ReceptorArrowRow.SetFadeToFailPercent(
-      m_FieldRenderArgs.fail_fade);
+  cur_display_->receptor_arrow_row_.SetFadeToFailPercent(
+      field_render_args_.fail_fade_);
 
-  NoteDisplay::Update(fDeltaTime);
+  NoteDisplay::Update(delta_time);
   /* Update all NoteDisplays. Hack: We need to call this once per frame, not
    * once per player. */
   // TODO: Remove use of PlayerNumber.
 
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
+  PlayerNumber pn = player_state_->player_number_;
   if (pn == GAMESTATE->GetMasterPlayerNumber()) {
-    NoteDisplay::Update(fDeltaTime);
+    NoteDisplay::Update(delta_time);
   }
 }
 
 float NoteField::GetWidth() const {
-  const Style* pStyle =
-      GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber);
-  float fMinX, fMaxX;
+  const Style* style =
+      GAMESTATE->GetCurrentStyle(player_state_->player_number_);
+  float min_x, max_x;
   // TODO: Remove use of PlayerNumber.
-  pStyle->GetMinAndMaxColX(m_pPlayerState->m_PlayerNumber, fMinX, fMaxX);
+  style->GetMinAndMaxColX(player_state_->player_number_, min_x, max_x);
 
-  const float fYZoom = ArrowEffects::GetZoom(m_pPlayerState, 0, 0);
-  return (fMaxX - fMinX + ARROW_SIZE) * fYZoom;
+  const float y_zoom = ArrowEffects::GetZoom(player_state_, 0, 0);
+  return (max_x - min_x + ARROW_SIZE) * y_zoom;
 }
 
 void NoteField::DrawBeatBar(
-    const float fBeat, BeatBarType type, int iMeasureIndex) {
-  bool bIsMeasure = type == measure;
+    const float f_beat, BeatBarType type, int measure_index) {
+  bool is_measure = type == measure;
 
-  const float fYOffset = ArrowEffects::GetYOffset(m_pPlayerState, 0, fBeat);
-  const float fYPos = ArrowEffects::GetYPos(
-      m_pPlayerState, 0, fYOffset, m_fYReverseOffsetPixels);
+  const float y_offset = ArrowEffects::GetYOffset(player_state_, 0, f_beat);
+  const float y_pos = ArrowEffects::GetYPos(
+      player_state_, 0, y_offset, y_reverse_offset_pixels_);
 
-  float fAlpha;
-  int iState;
+  float alpha;
+  int state;
 
-  if (bIsMeasure) {
-    fAlpha = m_fBarMeasureAlpha;
-    iState = 0;
+  if (is_measure) {
+    alpha = bar_measure_alpha_;
+    state = 0;
   } else {
-    const PlayerOptions& curr_ops =
-        m_pPlayerState->m_PlayerOptions.GetCurrent();
-    float fScrollSpeed = curr_ops.m_fScrollSpeed;
-    if (curr_ops.m_fTimeSpacing > 0) {
-      fScrollSpeed = 4;
-    } else if (curr_ops.m_fMaxScrollBPM != 0) {
-      fScrollSpeed = curr_ops.m_fMaxScrollBPM / m_pPlayerState->m_fReadBPM;
+    const PlayerOptions& curr_ops = player_state_->player_options_.GetCurrent();
+    float scroll_speed = curr_ops.scroll_speed_;
+    if (curr_ops.time_spacing_ > 0) {
+      scroll_speed = 4;
+    } else if (curr_ops.max_scroll_bpm_ != 0) {
+      scroll_speed = curr_ops.max_scroll_bpm_ / player_state_->read_bpm_;
     }
     switch (type) {
       DEFAULT_FAIL(type);
       case measure:  // handled above
       case beat:
-        fAlpha = m_fBar4thAlpha;
-        iState = 1;
+        alpha = bar4th_alpha_;
+        state = 1;
         break;
       case half_beat:
-        fAlpha = SCALE(fScrollSpeed, 1.0f, 2.0f, 0.0f, m_fBar8thAlpha);
-        iState = 2;
+        alpha = SCALE(scroll_speed, 1.0f, 2.0f, 0.0f, bar8th_alpha_);
+        state = 2;
         break;
       case quarter_beat:
-        fAlpha = SCALE(fScrollSpeed, 2.0f, 4.0f, 0.0f, m_fBar16thAlpha);
-        iState = 3;
+        alpha = SCALE(scroll_speed, 2.0f, 4.0f, 0.0f, bar16th_alpha_);
+        state = 3;
         break;
     }
-    rage_clamp(fAlpha, 0, 1);
+    rage_clamp(alpha, 0, 1);
   }
 
-  float fWidth = GetWidth();
-  float fFrameWidth = m_sprBeatBars.GetUnzoomedWidth();
+  float width = GetWidth();
+  float frame_width = spr_beat_bars_.GetUnzoomedWidth();
 
-  m_sprBeatBars.SetX(0);
-  m_sprBeatBars.SetY(fYPos);
-  m_sprBeatBars.SetDiffuse(RageColor(1, 1, 1, fAlpha));
-  m_sprBeatBars.SetState(iState);
-  m_sprBeatBars.SetCustomTextureRect(RectF(
-      0, SCALE(iState, 0.f, 4.f, 0.f, 1.f), fWidth / fFrameWidth,
-      SCALE(iState + 1, 0.f, 4.f, 0.f, 1.f)));
-  m_sprBeatBars.SetZoomX(fWidth / m_sprBeatBars.GetUnzoomedWidth());
-  m_sprBeatBars.Draw();
+  spr_beat_bars_.SetX(0);
+  spr_beat_bars_.SetY(y_pos);
+  spr_beat_bars_.SetDiffuse(RageColor(1, 1, 1, alpha));
+  spr_beat_bars_.SetState(state);
+  spr_beat_bars_.SetCustomTextureRect(RectF(
+      0, SCALE(state, 0.f, 4.f, 0.f, 1.f), width / frame_width,
+      SCALE(state + 1, 0.f, 4.f, 0.f, 1.f)));
+  spr_beat_bars_.SetZoomX(width / spr_beat_bars_.GetUnzoomedWidth());
+  spr_beat_bars_.Draw();
 
-  if (GAMESTATE->IsEditing() && bIsMeasure) {
-    int iMeasureNoDisplay = iMeasureIndex;
+  if (GAMESTATE->IsEditing() && is_measure) {
+    int measure_no_display = measure_index;
 
-    m_textMeasureNumber.SetDiffuse(RageColor(1, 1, 1, 1));
-    m_textMeasureNumber.SetGlow(RageColor(1, 1, 1, 0));
-    m_textMeasureNumber.SetHorizAlign(align_right);
-    m_textMeasureNumber.SetText(ssprintf("%d", iMeasureNoDisplay));
-    m_textMeasureNumber.SetXY(-fWidth / 2, fYPos);
-    m_textMeasureNumber.Draw();
+    text_measure_number_.SetDiffuse(RageColor(1, 1, 1, 1));
+    text_measure_number_.SetGlow(RageColor(1, 1, 1, 0));
+    text_measure_number_.SetHorizAlign(align_right);
+    text_measure_number_.SetText(ssprintf("%d", measure_no_display));
+    text_measure_number_.SetXY(-width / 2, y_pos);
+    text_measure_number_.Draw();
   }
 }
 
 void NoteField::DrawBoard(
-    int iDrawDistanceAfterTargetsPixels, int iDrawDistanceBeforeTargetsPixels) {
+    int draw_distance_after_targets_pixels,
+    int draw_distance_before_targets_pixels) {
   // todo: make this an AutoActor instead? -aj
-  Sprite* pSprite = dynamic_cast<Sprite*>((Actor*)m_sprBoard);
-  if (pSprite == nullptr) {
-    m_sprBoard->Draw();
+  Sprite* sprite = dynamic_cast<Sprite*>((Actor*)spr_board_);
+  if (sprite == nullptr) {
+    spr_board_->Draw();
   } else {
     // Draw the board centered on fYPosAt0 so that the board doesn't slide as
     // the draw distance changes with modifiers.
-    const float fYPosAt0 =
-        ArrowEffects::GetYPos(m_pPlayerState, 0, 0, m_fYReverseOffsetPixels);
+    const float y_pos_at0 =
+        ArrowEffects::GetYPos(player_state_, 0, 0, y_reverse_offset_pixels_);
 
-    RectF rect = *pSprite->GetCurrentTextureCoordRect();
-    const float fBoardGraphicHeightPixels = pSprite->GetUnzoomedHeight();
-    float fTexCoordOffset = m_fBoardOffsetPixels / fBoardGraphicHeightPixels;
+    RectF rect = *sprite->GetCurrentTextureCoordRect();
+    const float board_graphic_height_pixels = sprite->GetUnzoomedHeight();
+    float tex_coord_offset = board_offset_pixels_ / board_graphic_height_pixels;
 
     // top half
-    const float fHeight =
-        iDrawDistanceBeforeTargetsPixels - iDrawDistanceAfterTargetsPixels;
-    const float fY =
-        fYPosAt0 -
-        ((iDrawDistanceBeforeTargetsPixels + iDrawDistanceAfterTargetsPixels) /
-         2.0f);
+    const float height = draw_distance_before_targets_pixels -
+                         draw_distance_after_targets_pixels;
+    const float y = y_pos_at0 - ((draw_distance_before_targets_pixels +
+                                  draw_distance_after_targets_pixels) /
+                                 2.0f);
 
-    pSprite->ZoomToHeight(fHeight);
-    pSprite->SetY(fY);
+    sprite->ZoomToHeight(height);
+    sprite->SetY(y);
 
     // handle tex coord offset and fade
-    rect.top = -fTexCoordOffset -
-               (iDrawDistanceBeforeTargetsPixels / fBoardGraphicHeightPixels);
-    rect.bottom = -fTexCoordOffset + (-iDrawDistanceAfterTargetsPixels /
-                                      fBoardGraphicHeightPixels);
-    pSprite->SetCustomTextureRect(rect);
-    float fFadeTop =
-        FADE_BEFORE_TARGETS_PERCENT * iDrawDistanceBeforeTargetsPixels /
-        (iDrawDistanceBeforeTargetsPixels - iDrawDistanceAfterTargetsPixels);
-    pSprite->SetFadeTop(fFadeTop);
-    pSprite->Draw();
+    rect.top_ = -tex_coord_offset - (draw_distance_before_targets_pixels /
+                                     board_graphic_height_pixels);
+    rect.bottom_ = -tex_coord_offset + (-draw_distance_after_targets_pixels /
+                                        board_graphic_height_pixels);
+    sprite->SetCustomTextureRect(rect);
+    float fade_top = FADE_BEFORE_TARGETS_PERCENT *
+                     draw_distance_before_targets_pixels /
+                     (draw_distance_before_targets_pixels -
+                      draw_distance_after_targets_pixels);
+    sprite->SetFadeTop(fade_top);
+    sprite->Draw();
   }
 }
 
-void NoteField::DrawMarkerBar(int iBeat) {
-  float fBeat = NoteRowToBeat(iBeat);
-  const float fYOffset = ArrowEffects::GetYOffset(m_pPlayerState, 0, fBeat);
-  const float fYPos = ArrowEffects::GetYPos(
-      m_pPlayerState, 0, fYOffset, m_fYReverseOffsetPixels);
+void NoteField::DrawMarkerBar(int i_beat) {
+  float f_beat = NoteRowToBeat(i_beat);
+  const float y_offset = ArrowEffects::GetYOffset(player_state_, 0, f_beat);
+  const float y_pos = ArrowEffects::GetYPos(
+      player_state_, 0, y_offset, y_reverse_offset_pixels_);
 
-  m_rectMarkerBar.StretchTo(RectF(
-      -GetWidth() / 2, fYPos - ARROW_SIZE / 2, GetWidth() / 2,
-      fYPos + ARROW_SIZE / 2));
-  m_rectMarkerBar.Draw();
+  rect_marker_bar_.StretchTo(RectF(
+      -GetWidth() / 2, y_pos - ARROW_SIZE / 2, GetWidth() / 2,
+      y_pos + ARROW_SIZE / 2));
+  rect_marker_bar_.Draw();
 }
 
 static ThemeMetric<RageColor> AREA_HIGHLIGHT_COLOR(
     "NoteField", "AreaHighlightColor");
-void NoteField::DrawAreaHighlight(int iStartBeat, int iEndBeat) {
-  float fStartBeat = NoteRowToBeat(iStartBeat);
-  float fEndBeat = NoteRowToBeat(iEndBeat);
-  float fDrawDistanceAfterTargetsPixels =
-      ArrowEffects::GetYOffset(m_pPlayerState, 0, fStartBeat);
-  float fYStartPos = ArrowEffects::GetYPos(
-      m_pPlayerState, 0, fDrawDistanceAfterTargetsPixels,
-      m_fYReverseOffsetPixels);
-  float fDrawDistanceBeforeTargetsPixels =
-      ArrowEffects::GetYOffset(m_pPlayerState, 0, fEndBeat);
-  float fYEndPos = ArrowEffects::GetYPos(
-      m_pPlayerState, 0, fDrawDistanceBeforeTargetsPixels,
-      m_fYReverseOffsetPixels);
+void NoteField::DrawAreaHighlight(int i_start_beat, int i_end_beat) {
+  float f_start_beat = NoteRowToBeat(i_start_beat);
+  float f_end_beat = NoteRowToBeat(i_end_beat);
+  float draw_distance_after_targets_pixels =
+      ArrowEffects::GetYOffset(player_state_, 0, f_start_beat);
+  float y_start_pos = ArrowEffects::GetYPos(
+      player_state_, 0, draw_distance_after_targets_pixels,
+      y_reverse_offset_pixels_);
+  float draw_distance_before_targets_pixels =
+      ArrowEffects::GetYOffset(player_state_, 0, f_end_beat);
+  float y_end_pos = ArrowEffects::GetYPos(
+      player_state_, 0, draw_distance_before_targets_pixels,
+      y_reverse_offset_pixels_);
 
   // The caller should have clamped these to reasonable values
-  ASSERT(fYStartPos > -1000);
-  ASSERT(fYEndPos < +5000);
+  ASSERT(y_start_pos > -1000);
+  ASSERT(y_end_pos < +5000);
 
-  m_rectAreaHighlight.StretchTo(
-      RectF(-GetWidth() / 2, fYStartPos, GetWidth() / 2, fYEndPos));
-  m_rectAreaHighlight.SetDiffuse(AREA_HIGHLIGHT_COLOR);
-  m_rectAreaHighlight.Draw();
+  rect_area_highlight_.StretchTo(
+      RectF(-GetWidth() / 2, y_start_pos, GetWidth() / 2, y_end_pos));
+  rect_area_highlight_.SetDiffuse(AREA_HIGHLIGHT_COLOR);
+  rect_area_highlight_.Draw();
 }
 
 // todo: add DrawWarpAreaBG? -aj
+
+void NoteField::DrawWaveform() {
+  if (waveform_samples_l_.empty() || waveform_sample_rate_ <= 0) {
+    return;
+  }
+
+  const TimingData& timing = player_state_->GetDisplayedTiming();
+
+  // Use the *NoOffset timing calls here: notes/beat bars are positioned
+  // purely from beat rows, with no adjustment for the user's Global Offset
+  // preference (an audio/video sync calibration value). Using the
+  // Global-Offset-aware calls would shift the whole waveform relative to
+  // the notes by that preference's value.
+  const float first_beat = NoteRowToBeat(field_render_args_.first_row_);
+  const float last_beat = NoteRowToBeat(field_render_args_.last_row_);
+  const float first_time = timing.GetElapsedTimeFromBeatNoOffset(first_beat);
+  const float last_time = timing.GetElapsedTimeFromBeatNoOffset(last_beat);
+
+  int first_sample =
+      (int)std::floor(std::min(first_time, last_time) * waveform_sample_rate_) -
+      1;
+  int last_sample =
+      (int)std::ceil(std::max(first_time, last_time) * waveform_sample_rate_) +
+      1;
+  first_sample = std::max(first_sample, 0);
+  last_sample = std::min(last_sample, (int)waveform_samples_l_.size() - 1);
+  if (first_sample + 1 > last_sample) {
+    return;
+  }
+
+  const float half_width = GetWidth() * 0.5f * WAVEFORM_WIDTH_PERCENT;
+  const RageColor base_color = WAVEFORM_COLOR;
+  const int visible_samples = last_sample - first_sample + 1;
+  const int visible_pixels = std::max(
+      128, (int)(field_render_args_.draw_pixels_before_targets_ -
+                 field_render_args_.draw_pixels_after_targets_));
+  // Adapt detail to zoom: keep multiple waveform points per screen pixel
+  // before decimating so the shape remains granular like AV.
+  const float points_per_pixel =
+      std::max(1.0f, (float)WAVEFORM_POINTS_PER_PIXEL);
+  const int target_points =
+      std::max(1, (int)(visible_pixels * points_per_pixel));
+  const int step = visible_samples > target_points
+                       ? (visible_samples + target_points - 1) / target_points
+                       : 1;
+
+  std::vector<RageSpriteVertex> strip_l;
+  std::vector<RageSpriteVertex> strip_r;
+  strip_l.reserve((visible_samples / step + 2) * 2);
+  strip_r.reserve((visible_samples / step + 2) * 2);
+
+  auto accumulate_window = [&](int begin, int end, bool left_channel,
+                               float& min_out, float& max_out) {
+    min_out = +1.f;
+    max_out = -1.f;
+    for (int k = begin; k < end; ++k) {
+      const std::vector<float>& samples =
+          left_channel ? waveform_samples_l_ : waveform_samples_r_;
+      min_out = std::min(min_out, samples[k]);
+      max_out = std::max(max_out, samples[k]);
+    }
+    if (max_out < min_out) {
+      min_out = max_out = 0.f;
+    }
+  };
+
+  auto build_channel_strip = [&](bool left_channel,
+                                 std::vector<RageSpriteVertex>& strip,
+                                 RageColor color) {
+    for (int i = first_sample; i <= last_sample; i += step) {
+      const int end = std::min(i + step, last_sample + 1);
+      float min = 0.f;
+      float max = 0.f;
+      accumulate_window(i, end, left_channel, min, max);
+
+      min *= WAVEFORM_GAIN;
+      max *= WAVEFORM_GAIN;
+      rage_clamp(min, -1.f, 1.f);
+      rage_clamp(max, -1.f, 1.f);
+
+      const float time = ((i + end) * 0.5f) / waveform_sample_rate_;
+      const float beat = timing.GetBeatFromElapsedTimeNoOffset(time);
+      const float y_offset = ArrowEffects::GetYOffset(player_state_, 0, beat);
+      const float y = ArrowEffects::GetYPos(
+          player_state_, 0, y_offset, y_reverse_offset_pixels_);
+
+      const float magnitude =
+          half_width * std::max(std::abs(min), std::abs(max));
+      const float x_l = -magnitude;
+      const float x_r = magnitude;
+
+      RageSpriteVertex left, right;
+      left.p_ = RageVector3(x_l, y, 0);
+      right.p_ = RageVector3(x_r, y, 0);
+      left.c_ = color;
+      right.c_ = color;
+      left.t_ = RageVector2(0, 0);
+      right.t_ = RageVector2(0, 0);
+      strip.push_back(left);
+      strip.push_back(right);
+    }
+  };
+
+  RageColor channel_color_l = base_color;
+  RageColor channel_color_r = base_color;
+  // Overlapping both channels creates richer fine detail than mono merge.
+  channel_color_l.a_ *= waveform_is_stereo_ ? 0.65f : 1.0f;
+  channel_color_r.a_ *= waveform_is_stereo_ ? 0.65f : 1.0f;
+
+  build_channel_strip(true, strip_l, channel_color_l);
+  if (waveform_is_stereo_) {
+    build_channel_strip(false, strip_r, channel_color_r);
+  }
+
+  if (strip_l.size() < 4 && strip_r.size() < 4) {
+    return;
+  }
+
+  this->SetGlobalRenderStates();
+  DISPLAY->ClearAllTextures();
+  this->SetTextureRenderStates();
+  if (strip_l.size() >= 4) {
+    DISPLAY->DrawQuadStrip(&strip_l[0], strip_l.size());
+  }
+  if (strip_r.size() >= 4) {
+    DISPLAY->DrawQuadStrip(&strip_r[0], strip_r.size());
+  }
+}
 
 static ThemeMetric<RageColor> BPM_COLOR("NoteField", "BPMColor");
 static ThemeMetric<RageColor> STOP_COLOR("NoteField", "StopColor");
@@ -633,18 +826,18 @@ static ThemeMetric<float> FAKE_OFFSETX("NoteField", "FakeOffsetX");
 void NoteField::set_text_measure_number_for_draw(
     const float beat, const float side_sign, float x_offset,
     const float horiz_align, const RageColor& color, const RageColor& glow) {
-  const float y_offset = ArrowEffects::GetYOffset(m_pPlayerState, 0, beat);
+  const float y_offset = ArrowEffects::GetYOffset(player_state_, 0, beat);
   const float y_pos = ArrowEffects::GetYPos(
-      m_pPlayerState, 0, y_offset, m_fYReverseOffsetPixels);
-  const float zoom = ArrowEffects::GetZoom(m_pPlayerState, y_offset, 0);
+      player_state_, 0, y_offset, y_reverse_offset_pixels_);
+  const float zoom = ArrowEffects::GetZoom(player_state_, y_offset, 0);
   const float x_base = GetWidth() * .5f;
   x_offset *= zoom;
 
-  m_textMeasureNumber.SetZoom(zoom);
-  m_textMeasureNumber.SetHorizAlign(horiz_align);
-  m_textMeasureNumber.SetDiffuse(color);
-  m_textMeasureNumber.SetGlow(glow);
-  m_textMeasureNumber.SetXY((x_offset + x_base) * side_sign, y_pos);
+  text_measure_number_.SetZoom(zoom);
+  text_measure_number_.SetHorizAlign(horiz_align);
+  text_measure_number_.SetDiffuse(color);
+  text_measure_number_.SetGlow(glow);
+  text_measure_number_.SetXY((x_offset + x_base) * side_sign, y_pos);
 }
 
 void NoteField::draw_timing_segment_text(
@@ -653,40 +846,40 @@ void NoteField::draw_timing_segment_text(
     const RageColor& glow) {
   set_text_measure_number_for_draw(
       beat, side_sign, x_offset, horiz_align, color, glow);
-  m_textMeasureNumber.SetText(text);
-  m_textMeasureNumber.Draw();
+  text_measure_number_.SetText(text);
+  text_measure_number_.Draw();
 }
 
 void NoteField::DrawAttackText(
     const float beat, const Attack& attack, const RageColor& glow) {
   set_text_measure_number_for_draw(
       beat, 1, 10, align_left, RageColor(0, 0.8f, 0.8f, 1), glow);
-  m_textMeasureNumber.SetText(attack.GetTextDescription());
-  m_textMeasureNumber.Draw();
+  text_measure_number_.SetText(attack.GetTextDescription());
+  text_measure_number_.Draw();
 }
 
 void NoteField::DrawBGChangeText(
     const float beat, const std::string new_bg_name, const RageColor& glow) {
   set_text_measure_number_for_draw(
       beat, 1, 0, align_left, RageColor(0, 1, 0, 1), glow);
-  m_textMeasureNumber.SetText(new_bg_name);
-  m_textMeasureNumber.Draw();
+  text_measure_number_.SetText(new_bg_name);
+  text_measure_number_.Draw();
 }
 
 static CacheNoteStat GetNumNotesFromBeginning(
-    const PlayerState* pPlayerState, float beat) {
+    const PlayerState* player_state, float beat) {
   // XXX: I realized that I have copied and pasted my binary search code 3 times
   // already.
   //      how can we abstract this?
-  const std::vector<CacheNoteStat>& data = pPlayerState->m_CacheNoteStat;
+  const std::vector<CacheNoteStat>& data = player_state->cache_note_stat_;
   int max = data.size() - 1;
   int l = 0, r = max;
   while (l <= r) {
     int m = (l + r) / 2;
-    if ((m == 0 || data[m].beat <= beat) &&
-        (m == max || beat < data[m + 1].beat)) {
+    if ((m == 0 || data[m].beat_ <= beat) &&
+        (m == max || beat < data[m + 1].beat_)) {
       return data[m];
-    } else if (data[m].beat <= beat) {
+    } else if (data[m].beat_ <= beat) {
       l = m + 1;
     } else {
       r = m - 1;
@@ -697,112 +890,113 @@ static CacheNoteStat GetNumNotesFromBeginning(
 }
 
 static int GetNumNotesRange(
-    const PlayerState* pPlayerState, float fLow, float fHigh) {
-  CacheNoteStat low = GetNumNotesFromBeginning(pPlayerState, fLow);
-  CacheNoteStat high = GetNumNotesFromBeginning(pPlayerState, fHigh);
-  return high.notesUpper - low.notesLower;
+    const PlayerState* player_state, float f_low, float f_high) {
+  CacheNoteStat low = GetNumNotesFromBeginning(player_state, f_low);
+  CacheNoteStat high = GetNumNotesFromBeginning(player_state, f_high);
+  return high.notes_upper_ - low.notes_lower_;
 }
 
 float FindFirstDisplayedBeat(
-    const PlayerState* pPlayerState, int iDrawDistanceAfterTargetsPixels) {
-  float fLow = 0, fHigh = pPlayerState->GetDisplayedPosition().m_fSongBeat;
+    const PlayerState* player_state, int draw_distance_after_targets_pixels) {
+  float low = 0, high = player_state->GetDisplayedPosition().song_beat_;
 
-  bool bHasCache = pPlayerState->m_CacheNoteStat.size() > 0;
+  bool has_cache = player_state->cache_note_stat_.size() > 0;
 
-  if (!bHasCache) {
-    fLow = fHigh - 4.0f;
+  if (!has_cache) {
+    low = high - 4.0f;
   }
 
-  const int NUM_ITERATIONS = 24;
-  const int MAX_NOTES_AFTER = 64;
+  const int kNumIterations = 24;
+  const int kMaxNotesAfter = 64;
 
-  float fFirstBeatToDraw = fLow;
+  float first_beat_to_draw = low;
 
-  for (int i = 0; i < NUM_ITERATIONS; i++) {
-    float fMid = (fLow + fHigh) / 2.0f;
+  for (int i = 0; i < kNumIterations; i++) {
+    float mid = (low + high) / 2.0f;
 
-    bool bIsPastPeakYOffset;
-    float fPeakYOffset;
-    float fYOffset = ArrowEffects::GetYOffset(
-        pPlayerState, 0, fMid, fPeakYOffset, bIsPastPeakYOffset, true);
+    bool is_past_peak_y_offset;
+    float peak_y_offset;
+    float y_offset = ArrowEffects::GetYOffset(
+        player_state, 0, mid, peak_y_offset, is_past_peak_y_offset, true);
 
-    if (fYOffset < iDrawDistanceAfterTargetsPixels ||
-        (bHasCache && GetNumNotesRange(
-                          pPlayerState, fMid,
-                          pPlayerState->GetDisplayedPosition().m_fSongBeat) >
-                          MAX_NOTES_AFTER))  // off screen / too many notes
+    if (y_offset < draw_distance_after_targets_pixels ||
+        (has_cache && GetNumNotesRange(
+                          player_state, mid,
+                          player_state->GetDisplayedPosition().song_beat_) >
+                          kMaxNotesAfter))  // off screen / too many notes
     {
-      fFirstBeatToDraw = fMid;  // move towards fSongBeat
-      fLow = fMid;
+      first_beat_to_draw = mid;  // move towards fSongBeat
+      low = mid;
     } else  // on screen, move away!!
     {
-      fHigh = fMid;
+      high = mid;
     }
   }
 
-  return fFirstBeatToDraw;
+  return first_beat_to_draw;
 }
 
 float FindLastDisplayedBeat(
-    const PlayerState* pPlayerState, int iDrawDistanceBeforeTargetsPixels) {
+    const PlayerState* player_state, int draw_distance_before_targets_pixels) {
   // Probe for last note to draw. Worst case is 0.25x + boost.
   // Adjust search distance so that notes don't pop onto the screen.
-  float fSearchDistance = 10;
-  float fLastBeatToDraw =
-      pPlayerState->GetDisplayedPosition().m_fSongBeat + fSearchDistance;
-  float fSpeedMultiplier =
-      pPlayerState->GetDisplayedTiming().GetDisplayedSpeedPercent(
-          pPlayerState->GetDisplayedPosition().m_fSongBeatVisible,
-          pPlayerState->GetDisplayedPosition().m_fMusicSecondsVisible);
+  float search_distance = 10;
+  float last_beat_to_draw =
+      player_state->GetDisplayedPosition().song_beat_ + search_distance;
+  float speed_multiplier =
+      player_state->GetDisplayedTiming().GetDisplayedSpeedPercent(
+          player_state->GetDisplayedPosition().song_beat_visible_,
+          player_state->GetDisplayedPosition().music_seconds_visible_);
 
-  const int NUM_ITERATIONS = 20;
+  const int kNumIterations = 20;
 
-  bool bBoomerang;
+  bool boomerang;
   {
-    const float* fAccels = pPlayerState->m_PlayerOptions.GetCurrent().m_fAccels;
-    bBoomerang = (fAccels[PlayerOptions::ACCEL_BOOMERANG] != 0);
+    const float* accels = player_state->player_options_.GetCurrent().accels_;
+    boomerang = (accels[PlayerOptions::ACCEL_BOOMERANG] != 0);
   }
 
-  for (int i = 0; i < NUM_ITERATIONS; i++) {
-    bool bIsPastPeakYOffset;
-    float fPeakYOffset;
-    float fYOffset = ArrowEffects::GetYOffset(
-        pPlayerState, 0, fLastBeatToDraw, fPeakYOffset, bIsPastPeakYOffset,
-        true);
+  for (int i = 0; i < kNumIterations; i++) {
+    bool is_past_peak_y_offset;
+    float peak_y_offset;
+    float y_offset = ArrowEffects::GetYOffset(
+        player_state, 0, last_beat_to_draw, peak_y_offset,
+        is_past_peak_y_offset, true);
 
-    if (bBoomerang && !bIsPastPeakYOffset) {
-      fLastBeatToDraw += fSearchDistance;
-    } else if (fYOffset > iDrawDistanceBeforeTargetsPixels) {  // off screen
-      fLastBeatToDraw -= fSearchDistance;
+    if (boomerang && !is_past_peak_y_offset) {
+      last_beat_to_draw += search_distance;
+    } else if (y_offset > draw_distance_before_targets_pixels) {  // off screen
+      last_beat_to_draw -= search_distance;
     } else {  // on screen
-      fLastBeatToDraw += fSearchDistance;
+      last_beat_to_draw += search_distance;
     }
 
-    fSearchDistance /= 2;
+    search_distance /= 2;
   }
 
-  if (fSpeedMultiplier < 0.75) {
-    fLastBeatToDraw = std::min(
-        fLastBeatToDraw, pPlayerState->GetDisplayedPosition().m_fSongBeat + 16);
+  if (speed_multiplier < 0.75) {
+    last_beat_to_draw = std::min(
+        last_beat_to_draw,
+        player_state->GetDisplayedPosition().song_beat_ + 16);
   }
 
-  return fLastBeatToDraw;
+  return last_beat_to_draw;
 }
 
 bool NoteField::IsOnScreen(
-    float fBeat, int iCol, int iDrawDistanceAfterTargetsPixels,
-    int iDrawDistanceBeforeTargetsPixels) const {
+    float beat, int col, int draw_distance_after_targets_pixels,
+    int draw_distance_before_targets_pixels) const {
   // IMPORTANT:  Do not modify this function without also modifying the
   // version that is in NoteDisplay.cpp or coming up with a good way to
   // merge them. -Kyz
   // TRICKY: If boomerang is on, then ones in the range
   // [iFirstRowToDraw,iLastRowToDraw] aren't necessarily visible.
   // Test to see if this beat is visible before drawing.
-  float fYOffset = ArrowEffects::GetYOffset(m_pPlayerState, iCol, fBeat);
-  if (fYOffset > iDrawDistanceBeforeTargetsPixels) {  // off screen
+  float y_offset = ArrowEffects::GetYOffset(player_state_, col, beat);
+  if (y_offset > draw_distance_before_targets_pixels) {  // off screen
     return false;
   }
-  if (fYOffset < iDrawDistanceAfterTargetsPixels) {  // off screen
+  if (y_offset < draw_distance_after_targets_pixels) {  // off screen
     return false;
   }
 
@@ -811,64 +1005,63 @@ bool NoteField::IsOnScreen(
 
 void NoteField::CalcPixelsBeforeAndAfterTargets() {
   const PlayerOptions& curr_options =
-      m_pPlayerState->m_PlayerOptions.GetCurrent();
+      player_state_->player_options_.GetCurrent();
   // Adjust draw range depending on some effects
-  m_FieldRenderArgs.draw_pixels_after_targets =
-      m_iDrawDistanceAfterTargetsPixels * (1.f + curr_options.m_fDrawSizeBack);
+  field_render_args_.draw_pixels_after_targets_ =
+      draw_distance_after_targets_pixels_ *
+      (1.f + curr_options.draw_size_back_);
   // HACK: If boomerang and centered are on, then we want to draw much
   // earlier so that the notes don't pop on screen.
   float centered_times_boomerang =
-      curr_options.m_fScrolls[PlayerOptions::SCROLL_CENTERED] *
-      curr_options.m_fAccels[PlayerOptions::ACCEL_BOOMERANG];
-  m_FieldRenderArgs.draw_pixels_after_targets +=
+      curr_options.scrolls_[PlayerOptions::SCROLL_CENTERED] *
+      curr_options.accels_[PlayerOptions::ACCEL_BOOMERANG];
+  field_render_args_.draw_pixels_after_targets_ +=
       int(SCALE(centered_times_boomerang, 0.f, 1.f, 0.f, -SCREEN_HEIGHT / 2));
-  m_FieldRenderArgs.draw_pixels_before_targets =
-      m_iDrawDistanceBeforeTargetsPixels * (1.f + curr_options.m_fDrawSize);
+  field_render_args_.draw_pixels_before_targets_ =
+      draw_distance_before_targets_pixels_ * (1.f + curr_options.draw_size_);
 
   float draw_scale = 1;
-  draw_scale *= 1 + 0.5f * std::abs(curr_options.m_fPerspectiveTilt);
-  draw_scale *=
-      1 + std::abs(curr_options.m_fEffects[PlayerOptions::EFFECT_MINI]);
+  draw_scale *= 1 + 0.5f * std::abs(curr_options.perspective_tilt_);
+  draw_scale *= 1 + std::abs(curr_options.effects_[PlayerOptions::EFFECT_MINI]);
 
-  m_FieldRenderArgs.draw_pixels_after_targets =
-      (int)(m_FieldRenderArgs.draw_pixels_after_targets * draw_scale);
-  m_FieldRenderArgs.draw_pixels_before_targets =
-      (int)(m_FieldRenderArgs.draw_pixels_before_targets * draw_scale);
+  field_render_args_.draw_pixels_after_targets_ =
+      (int)(field_render_args_.draw_pixels_after_targets_ * draw_scale);
+  field_render_args_.draw_pixels_before_targets_ =
+      (int)(field_render_args_.draw_pixels_before_targets_ * draw_scale);
 }
 
 void NoteField::DrawPrimitives() {
   // LOG->Trace( "NoteField::DrawPrimitives()" );
 
   // This should be filled in on the first update.
-  ASSERT(m_pCurDisplay != nullptr);
+  ASSERT(cur_display_ != nullptr);
 
   // ArrowEffects::Update call moved because having it happen once per
   // NoteField (which means twice in two player) seemed wasteful. -Kyz
 
-  if (m_drawing_board_primitive) {
+  if (drawing_board_primitive_) {
     CalcPixelsBeforeAndAfterTargets();
     DrawBoard(
-        m_FieldRenderArgs.draw_pixels_after_targets,
-        m_FieldRenderArgs.draw_pixels_before_targets);
+        field_render_args_.draw_pixels_after_targets_,
+        field_render_args_.draw_pixels_before_targets_);
     return;
   }
   // Some might prefer an else block, instead of returning from the if, but I
   // don't want to bump the indent on the entire remaining section. -Kyz
-  ArrowEffects::SetCurrentOptions(
-      &m_pPlayerState->m_PlayerOptions.GetCurrent());
+  ArrowEffects::SetCurrentOptions(&player_state_->player_options_.GetCurrent());
 
   CalcPixelsBeforeAndAfterTargets();
-  NoteDisplayCols* cur = m_pCurDisplay;
+  NoteDisplayCols* cur = cur_display_;
   // Probe for first and last notes on the screen
   float first_beat_to_draw = FindFirstDisplayedBeat(
-      m_pPlayerState, m_FieldRenderArgs.draw_pixels_after_targets);
+      player_state_, field_render_args_.draw_pixels_after_targets_);
   float last_beat_to_draw = FindLastDisplayedBeat(
-      m_pPlayerState, m_FieldRenderArgs.draw_pixels_before_targets);
+      player_state_, field_render_args_.draw_pixels_before_targets_);
 
-  m_pPlayerState->m_fLastDrawnBeat = last_beat_to_draw;
+  player_state_->last_drawn_beat_ = last_beat_to_draw;
 
-  m_FieldRenderArgs.first_row = BeatToNoteRow(first_beat_to_draw);
-  m_FieldRenderArgs.last_row = BeatToNoteRow(last_beat_to_draw);
+  field_render_args_.first_row_ = BeatToNoteRow(first_beat_to_draw);
+  field_render_args_.last_row_ = BeatToNoteRow(last_beat_to_draw);
 
   // LOG->Trace( "start = %f.1, end = %f.1", first_beat_to_draw-fSongBeat,
   // last_beat_to_draw-fSongBeat ); LOG->Trace( "Drawing elements %d through
@@ -877,72 +1070,91 @@ void NoteField::DrawPrimitives() {
 #define IS_ON_SCREEN(fBeat)                                         \
   (first_beat_to_draw <= (fBeat) && (fBeat) <= last_beat_to_draw && \
    IsOnScreen(                                                      \
-       fBeat, 0, m_FieldRenderArgs.draw_pixels_after_targets,       \
-       m_FieldRenderArgs.draw_pixels_before_targets))
+       fBeat, 0, field_render_args_.draw_pixels_after_targets_,     \
+       field_render_args_.draw_pixels_before_targets_))
 
   // Draw Receptors
   {
-    cur->m_ReceptorArrowRow.Draw();
+    cur->receptor_arrow_row_.Draw();
   }
 
-  const TimingData* pTiming = &m_pPlayerState->GetDisplayedTiming();
+  const TimingData* p_timing = &player_state_->GetDisplayedTiming();
   const std::vector<TimingSegment*>* segs[NUM_TimingSegmentType];
 
-  FOREACH_TimingSegmentType(tst) segs[tst] = &(pTiming->GetTimingSegments(tst));
+  FOREACH_TimingSegmentType(tst) segs[tst] =
+      &(p_timing->GetTimingSegments(tst));
+
+  // In TwoPlayersSharedSides (routine/couples), Restrict beat bar drawing to
+  // the master player so only one copy is rendered otherwise one renders over
+  // the other player
+  const Style* shared_style =
+      GAMESTATE->GetCurrentStyle(player_state_->player_number_);
+  const bool suppress_shared_overlays =
+      shared_style != nullptr &&
+      shared_style->style_type_ == StyleType_TwoPlayersSharedSides &&
+      player_state_->player_number_ != GAMESTATE->GetMasterPlayerNumber();
+
+  // Draw the song waveform behind the beat bars.
+  if (show_waveform_ && p_timing != nullptr && !suppress_shared_overlays) {
+    DrawWaveform();
+  }
 
   // Draw beat bars
-  if ((GAMESTATE->IsEditing() || m_bShowBeatBars) && pTiming != nullptr) {
-    const std::vector<TimingSegment*>& tSigs = *segs[SEGMENT_TIME_SIG];
-    int iMeasureIndex = 0;
-    for (size_t i = 0; i < tSigs.size(); i++) {
-      const TimeSignatureSegment* ts = ToTimeSignature(tSigs[i]);
-      int iSegmentEndRow = (i + 1 == tSigs.size()) ? m_FieldRenderArgs.last_row
-                                                   : tSigs[i + 1]->GetRow();
+  if ((GAMESTATE->IsEditing() || show_beat_bars_) && p_timing != nullptr &&
+      !suppress_shared_overlays) {
+    const std::vector<TimingSegment*>& t_sigs = *segs[SEGMENT_TIME_SIG];
+    int measure_index = 0;
+    for (size_t i = 0; i < t_sigs.size(); i++) {
+      const TimeSignatureSegment* ts = ToTimeSignature(t_sigs[i]);
+      int segment_end_row = (i + 1 == t_sigs.size())
+                                ? field_render_args_.last_row_
+                                : t_sigs[i + 1]->GetRow();
 
       // beat bars every 16th note
-      int iDrawBeatBarsEveryRows = BeatToNoteRow(((float)ts->GetDen()) / 4) / 4;
+      int draw_beat_bars_every_rows =
+          BeatToNoteRow(((float)ts->GetDen()) / 4) / 4;
 
       // In 4/4, every 16th beat bar is a measure
-      int iMeasureBarFrequency = ts->GetNum() * 4;
-      int iBeatBarsDrawn = 0;
+      int measure_bar_frequency = ts->GetNum() * 4;
+      int beat_bars_drawn = 0;
 
-      for (int j = ts->GetRow(); j < iSegmentEndRow;
-           j += iDrawBeatBarsEveryRows) {
-        bool bMeasureBar = iBeatBarsDrawn % iMeasureBarFrequency == 0;
+      for (int j = ts->GetRow(); j < segment_end_row;
+           j += draw_beat_bars_every_rows) {
+        bool measure_bar = beat_bars_drawn % measure_bar_frequency == 0;
         BeatBarType type = quarter_beat;
-        if (bMeasureBar) {
+        if (measure_bar) {
           type = measure;
-        } else if (iBeatBarsDrawn % 4 == 0) {
+        } else if (beat_bars_drawn % 4 == 0) {
           type = beat;
-        } else if (iBeatBarsDrawn % 2 == 0) {
+        } else if (beat_bars_drawn % 2 == 0) {
           type = half_beat;
         }
-        float fBeat = NoteRowToBeat(j);
+        float f_beat = NoteRowToBeat(j);
 
-        if (IS_ON_SCREEN(fBeat)) {
-          DrawBeatBar(fBeat, type, iMeasureIndex);
+        if (IS_ON_SCREEN(f_beat)) {
+          DrawBeatBar(f_beat, type, measure_index);
         }
 
-        iBeatBarsDrawn++;
-        if (bMeasureBar) {
-          iMeasureIndex++;
+        beat_bars_drawn++;
+        if (measure_bar) {
+          measure_index++;
         }
       }
     }
   }
 
-  if (GAMESTATE->IsEditing() && pTiming != nullptr) {
-    ASSERT(GAMESTATE->m_pCurSong != nullptr);
+  if (GAMESTATE->IsEditing() && p_timing != nullptr) {
+    ASSERT(GAMESTATE->cur_song_ != nullptr);
 
-    const TimingData& timing = *pTiming;
+    const TimingData& timing = *p_timing;
 
     // Create an oscillating / pulsing glow effect.
     // Converts a counter to radians and uses the cosine for a cyclic
     // appearance.
-    static uint_fast16_t iGlowCounter;
-    static constexpr float fCyclical = 2.0f * 3.14159265f / 360.0f;
-    iGlowCounter = (iGlowCounter + 1) % 360;
-    float phase = iGlowCounter * fCyclical;
+    static uint_fast16_t glow_counter;
+    static constexpr float kCyclical = 2.0f * 3.14159265f / 360.0f;
+    glow_counter = (glow_counter + 1) % 360;
+    float phase = glow_counter * kCyclical;
     float glow = std::cos(phase) * 0.5f + 0.5f;
     const RageColor text_glow = RageColor(1.0f, 1.0f, 1.0f, glow);
 
@@ -953,8 +1165,8 @@ void NoteField::DrawPrimitives() {
   side_sign = caps_name##_IS_LEFT_SIDE ? -1 : 1;                          \
   for (size_t i = 0; i < segs[SEGMENT_##caps_name]->size(); ++i) {        \
     const name##Segment* seg = To##name((*segs[SEGMENT_##caps_name])[i]); \
-    if (seg->GetRow() >= m_FieldRenderArgs.first_row &&                   \
-        seg->GetRow() <= m_FieldRenderArgs.last_row &&                    \
+    if (seg->GetRow() >= field_render_args_.first_row_ &&                 \
+        seg->GetRow() <= field_render_args_.last_row_ &&                  \
         IS_ON_SCREEN(seg->GetBeat())) {                                   \
       draw_timing_segment_text(                                           \
           str_exp, seg->GetBeat(), side_sign, caps_name##_OFFSETX,        \
@@ -984,42 +1196,46 @@ void NoteField::DrawPrimitives() {
 #undef draw_all_segments
 
     // Course mods text
-    const Course* pCourse = GAMESTATE->m_pCurCourse;
-    if (pCourse) {
+    const Course* course = GAMESTATE->cur_course_;
+    if (course) {
       ASSERT_M(
-          GAMESTATE->m_iEditCourseEntryIndex >= 0 &&
-              GAMESTATE->m_iEditCourseEntryIndex <
-                  (int)pCourse->m_vEntries.size(),
-          ssprintf("%i", GAMESTATE->m_iEditCourseEntryIndex.Get()));
+          GAMESTATE->edit_course_entry_index_ >= 0 &&
+              GAMESTATE->edit_course_entry_index_ <
+                  (int)course->entries_.size(),
+          ssprintf("%i", GAMESTATE->edit_course_entry_index_.Get()));
       const CourseEntry& ce =
-          pCourse->m_vEntries[GAMESTATE->m_iEditCourseEntryIndex];
-      for (const Attack& a : ce.attacks) {
-        float fSecond = a.fStartSecond;
-        float fBeat = timing.GetBeatFromElapsedTime(fSecond);
+          course->entries_[GAMESTATE->edit_course_entry_index_];
+      for (const Attack& a : ce.attacks_) {
+        float second = a.start_second_;
+        float f_beat = timing.GetBeatFromElapsedTime(second);
 
-        if (BeatToNoteRow(fBeat) >= m_FieldRenderArgs.first_row &&
-            BeatToNoteRow(fBeat) <= m_FieldRenderArgs.last_row &&
-            IS_ON_SCREEN(fBeat)) {
-          DrawAttackText(fBeat, a, text_glow);
+        if (BeatToNoteRow(f_beat) >= field_render_args_.first_row_ &&
+            BeatToNoteRow(f_beat) <= field_render_args_.last_row_ &&
+            IS_ON_SCREEN(f_beat)) {
+          DrawAttackText(f_beat, a, text_glow);
         }
       }
     } else {
-      AttackArray& attacks = GAMESTATE->m_bIsUsingStepTiming
-                                 ? GAMESTATE->m_pCurSteps[PLAYER_1]->m_Attacks
-                                 : GAMESTATE->m_pCurSong->m_Attacks;
-      for (const Attack& a : attacks) {
-        float fBeat = timing.GetBeatFromElapsedTime(a.fStartSecond);
-        if (BeatToNoteRow(fBeat) >= m_FieldRenderArgs.first_row &&
-            BeatToNoteRow(fBeat) <= m_FieldRenderArgs.last_row &&
-            IS_ON_SCREEN(fBeat)) {
-          this->DrawAttackText(fBeat, a, text_glow);
+      auto draw_attacks = [&](const AttackArray& attacks) {
+        for (const Attack& a : attacks) {
+          float f_beat = timing.GetBeatFromElapsedTime(a.start_second_);
+          if (BeatToNoteRow(f_beat) >= field_render_args_.first_row_ &&
+              BeatToNoteRow(f_beat) <= field_render_args_.last_row_ &&
+              IS_ON_SCREEN(f_beat)) {
+            this->DrawAttackText(f_beat, a, text_glow);
+          }
         }
+      };
+
+      draw_attacks(GAMESTATE->cur_song_->attacks_);
+      if (GAMESTATE->is_using_step_timing_) {
+        draw_attacks(GAMESTATE->cur_steps_[PLAYER_1]->GetStepsAttacks());
       }
     }
 
-    if (!GAMESTATE->m_bIsUsingStepTiming) {
+    if (!GAMESTATE->is_using_step_timing_) {
       // BGChange text
-      EditMode mode = GAMESTATE->m_EditMode;
+      EditMode mode = GAMESTATE->edit_mode_;
       switch (mode) {
         case EditMode_Home:
         case EditMode_CourseMods:
@@ -1028,52 +1244,52 @@ void NoteField::DrawPrimitives() {
         case EditMode_Full: {
           std::vector<BackgroundChange>::iterator iter[NUM_BackgroundLayer];
           FOREACH_BackgroundLayer(j) iter[j] =
-              GAMESTATE->m_pCurSong->GetBackgroundChanges(j).begin();
+              GAMESTATE->cur_song_->GetBackgroundChanges(j).begin();
 
           for (;;) {
-            float fLowestBeat = FLT_MAX;
-            std::vector<BackgroundLayer> viLowestIndex;
+            float lowest_beat = FLT_MAX;
+            std::vector<BackgroundLayer> lowest_index;
 
             FOREACH_BackgroundLayer(j) {
               if (iter[j] ==
-                  GAMESTATE->m_pCurSong->GetBackgroundChanges(j).end()) {
+                  GAMESTATE->cur_song_->GetBackgroundChanges(j).end()) {
                 continue;
               }
-              float fBeat = iter[j]->m_fStartBeat;
-              if (fBeat < fLowestBeat) {
-                fLowestBeat = fBeat;
-                viLowestIndex.clear();
-                viLowestIndex.push_back(j);
-              } else if (fBeat == fLowestBeat) {
-                viLowestIndex.push_back(j);
+              float f_beat = iter[j]->start_beat_;
+              if (f_beat < lowest_beat) {
+                lowest_beat = f_beat;
+                lowest_index.clear();
+                lowest_index.push_back(j);
+              } else if (f_beat == lowest_beat) {
+                lowest_index.push_back(j);
               }
             }
 
-            if (viLowestIndex.empty()) {
+            if (lowest_index.empty()) {
               FOREACH_BackgroundLayer(j) {
                 ASSERT(
                     iter[j] ==
-                    GAMESTATE->m_pCurSong->GetBackgroundChanges(j).end());
+                    GAMESTATE->cur_song_->GetBackgroundChanges(j).end());
               }
               break;
             }
 
-            if (IS_ON_SCREEN(fLowestBeat)) {
-              std::vector<std::string> vsBGChanges;
-              for (const BackgroundLayer& bl : viLowestIndex) {
+            if (IS_ON_SCREEN(lowest_beat)) {
+              std::vector<std::string> bg_changes;
+              for (const BackgroundLayer& bl : lowest_index) {
                 ASSERT(
                     iter[bl] !=
-                    GAMESTATE->m_pCurSong->GetBackgroundChanges(bl).end());
+                    GAMESTATE->cur_song_->GetBackgroundChanges(bl).end());
                 const BackgroundChange& change = *iter[bl];
                 std::string s = change.GetTextDescription();
                 if (bl != 0) {
                   s = ssprintf("%d: ", bl) + s;
                 }
-                vsBGChanges.push_back(s);
+                bg_changes.push_back(s);
               }
-              DrawBGChangeText(fLowestBeat, join("\n", vsBGChanges), text_glow);
+              DrawBGChangeText(lowest_beat, join("\n", bg_changes), text_glow);
             }
-            for (const BackgroundLayer& bl : viLowestIndex) {
+            for (const BackgroundLayer& bl : lowest_index) {
               iter[bl]++;
             }
           }
@@ -1084,22 +1300,23 @@ void NoteField::DrawPrimitives() {
     }
 
     // Draw marker bars
-    if (m_iBeginMarker != -1 && m_iEndMarker != -1) {
-      int iBegin = m_iBeginMarker;
-      int iEnd = m_iEndMarker;
+    if (begin_marker_ != -1 && end_marker_ != -1) {
+      int begin = begin_marker_;
+      int end = end_marker_;
       rage_clamp(
-          iBegin, m_FieldRenderArgs.first_row, m_FieldRenderArgs.last_row);
-      rage_clamp(iEnd, m_FieldRenderArgs.first_row, m_FieldRenderArgs.last_row);
-      DrawAreaHighlight(iBegin, iEnd);
-    } else if (m_iBeginMarker != -1) {
-      if (m_iBeginMarker >= m_FieldRenderArgs.first_row &&
-          m_iBeginMarker <= m_FieldRenderArgs.last_row) {
-        DrawMarkerBar(m_iBeginMarker);
+          begin, field_render_args_.first_row_, field_render_args_.last_row_);
+      rage_clamp(
+          end, field_render_args_.first_row_, field_render_args_.last_row_);
+      DrawAreaHighlight(begin, end);
+    } else if (begin_marker_ != -1) {
+      if (begin_marker_ >= field_render_args_.first_row_ &&
+          begin_marker_ <= field_render_args_.last_row_) {
+        DrawMarkerBar(begin_marker_);
       }
-    } else if (m_iEndMarker != -1) {
-      if (m_iEndMarker >= m_FieldRenderArgs.first_row &&
-          m_iEndMarker <= m_FieldRenderArgs.last_row) {
-        DrawMarkerBar(m_iEndMarker);
+    } else if (end_marker_ != -1) {
+      if (end_marker_ >= field_render_args_.first_row_ &&
+          end_marker_ <= field_render_args_.last_row_) {
+        DrawMarkerBar(end_marker_);
       }
     }
   }
@@ -1108,49 +1325,48 @@ void NoteField::DrawPrimitives() {
   // draw. Draw the arrows in order of column. This minimizes texture switches
   // and lets us draw in big batches.
 
-  const Style* pStyle =
-      GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber);
+  const Style* style =
+      GAMESTATE->GetCurrentStyle(player_state_->player_number_);
   ASSERT_M(
-      m_pNoteData->GetNumTracks() ==
-          GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)
-              ->m_iColsPerPlayer,
+      note_data_->GetNumTracks() ==
+          GAMESTATE->GetCurrentStyle(player_state_->player_number_)
+              ->cols_per_player_,
       ssprintf(
-          "NumTracks %d != ColsPerPlayer %d", m_pNoteData->GetNumTracks(),
-          GAMESTATE->GetCurrentStyle(m_pPlayerState->m_PlayerNumber)
-              ->m_iColsPerPlayer));
+          "NumTracks %d != ColsPerPlayer %d", note_data_->GetNumTracks(),
+          GAMESTATE->GetCurrentStyle(player_state_->player_number_)
+              ->cols_per_player_));
 
-  if (*m_FieldRenderArgs.selection_begin_marker != -1 &&
-      *m_FieldRenderArgs.selection_end_marker != -1) {
-    m_FieldRenderArgs.selection_glow =
+  if (*field_render_args_.selection_begin_marker_ != -1 &&
+      *field_render_args_.selection_end_marker_ != -1) {
+    field_render_args_.selection_glow_ =
         SCALE(std::cos(RageTimer::GetTimeSinceStart() * 2), -1, 1, 0.1f, 0.3f);
   }
-  m_FieldRenderArgs.fade_before_targets = FADE_BEFORE_TARGETS_PERCENT;
+  field_render_args_.fade_before_targets_ = FADE_BEFORE_TARGETS_PERCENT;
 
-  for (int j = 0; j < m_pNoteData->GetNumTracks();
-       j++)  // for each arrow column
+  for (int j = 0; j < note_data_->GetNumTracks(); j++)  // for each arrow column
   {
-    const int c = pStyle->m_iColumnDrawOrder[j];
-    m_ColumnRenderers[c].Draw();
+    const int c = style->column_draw_order_[j];
+    column_renderers_[c].Draw();
   }
 
-  cur->m_GhostArrowRow.Draw();
+  cur->ghost_arrow_row_.Draw();
 }
 
 void NoteField::DrawBoardPrimitive() {
   if (!SHOW_BOARD) {
     return;
   }
-  m_drawing_board_primitive = true;
+  drawing_board_primitive_ = true;
   Draw();
-  m_drawing_board_primitive = false;
+  drawing_board_primitive_ = false;
 }
 
 void NoteField::FadeToFail() {
-  m_FieldRenderArgs.fail_fade = std::max(
+  field_render_args_.fail_fade_ = std::max(
       0.0f,
-      m_FieldRenderArgs
-          .fail_fade);  // this will slowly increase every Update()
-                        // don't fade all over again if this is called twice
+      field_render_args_
+          .fail_fade_);  // this will slowly increase every Update()
+                         // don't fade all over again if this is called twice
 }
 
 // A few functions and macros to take care of processing the callback
@@ -1176,11 +1392,11 @@ static void get_returned_column(Lua* L, PlayerNumber pn, int index, int& col) {
     // 1-indexed columns in lua
     int tmpcol = lua_tonumber(L, index) - 1;
     if (tmpcol < 0 ||
-        tmpcol >= GAMESTATE->GetCurrentStyle(pn)->m_iColsPerPlayer) {
+        tmpcol >= GAMESTATE->GetCurrentStyle(pn)->cols_per_player_) {
       LuaHelpers::ReportScriptErrorFmt(
           "Column returned by callback must be between 1 and %d "
           "(GAMESTATE:GetCurrentStyle():ColumnsPerPlayer()).",
-          GAMESTATE->GetCurrentStyle(pn)->m_iColsPerPlayer);
+          GAMESTATE->GetCurrentStyle(pn)->cols_per_player_);
     } else {
       col = tmpcol;
     }
@@ -1191,7 +1407,7 @@ static void get_returned_column(Lua* L, PlayerNumber pn, int index, int& col) {
 template <class T>
 static void get_returned_score(Lua* L, int index, T& score) {
   T maybe_score = Enum::Check<T>(L, index, true, true);
-  if (maybe_score != EnumTraits<T>::Invalid) {
+  if (maybe_score != EnumTraits<T>::invalid_) {
     score = maybe_score;
   }
 }
@@ -1203,48 +1419,48 @@ static void get_returned_bright(Lua* L, int index, bool& bright) {
 }
 
 void NoteField::Step(int col, TapNoteScore score, bool from_lua) {
-  OPEN_CALLBACK_BLOCK(m_StepCallback);
+  OPEN_CALLBACK_BLOCK(step_callback_);
   PUSH_COLUMN;
   Enum::Push(L, score);
   OPEN_RUN_BLOCK(2);
-  get_returned_column(L, m_pPlayerState->m_PlayerNumber, 1, col);
+  get_returned_column(L, player_state_->player_number_, 1, col);
   get_returned_score(L, 2, score);
   CLOSE_RUN_AND_CALLBACK_BLOCKS;
-  m_pCurDisplay->m_ReceptorArrowRow.Step(col, score);
+  cur_display_->receptor_arrow_row_.Step(col, score);
 }
 void NoteField::SetPressed(int col, bool from_lua) {
-  OPEN_CALLBACK_BLOCK(m_SetPressedCallback);
+  OPEN_CALLBACK_BLOCK(set_pressed_callback_);
   PUSH_COLUMN;
   OPEN_RUN_BLOCK(1);
-  get_returned_column(L, m_pPlayerState->m_PlayerNumber, 1, col);
+  get_returned_column(L, player_state_->player_number_, 1, col);
   CLOSE_RUN_AND_CALLBACK_BLOCKS;
-  m_pCurDisplay->m_ReceptorArrowRow.SetPressed(col);
+  cur_display_->receptor_arrow_row_.SetPressed(col);
 }
 void NoteField::DidTapNote(
     int col, TapNoteScore score, bool bright, bool from_lua) {
-  OPEN_CALLBACK_BLOCK(m_DidTapNoteCallback);
+  OPEN_CALLBACK_BLOCK(did_tap_note_callback_);
   PUSH_COLUMN;
   Enum::Push(L, score);
   lua_pushboolean(L, bright);
   OPEN_RUN_BLOCK(3);
-  get_returned_column(L, m_pPlayerState->m_PlayerNumber, 1, col);
+  get_returned_column(L, player_state_->player_number_, 1, col);
   get_returned_score(L, 2, score);
   get_returned_bright(L, 3, bright);
   CLOSE_RUN_AND_CALLBACK_BLOCKS;
-  m_pCurDisplay->m_GhostArrowRow.DidTapNote(col, score, bright);
+  cur_display_->ghost_arrow_row_.DidTapNote(col, score, bright);
 }
 void NoteField::DidHoldNote(
     int col, HoldNoteScore score, bool bright, bool from_lua) {
-  OPEN_CALLBACK_BLOCK(m_DidHoldNoteCallback);
+  OPEN_CALLBACK_BLOCK(did_hold_note_callback_);
   PUSH_COLUMN;
   Enum::Push(L, score);
   lua_pushboolean(L, bright);
   OPEN_RUN_BLOCK(3);
-  get_returned_column(L, m_pPlayerState->m_PlayerNumber, 1, col);
+  get_returned_column(L, player_state_->player_number_, 1, col);
   get_returned_score(L, 2, score);
   get_returned_bright(L, 3, bright);
   CLOSE_RUN_AND_CALLBACK_BLOCKS;
-  m_pCurDisplay->m_GhostArrowRow.DidHoldNote(col, score, bright);
+  cur_display_->ghost_arrow_row_.DidHoldNote(col, score, bright);
 }
 
 #undef OPEN_CALLBACK_BLOCK
@@ -1254,8 +1470,8 @@ void NoteField::DidHoldNote(
 
 void NoteField::HandleMessage(const Message& msg) {
   if (msg == Message_CurrentSongChanged) {
-    m_fCurrentBeatLastUpdate = -1;
-    m_fYPosCurrentBeatLastUpdate = -1;
+    current_beat_last_update_ = -1;
+    y_pos_current_beat_last_update_ = -1;
   }
 
   ActorFrame::HandleMessage(msg);
@@ -1281,40 +1497,40 @@ class LunaNoteField : public Luna<NoteField> {
     }                                                                   \
     return 0;                                                           \
   }
-  SET_CALLBACK_GENERIC(set_step_callback, m_StepCallback);
-  SET_CALLBACK_GENERIC(set_set_pressed_callback, m_SetPressedCallback);
-  SET_CALLBACK_GENERIC(set_did_tap_note_callback, m_DidTapNoteCallback);
-  SET_CALLBACK_GENERIC(set_did_hold_note_callback, m_DidHoldNoteCallback);
+  SET_CALLBACK_GENERIC(set_step_callback, step_callback_);
+  SET_CALLBACK_GENERIC(set_set_pressed_callback, set_pressed_callback_);
+  SET_CALLBACK_GENERIC(set_did_tap_note_callback, did_tap_note_callback_);
+  SET_CALLBACK_GENERIC(set_did_hold_note_callback, did_hold_note_callback_);
 #undef SET_CALLBACK_GENERIC
 
   static int check_column(lua_State* L, int index, PlayerNumber pn) {
     // 1-indexed columns in lua
     int col = IArg(1) - 1;
-    if (col < 0 || col >= GAMESTATE->GetCurrentStyle(pn)->m_iColsPerPlayer) {
+    if (col < 0 || col >= GAMESTATE->GetCurrentStyle(pn)->cols_per_player_) {
       luaL_error(
           L,
           "Column must be between 1 and %d "
           "(GAMESTATE:GetCurrentStyle(pn):ColumnsPerPlayer()).",
-          GAMESTATE->GetCurrentStyle(pn)->m_iColsPerPlayer);
+          GAMESTATE->GetCurrentStyle(pn)->cols_per_player_);
     }
     return col;
   }
 
   static int step(T* p, lua_State* L) {
-    int col = check_column(L, 1, p->GetPlayerState()->m_PlayerNumber);
+    int col = check_column(L, 1, p->GetPlayerState()->player_number_);
     TapNoteScore tns = Enum::Check<TapNoteScore>(L, 2);
     p->Step(col, tns, true);
     return 0;
   }
 
   static int set_pressed(T* p, lua_State* L) {
-    int col = check_column(L, 1, p->GetPlayerState()->m_PlayerNumber);
+    int col = check_column(L, 1, p->GetPlayerState()->player_number_);
     p->SetPressed(col, true);
     return 0;
   }
 
   static int did_tap_note(T* p, lua_State* L) {
-    int col = check_column(L, 1, p->GetPlayerState()->m_PlayerNumber);
+    int col = check_column(L, 1, p->GetPlayerState()->player_number_);
     TapNoteScore tns = Enum::Check<TapNoteScore>(L, 2);
     bool bright = BArg(3);
     p->DidTapNote(col, tns, bright, true);
@@ -1322,7 +1538,7 @@ class LunaNoteField : public Luna<NoteField> {
   }
 
   static int did_hold_note(T* p, lua_State* L) {
-    int col = check_column(L, 1, p->GetPlayerState()->m_PlayerNumber);
+    int col = check_column(L, 1, p->GetPlayerState()->player_number_);
     HoldNoteScore hns = Enum::Check<HoldNoteScore>(L, 2);
     bool bright = BArg(3);
     p->DidHoldNote(col, hns, bright, true);
@@ -1330,9 +1546,9 @@ class LunaNoteField : public Luna<NoteField> {
   }
 
   static int get_column_actors(T* p, lua_State* L) {
-    lua_createtable(L, p->m_ColumnRenderers.size(), 0);
-    for (size_t i = 0; i < p->m_ColumnRenderers.size(); ++i) {
-      p->m_ColumnRenderers[i].PushSelf(L);
+    lua_createtable(L, p->column_renderers_.size(), 0);
+    for (size_t i = 0; i < p->column_renderers_.size(); ++i) {
+      p->column_renderers_[i].PushSelf(L);
       lua_rawseti(L, -2, i + 1);
     }
     return 1;

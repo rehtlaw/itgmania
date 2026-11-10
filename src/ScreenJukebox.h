@@ -13,12 +13,10 @@ class ScreenJukebox : public ScreenGameplayNormal {
   virtual void Init();
 
   virtual bool Input(const InputEventPlus& input);
-  virtual void HandleScreenMessage(const ScreenMessage SM);
+  virtual void HandleScreenMessage(const ScreenMessage sm);
 
  protected:
-  bool m_bDemonstration;
-
-  const CourseEntry* m_pCourseEntry;
+  bool demonstration_;
 
   void SetSong();
   virtual void InitSongQueues();

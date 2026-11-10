@@ -18,53 +18,53 @@
 #include "ThemeManager.h"
 
 LifeMeterBattery::LifeMeterBattery() {
-  m_iLivesLeft = 4;
-  m_iTrailingLivesLeft = m_iLivesLeft;
+  lives_left_ = 4;
+  trailing_lives_left_ = lives_left_;
 
-  m_soundGainLife.Load(THEME->GetPathS("LifeMeterBattery", "gain"));
-  m_soundLoseLife.Load(THEME->GetPathS("LifeMeterBattery", "lose"), true);
+  sound_gain_life_.Load(THEME->GetPathS("LifeMeterBattery", "gain"));
+  sound_lose_life_.Load(THEME->GetPathS("LifeMeterBattery", "lose"), true);
 }
 
 void LifeMeterBattery::Load(
-    const PlayerState* pPlayerState, PlayerStageStats* pPlayerStageStats) {
-  LifeMeter::Load(pPlayerState, pPlayerStageStats);
+    const PlayerState* player_state, PlayerStageStats* player_stage_stats) {
+  LifeMeter::Load(player_state, player_stage_stats);
 
-  m_iLivesLeft = m_pPlayerState->m_PlayerOptions.GetStage().m_BatteryLives;
-  m_iTrailingLivesLeft = m_iLivesLeft;
+  lives_left_ = player_state_->player_options_.GetStage().battery_lives_;
+  trailing_lives_left_ = lives_left_;
 
-  const std::string sType = "LifeMeterBattery";
-  PlayerNumber pn = pPlayerState->m_PlayerNumber;
+  const std::string type = "LifeMeterBattery";
+  PlayerNumber pn = player_state->player_number_;
 
-  MIN_SCORE_TO_KEEP_LIFE.Load(sType, "MinScoreToKeepLife");
-  MAX_LIVES.Load(sType, "MaxLives");
-  DANGER_THRESHOLD.Load(sType, "DangerThreshold");
-  SUBTRACT_LIVES.Load(sType, "SubtractLives");
-  MINES_SUBTRACT_LIVES.Load(sType, "MinesSubtractLives");
-  HELD_ADD_LIVES.Load(sType, "HeldAddLives");
-  LET_GO_SUBTRACT_LIVES.Load(sType, "LetGoSubtractLives");
-  COURSE_SONG_REWARD_LIVES.Load(sType, "CourseSongRewardLives");
+  MIN_SCORE_TO_KEEP_LIFE.Load(type, "MinScoreToKeepLife");
+  MAX_LIVES.Load(type, "MaxLives");
+  DANGER_THRESHOLD.Load(type, "DangerThreshold");
+  SUBTRACT_LIVES.Load(type, "SubtractLives");
+  MINES_SUBTRACT_LIVES.Load(type, "MinesSubtractLives");
+  HELD_ADD_LIVES.Load(type, "HeldAddLives");
+  LET_GO_SUBTRACT_LIVES.Load(type, "LetGoSubtractLives");
+  COURSE_SONG_REWARD_LIVES.Load(type, "CourseSongRewardLives");
 
-  LIVES_FORMAT.Load(sType, "NumLivesFormat");
+  LIVES_FORMAT.Load(type, "NumLivesFormat");
 
-  bool bPlayerEnabled = GAMESTATE->IsPlayerEnabled(pPlayerState);
+  bool player_enabled = GAMESTATE->IsPlayerEnabled(player_state);
   LuaThreadVariable var(
-      "Player", LuaReference::Create(m_pPlayerState->m_PlayerNumber));
+      "Player", LuaReference::Create(player_state_->player_number_));
 
-  m_sprFrame.Load(THEME->GetPathG(sType, "frame"));
-  this->AddChild(m_sprFrame);
+  spr_frame_.Load(THEME->GetPathG(type, "frame"));
+  this->AddChild(spr_frame_);
 
-  m_sprBattery.Load(THEME->GetPathG(sType, "lives"));
-  m_sprBattery->SetName(ssprintf("BatteryP%i", int(pn + 1)));
-  if (bPlayerEnabled) {
-    ActorUtil::LoadAllCommandsAndSetXY(m_sprBattery, sType);
-    this->AddChild(m_sprBattery);
+  spr_battery_.Load(THEME->GetPathG(type, "lives"));
+  spr_battery_->SetName(ssprintf("BatteryP%i", int(pn + 1)));
+  if (player_enabled) {
+    ActorUtil::LoadAllCommandsAndSetXY(spr_battery_, type);
+    this->AddChild(spr_battery_);
   }
 
-  m_textNumLives.LoadFromFont(THEME->GetPathF(sType, "lives"));
-  m_textNumLives.SetName(ssprintf("NumLivesP%i", int(pn + 1)));
-  if (bPlayerEnabled) {
-    ActorUtil::LoadAllCommandsAndSetXY(m_textNumLives, sType);
-    this->AddChild(&m_textNumLives);
+  text_num_lives_.LoadFromFont(THEME->GetPathF(type, "lives"));
+  text_num_lives_.SetName(ssprintf("NumLivesP%i", int(pn + 1)));
+  if (player_enabled) {
+    ActorUtil::LoadAllCommandsAndSetXY(text_num_lives_, type);
+    this->AddChild(&text_num_lives_);
   }
   // old hardcoded commands:
   /*
@@ -75,32 +75,32 @@ void LifeMeterBattery::Load(
   m_textNumLives.SetY( NUM_Y );
   */
 
-  if (bPlayerEnabled) {
-    m_Percent.Load(
-        pPlayerState, pPlayerStageStats, "LifeMeterBattery Percent", true);
+  if (player_enabled) {
+    percent_.Load(
+        player_state, player_stage_stats, "LifeMeterBattery Percent", true);
     // old hardcoded commands (this is useful, but let the themer decide
     // what they want to do, please -aj)
     // m_Percent.SetZoomX( pn==PLAYER_1 ? 1.0f : -1.0f );
-    this->AddChild(&m_Percent);
+    this->AddChild(&percent_);
   }
 
   Refresh();
 }
 
 void LifeMeterBattery::OnSongEnded() {
-  if (m_pPlayerStageStats->m_bFailed || m_iLivesLeft == 0) {
+  if (player_stage_stats_->failed_ || lives_left_ == 0) {
     return;
   }
 
-  if (m_iLivesLeft < m_pPlayerState->m_PlayerOptions.GetSong().m_BatteryLives) {
-    m_iTrailingLivesLeft = m_iLivesLeft;
-    PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-    const Course* pCourse = GAMESTATE->m_pCurCourse;
+  if (lives_left_ < player_state_->player_options_.GetSong().battery_lives_) {
+    trailing_lives_left_ = lives_left_;
+    PlayerNumber pn = player_state_->player_number_;
+    const Course* course = GAMESTATE->cur_course_;
 
-    if (pCourse &&
-        pCourse->m_vEntries[GAMESTATE->GetCourseSongIndex()].iGainLives > -1) {
-      m_iLivesLeft +=
-          pCourse->m_vEntries[GAMESTATE->GetCourseSongIndex()].iGainLives;
+    if (course &&
+        course->entries_[GAMESTATE->GetCourseSongIndex()].gain_lives_ > -1) {
+      lives_left_ +=
+          course->entries_[GAMESTATE->GetCourseSongIndex()].gain_lives_;
     } else {
       Lua* L = LUA->Get();
       COURSE_SONG_REWARD_LIVES.PushSelf(L);
@@ -108,104 +108,104 @@ void LifeMeterBattery::OnSongEnded() {
       LuaHelpers::Push(L, pn);
       std::string error = "Error running CourseSongRewardLives callback: ";
       LuaHelpers::RunScriptOnStack(L, error, 2, 1, true);
-      m_iLivesLeft += (int)luaL_optnumber(L, -1, 0);
+      lives_left_ += (int)luaL_optnumber(L, -1, 0);
       lua_settop(L, 0);
       LUA->Release(L);
     }
-    m_iLivesLeft = std::min(
-        m_iLivesLeft, m_pPlayerState->m_PlayerOptions.GetSong().m_BatteryLives);
+    lives_left_ = std::min(
+        lives_left_, player_state_->player_options_.GetSong().battery_lives_);
 
-    if (m_iTrailingLivesLeft < m_iLivesLeft) {
-      m_soundGainLife.Play(false);
+    if (trailing_lives_left_ < lives_left_) {
+      sound_gain_life_.Play(false);
     }
   }
 
   Refresh();
 }
 
-void LifeMeterBattery::SubtractLives(int iLives) {
-  if (iLives <= 0) {
+void LifeMeterBattery::SubtractLives(int lives) {
+  if (lives <= 0) {
     return;
   }
 
-  m_iTrailingLivesLeft = m_iLivesLeft;
-  m_iLivesLeft -= iLives;
-  m_soundLoseLife.Play(false);
-  m_textNumLives.PlayCommand("LoseLife");
+  trailing_lives_left_ = lives_left_;
+  lives_left_ -= lives;
+  sound_lose_life_.Play(false);
+  text_num_lives_.PlayCommand("LoseLife");
 
   Refresh();
 }
 
-void LifeMeterBattery::AddLives(int iLives) {
-  if (iLives <= 0) {
+void LifeMeterBattery::AddLives(int lives) {
+  if (lives <= 0) {
     return;
   }
-  if (MAX_LIVES != 0 && m_iLivesLeft >= MAX_LIVES) {
+  if (MAX_LIVES != 0 && lives_left_ >= MAX_LIVES) {
     return;
   }
 
-  m_iTrailingLivesLeft = m_iLivesLeft;
-  m_iLivesLeft += iLives;
-  m_soundGainLife.Play(false);
-  m_textNumLives.PlayCommand("GainLife");
+  trailing_lives_left_ = lives_left_;
+  lives_left_ += lives;
+  sound_gain_life_.Play(false);
+  text_num_lives_.PlayCommand("GainLife");
 
   Refresh();
 }
 
-void LifeMeterBattery::ChangeLives(int iLifeDiff) {
-  if (iLifeDiff < 0) {
-    SubtractLives(std::abs(iLifeDiff));
-  } else if (iLifeDiff > 0) {
-    AddLives(iLifeDiff);
+void LifeMeterBattery::ChangeLives(int life_diff) {
+  if (life_diff < 0) {
+    SubtractLives(std::abs(life_diff));
+  } else if (life_diff > 0) {
+    AddLives(life_diff);
   }
 }
 
 void LifeMeterBattery::ChangeLife(TapNoteScore score) {
-  if (m_iLivesLeft == 0) {
+  if (lives_left_ == 0) {
     return;
   }
 
-  bool bSubtract = false;
+  bool subtract = false;
   // this probably doesn't handle hold checkpoints. -aj
   if (score == TNS_HitMine && MINES_SUBTRACT_LIVES > 0) {
     SubtractLives(MINES_SUBTRACT_LIVES);
-    bSubtract = true;
+    subtract = true;
   } else {
     if (score < MIN_SCORE_TO_KEEP_LIFE && score > TNS_CheckpointMiss &&
         SUBTRACT_LIVES > 0) {
       SubtractLives(SUBTRACT_LIVES);
-      bSubtract = true;
+      subtract = true;
     }
   }
-  BroadcastLifeChanged(bSubtract);
+  BroadcastLifeChanged(subtract);
 }
 
 void LifeMeterBattery::ChangeLife(HoldNoteScore score, TapNoteScore tscore) {
-  if (m_iLivesLeft == 0) {
+  if (lives_left_ == 0) {
     return;
   }
 
-  bool bSubtract = false;
+  bool subtract = false;
   if (score == HNS_Held && HELD_ADD_LIVES > 0) {
     AddLives(HELD_ADD_LIVES);
   }
   if (score == HNS_LetGo && LET_GO_SUBTRACT_LIVES > 0) {
     SubtractLives(LET_GO_SUBTRACT_LIVES);
-    bSubtract = true;
+    subtract = true;
   }
-  BroadcastLifeChanged(bSubtract);
+  BroadcastLifeChanged(subtract);
 }
 
 void LifeMeterBattery::SetLife(float value) {
   int new_lives = static_cast<int>(value);
-  bool lost = (new_lives < m_iLivesLeft);
-  m_iLivesLeft = new_lives;
+  bool lost = (new_lives < lives_left_);
+  lives_left_ = new_lives;
   BroadcastLifeChanged(lost);
 }
 
 void LifeMeterBattery::BroadcastLifeChanged(bool lost_life) {
   Message msg("LifeChanged");
-  msg.SetParam("Player", m_pPlayerState->m_PlayerNumber);
+  msg.SetParam("Player", player_state_->player_number_);
   msg.SetParam("LifeMeter", LuaReference::CreateFromPush(*this));
   msg.SetParam("LivesLeft", GetLivesLeft());
   msg.SetParam("LostLife", lost_life);
@@ -216,50 +216,42 @@ void LifeMeterBattery::HandleTapScoreNone() {
   // do nothing
 }
 
-void LifeMeterBattery::ChangeLife(float fDeltaLifePercent) {}
+void LifeMeterBattery::ChangeLife(float delta_life_percent) {}
 
 bool LifeMeterBattery::IsInDanger() const {
-  return m_iLivesLeft < DANGER_THRESHOLD;
+  return lives_left_ < DANGER_THRESHOLD;
 }
 
 bool LifeMeterBattery::IsHot() const {
-  return m_iLivesLeft ==
-         m_pPlayerState->m_PlayerOptions.GetSong().m_BatteryLives;
+  return lives_left_ == player_state_->player_options_.GetSong().battery_lives_;
 }
 
-bool LifeMeterBattery::IsFailing() const { return m_iLivesLeft == 0; }
+bool LifeMeterBattery::IsFailing() const { return lives_left_ == 0; }
 
 float LifeMeterBattery::GetLife() const {
-  if (!m_pPlayerState->m_PlayerOptions.GetSong().m_BatteryLives) {
+  if (!player_state_->player_options_.GetSong().battery_lives_) {
     return 1;
   }
 
-  return float(m_iLivesLeft) /
-         m_pPlayerState->m_PlayerOptions.GetSong().m_BatteryLives;
-}
-int LifeMeterBattery::GetRemainingLives() const {
-  if (!m_pPlayerState->m_PlayerOptions.GetSong().m_BatteryLives) {
-    return 1;
-  }
-
-  return m_iLivesLeft;
+  return float(lives_left_) /
+         player_state_->player_options_.GetSong().battery_lives_;
 }
 void LifeMeterBattery::Refresh() {
-  m_textNumLives.SetText(
-      ssprintf(LIVES_FORMAT.GetValue().c_str(), m_iLivesLeft));
-  if (m_iLivesLeft < 0) {
+  text_num_lives_.SetText(
+      ssprintf(LIVES_FORMAT.GetValue().c_str(), lives_left_));
+  if (lives_left_ < 0) {
     // hide text to avoid showing -1
-    m_textNumLives.SetVisible(false);
+    text_num_lives_.SetVisible(false);
   }
   // update m_sprBattery
 }
 
 int LifeMeterBattery::GetTotalLives() {
-  return m_pPlayerState->m_PlayerOptions.GetSong().m_BatteryLives;
+  return player_state_->player_options_.GetSong().battery_lives_;
 }
 
-void LifeMeterBattery::Update(float fDeltaTime) {
-  LifeMeter::Update(fDeltaTime);
+void LifeMeterBattery::Update(float delta_time) {
+  LifeMeter::Update(delta_time);
 }
 
 // lua start

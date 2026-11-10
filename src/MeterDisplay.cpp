@@ -18,79 +18,79 @@ REGISTER_ACTOR_CLASS(SongMeterDisplay);
 MeterDisplay::MeterDisplay() {}
 
 void MeterDisplay::Load(
-    std::string sStreamPath, float fStreamWidth, std::string sTipPath) {
-  m_sprStream.Load(sStreamPath);
-  this->AddChild(m_sprStream);
+    std::string stream_path, float stream_width, std::string tip_path) {
+  spr_stream_.Load(stream_path);
+  this->AddChild(spr_stream_);
 
-  m_sprTip.Load(sTipPath);
-  this->AddChild(m_sprTip);
+  spr_tip_.Load(tip_path);
+  this->AddChild(spr_tip_);
 
-  SetStreamWidth(fStreamWidth);
+  SetStreamWidth(stream_width);
   SetPercent(0.5f);
 }
 
-void MeterDisplay::LoadFromNode(const XNode* pNode) {
+void MeterDisplay::LoadFromNode(const XNode* node) {
   LOG->Trace(
-      "MeterDisplay::LoadFromNode(%s)", ActorUtil::GetWhere(pNode).c_str());
+      "MeterDisplay::LoadFromNode(%s)", ActorUtil::GetWhere(node).c_str());
 
-  const XNode* pStream = pNode->GetChild("Stream");
-  if (pStream == nullptr) {
+  const XNode* stream = node->GetChild("Stream");
+  if (stream == nullptr) {
     LuaHelpers::ReportScriptErrorFmt(
         "%s: MeterDisplay: missing the \"Stream\" attribute",
-        ActorUtil::GetWhere(pNode).c_str());
+        ActorUtil::GetWhere(node).c_str());
     return;
   }
-  m_sprStream.LoadActorFromNode(pStream, this);
-  m_sprStream->SetName("Stream");
+  spr_stream_.LoadActorFromNode(stream, this);
+  spr_stream_->SetName("Stream");
   // LOAD_ALL_COMMANDS( m_sprStream );
-  this->AddChild(m_sprStream);
+  this->AddChild(spr_stream_);
 
-  const XNode* pChild = pNode->GetChild("Tip");
-  if (pChild != nullptr) {
-    m_sprTip.LoadActorFromNode(pChild, this);
-    m_sprTip->SetName("Tip");
+  const XNode* child = node->GetChild("Tip");
+  if (child != nullptr) {
+    spr_tip_.LoadActorFromNode(child, this);
+    spr_tip_->SetName("Tip");
     // LOAD_ALL_COMMANDS( m_sprTip );
-    this->AddChild(m_sprTip);
+    this->AddChild(spr_tip_);
   }
 
-  float fStreamWidth = 0;
-  pNode->GetAttrValue("StreamWidth", fStreamWidth);
-  SetStreamWidth(fStreamWidth);
+  float stream_width = 0;
+  node->GetAttrValue("StreamWidth", stream_width);
+  SetStreamWidth(stream_width);
 
   SetPercent(0.5f);
 
-  ActorFrame::LoadFromNode(pNode);
+  ActorFrame::LoadFromNode(node);
 }
 
-void MeterDisplay::SetPercent(float fPercent) {
-  ASSERT(fPercent >= 0 && fPercent <= 1);
+void MeterDisplay::SetPercent(float percent) {
+  ASSERT(percent >= 0 && percent <= 1);
 
-  m_sprStream->SetCropRight(1 - fPercent);
+  spr_stream_->SetCropRight(1 - percent);
 
-  if (m_sprTip.IsLoaded()) {
-    m_sprTip->SetX(
-        SCALE(fPercent, 0.f, 1.f, -m_fStreamWidth / 2, m_fStreamWidth / 2));
+  if (spr_tip_.IsLoaded()) {
+    spr_tip_->SetX(
+        SCALE(percent, 0.f, 1.f, -stream_width_ / 2, stream_width_ / 2));
   }
 }
 
-void MeterDisplay::SetStreamWidth(float fStreamWidth) {
-  m_fStreamWidth = fStreamWidth;
-  m_sprStream->SetZoomX(m_fStreamWidth / m_sprStream->GetUnzoomedWidth());
+void MeterDisplay::SetStreamWidth(float stream_width) {
+  stream_width_ = stream_width;
+  spr_stream_->SetZoomX(stream_width_ / spr_stream_->GetUnzoomedWidth());
 }
 
-void SongMeterDisplay::Update(float fDeltaTime) {
-  if (GAMESTATE->m_pCurSong) {
-    float fSongStartSeconds = GAMESTATE->m_pCurSong->GetFirstSecond();
-    float fSongEndSeconds = GAMESTATE->m_pCurSong->GetLastSecond();
-    float fPercentPositionSong = SCALE(
-        GAMESTATE->m_Position.m_fMusicSeconds, fSongStartSeconds,
-        fSongEndSeconds, 0.0f, 1.0f);
-    rage_clamp(fPercentPositionSong, 0, 1);
+void SongMeterDisplay::Update(float delta_time) {
+  if (GAMESTATE->cur_song_) {
+    float song_start_seconds = GAMESTATE->cur_song_->GetFirstSecond();
+    float song_end_seconds = GAMESTATE->cur_song_->GetLastSecond();
+    float percent_position_song = SCALE(
+        GAMESTATE->position_.music_seconds_, song_start_seconds,
+        song_end_seconds, 0.0f, 1.0f);
+    rage_clamp(percent_position_song, 0, 1);
 
-    SetPercent(fPercentPositionSong);
+    SetPercent(percent_position_song);
   }
 
-  MeterDisplay::Update(fDeltaTime);
+  MeterDisplay::Update(delta_time);
 }
 
 // lua start

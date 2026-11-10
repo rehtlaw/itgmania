@@ -14,53 +14,6 @@
 
 static Preference<std::string> g_sIgnoredDialogs("IgnoredDialogs", "");
 
-DialogDriver* MakeDialogDriver() {
-  std::string sDrivers = "win32,cocoa,null";
-  std::vector<std::string> asDriversToTry;
-  split(sDrivers, ",", asDriversToTry, true);
-
-  ASSERT(asDriversToTry.size() != 0);
-
-  std::string sDriver;
-  DialogDriver* pRet = nullptr;
-
-  for (unsigned i = 0; pRet == nullptr && i < asDriversToTry.size(); ++i) {
-    sDriver = asDriversToTry[i];
-
-#ifdef USE_DIALOG_DRIVER_COCOA
-    if (!CompareNoCase(asDriversToTry[i], "Cocoa")) {
-      pRet = new DialogDriver_MacOSX;
-    }
-#endif
-#ifdef USE_DIALOG_DRIVER_WIN32
-    if (!CompareNoCase(asDriversToTry[i], "Win32")) {
-      pRet = new DialogDriver_Win32;
-    }
-#endif
-#ifdef USE_DIALOG_DRIVER_NULL
-    if (!CompareNoCase(asDriversToTry[i], "Null")) {
-      pRet = new DialogDriver_Null;
-    }
-#endif
-
-    if (pRet == nullptr) {
-      continue;
-    }
-
-    std::string sError = pRet->Init();
-    if (sError != "") {
-      if (LOG) {
-        LOG->Info(
-            "Couldn't load driver %s: %s", asDriversToTry[i].c_str(),
-            sError.c_str());
-      }
-      RageUtil::SafeDelete(pRet);
-    }
-  }
-
-  return pRet;
-}
-
 static DialogDriver* g_pImpl = nullptr;
 static DialogDriver_Null g_NullDriver;
 static bool g_bWindowed =
@@ -84,71 +37,71 @@ void Dialog::Shutdown() {
   g_pImpl = nullptr;
 }
 
-static bool MessageIsIgnored(std::string sID) {
-  std::vector<std::string> asList;
-  split(g_sIgnoredDialogs, ",", asList);
-  for (unsigned i = 0; i < asList.size(); ++i) {
-    if (!CompareNoCase(sID, asList[i])) {
+static bool MessageIsIgnored(std::string id) {
+  std::vector<std::string> list;
+  split(g_sIgnoredDialogs, ",", list);
+  for (unsigned i = 0; i < list.size(); ++i) {
+    if (!CompareNoCase(id, list[i])) {
       return true;
     }
   }
   return false;
 }
 
-void Dialog::IgnoreMessage(std::string sID) {
+void Dialog::IgnoreMessage(std::string id) {
   // We can't ignore messages before PREFSMAN is around.
   if (PREFSMAN == nullptr) {
-    if (sID != "" && LOG) {
+    if (id != "" && LOG) {
       LOG->Warn(
           "Dialog: message \"%s\" set ID too early for ignorable messages",
-          sID.c_str());
+          id.c_str());
     }
     return;
   }
 
-  if (sID == "") {
+  if (id == "") {
     return;
   }
 
-  if (MessageIsIgnored(sID)) {
+  if (MessageIsIgnored(id)) {
     return;
   }
 
-  std::vector<std::string> asList;
-  split(g_sIgnoredDialogs, ",", asList);
-  asList.push_back(sID);
-  g_sIgnoredDialogs.Set(join(",", asList));
+  std::vector<std::string> list;
+  split(g_sIgnoredDialogs, ",", list);
+  list.push_back(id);
+  g_sIgnoredDialogs.Set(join(",", list));
   PREFSMAN->SavePrefsToDisk();
 }
 
-void Dialog::Error(std::string sMessage, std::string sID) {
+void Dialog::Error(std::string message, std::string id) {
   Dialog::Init();
 
   if (LOG) {
-    LOG->Trace("Dialog: \"%s\" [%s]", sMessage.c_str(), sID.c_str());
+    LOG->Trace("Dialog: \"%s\" [%s]", message.c_str(), id.c_str());
   }
 
-  if (sID != "" && MessageIsIgnored(sID)) {
+  if (id != "" && MessageIsIgnored(id)) {
     return;
   }
 
   RageThread::SetIsShowingDialog(true);
 
-  g_pImpl->Error(sMessage, sID);
+  g_pImpl->Error(message, id);
 
   RageThread::SetIsShowingDialog(false);
 }
 
-void Dialog::SetWindowed(bool bWindowed) { g_bWindowed = bWindowed; }
+void Dialog::SetWindowed(bool windowed) { g_bWindowed = windowed; }
 
-void Dialog::OK(std::string sMessage, std::string sID) {
+void Dialog::OK(std::string message, std::string id) {
   Dialog::Init();
 
   if (LOG) {
-    LOG->Trace("Dialog: \"%s\" [%s]", sMessage.c_str(), sID.c_str());
+    LOG->Trace("Dialog: \"%s\" [%s]", message.c_str(), id.c_str());
   }
 
-  if (sID != "" && MessageIsIgnored(sID)) {
+  if (id != "" && MessageIsIgnored(id)) {
     return;
   }
 
@@ -156,23 +109,23 @@ void Dialog::OK(std::string sMessage, std::string sID) {
 
   // only show Dialog if windowed
   if (DialogsEnabled()) {
-    g_pImpl->OK(sMessage, sID);  // call derived version
+    g_pImpl->OK(message, id);  // call derived version
   } else {
-    g_NullDriver.OK(sMessage, sID);
+    g_NullDriver.OK(message, id);
   }
 
   RageThread::SetIsShowingDialog(false);
 }
 
-Dialog::Result Dialog::OKCancel(std::string sMessage, std::string sID) {
+Dialog::Result Dialog::AbortRetryIgnore(std::string message, std::string id) {
   Dialog::Init();
 
   if (LOG) {
-    LOG->Trace("Dialog: \"%s\" [%s]", sMessage.c_str(), sID.c_str());
+    LOG->Trace("Dialog: \"%s\" [%s]", message.c_str(), id.c_str());
   }
 
-  if (sID != "" && MessageIsIgnored(sID)) {
-    return g_NullDriver.OKCancel(sMessage, sID);
+  if (id != "" && MessageIsIgnored(id)) {
+    return g_NullDriver.AbortRetryIgnore(message, id);
   }
 
   RageThread::SetIsShowingDialog(true);
@@ -180,35 +133,9 @@ Dialog::Result Dialog::OKCancel(std::string sMessage, std::string sID) {
   // only show Dialog if windowed
   Dialog::Result ret;
   if (DialogsEnabled()) {
-    ret = g_pImpl->OKCancel(sMessage, sID);  // call derived version
+    ret = g_pImpl->AbortRetryIgnore(message, id);  // call derived version
   } else {
-    ret = g_NullDriver.OKCancel(sMessage, sID);
-  }
-
-  RageThread::SetIsShowingDialog(false);
-
-  return ret;
-}
-
-Dialog::Result Dialog::AbortRetryIgnore(std::string sMessage, std::string sID) {
-  Dialog::Init();
-
-  if (LOG) {
-    LOG->Trace("Dialog: \"%s\" [%s]", sMessage.c_str(), sID.c_str());
-  }
-
-  if (sID != "" && MessageIsIgnored(sID)) {
-    return g_NullDriver.AbortRetryIgnore(sMessage, sID);
-  }
-
-  RageThread::SetIsShowingDialog(true);
-
-  // only show Dialog if windowed
-  Dialog::Result ret;
-  if (DialogsEnabled()) {
-    ret = g_pImpl->AbortRetryIgnore(sMessage, sID);  // call derived version
-  } else {
-    ret = g_NullDriver.AbortRetryIgnore(sMessage, sID);
+    ret = g_NullDriver.AbortRetryIgnore(message, id);
   }
 
   RageThread::SetIsShowingDialog(false);
@@ -216,15 +143,15 @@ Dialog::Result Dialog::AbortRetryIgnore(std::string sMessage, std::string sID) {
   return ret;
 }
 
-Dialog::Result Dialog::AbortRetry(std::string sMessage, std::string sID) {
+Dialog::Result Dialog::AbortRetry(std::string message, std::string id) {
   Dialog::Init();
 
   if (LOG) {
-    LOG->Trace("Dialog: \"%s\" [%s]", sMessage.c_str(), sID.c_str());
+    LOG->Trace("Dialog: \"%s\" [%s]", message.c_str(), id.c_str());
   }
 
-  if (sID != "" && MessageIsIgnored(sID)) {
-    return g_NullDriver.AbortRetry(sMessage, sID);
+  if (id != "" && MessageIsIgnored(id)) {
+    return g_NullDriver.AbortRetry(message, id);
   }
 
   RageThread::SetIsShowingDialog(true);
@@ -232,35 +159,9 @@ Dialog::Result Dialog::AbortRetry(std::string sMessage, std::string sID) {
   // only show Dialog if windowed
   Dialog::Result ret;
   if (DialogsEnabled()) {
-    ret = g_pImpl->AbortRetry(sMessage, sID);  // call derived version
+    ret = g_pImpl->AbortRetry(message, id);  // call derived version
   } else {
-    ret = g_NullDriver.AbortRetry(sMessage, sID);
-  }
-
-  RageThread::SetIsShowingDialog(false);
-
-  return ret;
-}
-
-Dialog::Result Dialog::YesNo(std::string sMessage, std::string sID) {
-  Dialog::Init();
-
-  if (LOG) {
-    LOG->Trace("Dialog: \"%s\" [%s]", sMessage.c_str(), sID.c_str());
-  }
-
-  if (sID != "" && MessageIsIgnored(sID)) {
-    return g_NullDriver.YesNo(sMessage, sID);
-  }
-
-  RageThread::SetIsShowingDialog(true);
-
-  // only show Dialog if windowed
-  Dialog::Result ret;
-  if (DialogsEnabled()) {
-    ret = g_pImpl->YesNo(sMessage, sID);  // call derived version
-  } else {
-    ret = g_NullDriver.YesNo(sMessage, sID);
+    ret = g_NullDriver.AbortRetry(message, id);
   }
 
   RageThread::SetIsShowingDialog(false);

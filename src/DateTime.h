@@ -6,17 +6,10 @@
 
 #include "EnumHelper.h"
 
-int StringToDayInYear(std::string sDayInYear);
-
 /** @brief The number of days we check for previously. */
 const int NUM_LAST_DAYS = 7;
 /** @brief The number of weeks we check for previously. */
 const int NUM_LAST_WEEKS = 52;
-/**
- * @brief The number of days that are in a year.
- *
- * This is set up to be a maximum for leap years. */
-const int DAYS_IN_YEAR = 366;
 /**
  * @brief The number of hours in a day. */
 const int HOURS_IN_DAY = 24;
@@ -32,25 +25,24 @@ enum Month {
   Month_Invalid   /**< There should be no month at this point. */
 };
 
-std::string DayInYearToString(int iDayInYearIndex);
-std::string LastDayToString(int iLastDayIndex);
-std::string LastDayToLocalizedString(int iLastDayIndex);
-std::string DayOfWeekToString(int iDayOfWeekIndex);
-std::string DayOfWeekToLocalizedString(int iDayOfWeekIndex);
-std::string HourInDayToString(int iHourIndex);
-std::string HourInDayToLocalizedString(int iHourIndex);
+std::string LastDayToString(int last_day_index);
+std::string LastDayToLocalizedString(int last_day_index);
+std::string DayOfWeekToString(int day_of_week_index);
+std::string DayOfWeekToLocalizedString(int day_of_week_index);
+std::string HourInDayToString(int hour_index);
+std::string HourInDayToLocalizedString(int hour_index);
 const std::string& MonthToString(Month month);
 const std::string& MonthToLocalizedString(Month month);
-std::string LastWeekToString(int iLastWeekIndex);
-std::string LastWeekToLocalizedString(int iLastWeekIndex);
+std::string LastWeekToString(int last_week_index);
+std::string LastWeekToLocalizedString(int last_week_index);
 LuaDeclareType(Month);
 
-tm AddDays(tm start, int iDaysToMove);
+tm AddDays(tm start, int days_to_move);
 tm GetYesterday(tm start);
 int GetDayOfWeek(tm time);
 tm GetNextSunday(tm start);
 
-tm GetDayInYearAndYear(int iDayInYearIndex, int iYear);
+tm GetDayInYearAndYear(int day_in_year_index, int year);
 
 /** @brief A standard way of determining the date and the time. */
 struct DateTime {
@@ -58,17 +50,17 @@ struct DateTime {
    * @brief The number of seconds after the minute.
    *
    * Valid values are [0, 59]. */
-  int tm_sec;
+  int tm_sec_;
   /**
    * @brief The number of minutes after the hour.
    *
    * Valid values are [0, 59]. */
-  int tm_min;
+  int tm_min_;
   /**
    * @brief The number of hours since midnight (or 0000 hours).
    *
    * Valid values are [0, 23]. */
-  int tm_hour;
+  int tm_hour_;
   /**
    * @brief The specified day of the current month.
    *
@@ -76,14 +68,14 @@ struct DateTime {
    *
    * XXX: Is it possible to set an illegal date through here,
    * such as day 30 of February? -Wolfman2000 */
-  int tm_mday;
+  int tm_mday_;
   /**
    * @brief The number of months since January.
    *
    * Valid values are [0, 11]. */
-  int tm_mon;
+  int tm_mon_;
   /** @brief The number of years since the year 1900. */
-  int tm_year;
+  int tm_year_;
 
   /** @brief Set up a default date and time. */
   DateTime();
@@ -110,20 +102,6 @@ struct DateTime {
    * @param other the other DateTime to check.
    * @return true if this is not equal to the other time, or false otherwise. */
   bool operator!=(const DateTime& other) const;
-  /**
-   * @brief Determine if this DateTime is less than or equal to some other time.
-   * @param other the other DateTime to check.
-   * @return true if this is less than or equal to the other time, or false
-   * otherwise. */
-  bool operator<=(const DateTime& other) const;
-
-  /**
-   * @brief Determine if this DateTime is greater than or equal to some other
-   * time.
-   * @param other the other DateTime to check.
-   * @return true if this is greater than or equal to the other time, or false
-   * otherwise. */
-  bool operator>=(const DateTime& other) const;
 
   /**
    * @brief Retrieve the current date and time.
@@ -148,7 +126,7 @@ struct DateTime {
    *
    * @param sDateTime the string to attempt to convert.
    * @return true if the conversion worked, or false otherwise. */
-  bool FromString(const std::string sDateTime);
+  bool FromString(const std::string date_time);
 };
 
 #endif

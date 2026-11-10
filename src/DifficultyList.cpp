@@ -34,7 +34,7 @@ inline constexpr int MAX_METERS =
 REGISTER_ACTOR_CLASS(StepsDisplayList);
 
 StepsDisplayList::StepsDisplayList() {
-  m_bShown = true;
+  shown_ = true;
 
   FOREACH_ENUM(PlayerNumber, pn) {
     SubscribeToMessage(
@@ -46,30 +46,28 @@ StepsDisplayList::StepsDisplayList() {
 
 StepsDisplayList::~StepsDisplayList() {}
 
-void StepsDisplayList::LoadFromNode(const XNode* pNode) {
-  ActorFrame::LoadFromNode(pNode);
+void StepsDisplayList::LoadFromNode(const XNode* node) {
+  ActorFrame::LoadFromNode(node);
 
-  if (m_sName.empty()) {
+  if (name_.empty()) {
     LuaHelpers::ReportScriptError("StepsDisplayList must have a Name");
     return;
   }
 
-  ITEMS_SPACING_Y.Load(m_sName, "ItemsSpacingY");
-  NUM_SHOWN_ITEMS.Load(m_sName, "NumShownItems");
-  CAPITALIZE_DIFFICULTY_NAMES.Load(m_sName, "CapitalizeDifficultyNames");
-  MOVE_COMMAND.Load(m_sName, "MoveCommand");
+  ITEMS_SPACING_Y.Load(name_, "ItemsSpacingY");
+  NUM_SHOWN_ITEMS.Load(name_, "NumShownItems");
+  MOVE_COMMAND.Load(name_, "MoveCommand");
 
-  m_Lines.resize(MAX_METERS);
-  m_CurSong = nullptr;
+  lines_.resize(MAX_METERS);
 
   FOREACH_ENUM(PlayerNumber, pn) {
-    const XNode* pChild = pNode->GetChild(ssprintf("CursorP%i", pn + 1));
-    if (pChild == nullptr) {
+    const XNode* child = node->GetChild(ssprintf("CursorP%i", pn + 1));
+    if (child == nullptr) {
       LuaHelpers::ReportScriptErrorFmt(
           "%s: StepsDisplayList: missing the node \"CursorP%d\"",
-          ActorUtil::GetWhere(pNode).c_str(), pn + 1);
+          ActorUtil::GetWhere(node).c_str(), pn + 1);
     } else {
-      m_Cursors[pn].LoadActorFromNode(pChild, this);
+      cursors_[pn].LoadActorFromNode(child, this);
     }
 
     /* Hack: we need to tween cursors both up to down (cursor motion) and
@@ -79,23 +77,23 @@ void StepsDisplayList::LoadFromNode(const XNode* pNode) {
      * invisible or partially invisible.  So, do them in separate tweening
      * stacks.  This means the Cursor command can't change diffuse colors; I
      * think we do need a diffuse color stack ... */
-    pChild = pNode->GetChild(ssprintf("CursorP%iFrame", pn + 1));
-    if (pChild == nullptr) {
+    child = node->GetChild(ssprintf("CursorP%iFrame", pn + 1));
+    if (child == nullptr) {
       LuaHelpers::ReportScriptErrorFmt(
           "%s: StepsDisplayList: missing the node \"CursorP%dFrame\"",
-          ActorUtil::GetWhere(pNode).c_str(), pn + 1);
+          ActorUtil::GetWhere(node).c_str(), pn + 1);
     } else {
-      m_CursorFrames[pn].LoadFromNode(pChild);
-      m_CursorFrames[pn].AddChild(m_Cursors[pn]);
-      this->AddChild(&m_CursorFrames[pn]);
+      cursor_frames_[pn].LoadFromNode(child);
+      cursor_frames_[pn].AddChild(cursors_[pn]);
+      this->AddChild(&cursor_frames_[pn]);
     }
   }
 
-  for (unsigned m = 0; m < m_Lines.size(); ++m) {
+  for (unsigned m = 0; m < lines_.size(); ++m) {
     // todo: Use Row1, Row2 for names? also m_sName+"Row" -aj
-    m_Lines[m].m_Meter.SetName("Row");
-    m_Lines[m].m_Meter.Load("StepsDisplayListRow", nullptr);
-    this->AddChild(&m_Lines[m].m_Meter);
+    lines_[m].meter_.SetName("Row");
+    lines_[m].meter_.Load("StepsDisplayListRow", nullptr);
+    this->AddChild(&lines_[m].meter_);
   }
 
   UpdatePositions();
@@ -103,17 +101,17 @@ void StepsDisplayList::LoadFromNode(const XNode* pNode) {
 }
 
 int StepsDisplayList::GetCurrentRowIndex(PlayerNumber pn) const {
-  Difficulty ClosestDifficulty = GAMESTATE->GetClosestShownDifficulty(pn);
+  Difficulty closest_difficulty = GAMESTATE->GetClosestShownDifficulty(pn);
 
-  for (unsigned i = 0; i < m_Rows.size(); i++) {
-    const Row& row = m_Rows[i];
+  for (unsigned i = 0; i < rows_.size(); i++) {
+    const Row& row = rows_[i];
 
-    if (GAMESTATE->m_pCurSteps[pn] == nullptr) {
-      if (row.m_dc == ClosestDifficulty) {
+    if (GAMESTATE->cur_steps_[pn] == nullptr) {
+      if (row.dc_ == closest_difficulty) {
         return i;
       }
     } else {
-      if (GAMESTATE->m_pCurSteps[pn].Get() == row.m_Steps) {
+      if (GAMESTATE->cur_steps_[pn].Get() == row.steps_) {
         return i;
       }
     }
@@ -124,8 +122,8 @@ int StepsDisplayList::GetCurrentRowIndex(PlayerNumber pn) const {
 
 // Update m_fY and m_bHidden[].
 void StepsDisplayList::UpdatePositions() {
-  int iCurrentRow[NUM_PLAYERS];
-  FOREACH_HumanPlayer(p) iCurrentRow[p] = GetCurrentRowIndex(p);
+  int current_row[NUM_PLAYERS];
+  FOREACH_HumanPlayer(p) current_row[p] = GetCurrentRowIndex(p);
 
   const int total = NUM_SHOWN_ITEMS;
   const int halfsize = total / 2;
@@ -134,30 +132,30 @@ void StepsDisplayList::UpdatePositions() {
 
   // Choices for each player. If only one player is active, it's the same for
   // both.
-  int P1Choice = GAMESTATE->IsHumanPlayer(PLAYER_1)   ? iCurrentRow[PLAYER_1]
-                 : GAMESTATE->IsHumanPlayer(PLAYER_2) ? iCurrentRow[PLAYER_2]
-                                                      : 0;
-  int P2Choice = GAMESTATE->IsHumanPlayer(PLAYER_2)   ? iCurrentRow[PLAYER_2]
-                 : GAMESTATE->IsHumanPlayer(PLAYER_1) ? iCurrentRow[PLAYER_1]
-                                                      : 0;
+  int p1_choice = GAMESTATE->IsHumanPlayer(PLAYER_1)   ? current_row[PLAYER_1]
+                  : GAMESTATE->IsHumanPlayer(PLAYER_2) ? current_row[PLAYER_2]
+                                                       : 0;
+  int p2_choice = GAMESTATE->IsHumanPlayer(PLAYER_2)   ? current_row[PLAYER_2]
+                  : GAMESTATE->IsHumanPlayer(PLAYER_1) ? current_row[PLAYER_1]
+                                                       : 0;
 
-  std::vector<Row>& Rows = m_Rows;
+  std::vector<Row>& rows = rows_;
 
-  const bool BothPlayersActivated =
+  const bool both_players_activated =
       GAMESTATE->IsHumanPlayer(PLAYER_1) && GAMESTATE->IsHumanPlayer(PLAYER_2);
-  if (!BothPlayersActivated) {
+  if (!both_players_activated) {
     // Simply center the cursor.
-    first_start = std::max(P1Choice - halfsize, 0);
+    first_start = std::max(p1_choice - halfsize, 0);
     first_end = first_start + total;
     second_start = second_end = first_end;
   } else {
     // First half:
-    const int earliest = std::min(P1Choice, P2Choice);
+    const int earliest = std::min(p1_choice, p2_choice);
     first_start = std::max(earliest - halfsize / 2, 0);
     first_end = first_start + halfsize;
 
     // Second half:
-    const int latest = std::max(P1Choice, P2Choice);
+    const int latest = std::max(p1_choice, p2_choice);
 
     second_start = std::max(latest - halfsize / 2, 0);
 
@@ -167,14 +165,14 @@ void StepsDisplayList::UpdatePositions() {
     second_end = second_start + halfsize;
   }
 
-  first_end = std::min(first_end, (int)Rows.size());
-  second_end = std::min(second_end, (int)Rows.size());
+  first_end = std::min(first_end, (int)rows.size());
+  second_end = std::min(second_end, (int)rows.size());
 
   /* If less than total (and Rows.size()) are displayed, fill in the empty
    * space intelligently. */
   for (;;) {
     const int sum = (first_end - first_start) + (second_end - second_start);
-    if (sum >= (int)Rows.size() || sum >= total) {
+    if (sum >= (int)rows.size() || sum >= total) {
       break;  // nothing more to display, or no room
     }
 
@@ -186,7 +184,7 @@ void StepsDisplayList::UpdatePositions() {
     // Otherwise, expand either end.
     else if (first_start > 0) {
       first_start--;
-    } else if (second_end < (int)Rows.size()) {
+    } else if (second_end < (int)rows.size()) {
       second_end++;
     } else {
       FAIL_M("Do we have room to grow, or don't we?");
@@ -194,169 +192,119 @@ void StepsDisplayList::UpdatePositions() {
   }
 
   int pos = 0;
-  for (int i = 0; i < (int)Rows.size(); i++)  // foreach row
+  for (int i = 0; i < (int)rows.size(); i++)  // foreach row
   {
-    float ItemPosition;
+    float item_position;
     if (i < first_start) {
-      ItemPosition = -0.5f;
+      item_position = -0.5f;
     } else if (i < first_end) {
-      ItemPosition = (float)pos++;
+      item_position = (float)pos++;
     } else if (i < second_start) {
-      ItemPosition = halfsize - 0.5f;
+      item_position = halfsize - 0.5f;
     } else if (i < second_end) {
-      ItemPosition = (float)pos++;
+      item_position = (float)pos++;
     } else {
-      ItemPosition = (float)total - 0.5f;
+      item_position = (float)total - 0.5f;
     }
 
-    Row& row = Rows[i];
+    Row& row = rows[i];
 
-    float fY = ITEMS_SPACING_Y * ItemPosition;
-    row.m_fY = fY;
-    row.m_bHidden = i < first_start || (i >= first_end && i < second_start) ||
-                    i >= second_end;
+    float y = ITEMS_SPACING_Y * item_position;
+    row.y_ = y;
+    row.hidden_ = i < first_start || (i >= first_end && i < second_start) ||
+                  i >= second_end;
   }
 }
 
 void StepsDisplayList::PositionItems() {
   for (size_t i = 0; i < MAX_METERS; ++i) {
-    bool bUnused = (i >= m_Rows.size());
-    m_Lines[i].m_Meter.SetVisible(!bUnused);
+    bool unused = (i >= rows_.size());
+    lines_[i].meter_.SetVisible(!unused);
   }
 
-  for (size_t m = 0; m < m_Rows.size(); ++m) {
-    Row& row = m_Rows[m];
-    bool bHidden = row.m_bHidden;
-    if (!m_bShown) {
-      bHidden = true;
+  for (size_t m = 0; m < rows_.size(); ++m) {
+    Row& row = rows_[m];
+    bool hidden = row.hidden_;
+    if (!shown_) {
+      hidden = true;
     }
 
-    const float fDiffuseAlpha = bHidden ? 0.0f : 1.0f;
-    if (m_Lines[m].m_Meter.GetDestY() != row.m_fY ||
-        m_Lines[m].m_Meter.DestTweenState().diffuse[0][3] != fDiffuseAlpha) {
-      m_Lines[m].m_Meter.RunCommands(MOVE_COMMAND.GetValue());
-      m_Lines[m].m_Meter.RunCommandsOnChildren(MOVE_COMMAND.GetValue());
+    const float diffuse_alpha = hidden ? 0.0f : 1.0f;
+    if (lines_[m].meter_.GetDestY() != row.y_ ||
+        lines_[m].meter_.DestTweenState().diffuse_[0][3] != diffuse_alpha) {
+      lines_[m].meter_.RunCommands(MOVE_COMMAND.GetValue());
+      lines_[m].meter_.RunCommandsOnChildren(MOVE_COMMAND.GetValue());
     }
 
-    m_Lines[m].m_Meter.SetY(row.m_fY);
+    lines_[m].meter_.SetY(row.y_);
   }
 
   for (size_t m = 0; m < MAX_METERS; ++m) {
-    bool bHidden = true;
-    if (m_bShown && m < m_Rows.size()) {
-      bHidden = m_Rows[m].m_bHidden;
+    bool hidden = true;
+    if (shown_ && m < rows_.size()) {
+      hidden = rows_[m].hidden_;
     }
 
-    float fDiffuseAlpha = bHidden ? 0.0f : 1.0f;
+    float diffuse_alpha = hidden ? 0.0f : 1.0f;
 
-    m_Lines[m].m_Meter.SetDiffuseAlpha(fDiffuseAlpha);
+    lines_[m].meter_.SetDiffuseAlpha(diffuse_alpha);
   }
 
   FOREACH_HumanPlayer(pn) {
-    int iCurrentRow = GetCurrentRowIndex(pn);
+    int current_row = GetCurrentRowIndex(pn);
 
-    float fY = 0;
-    if (iCurrentRow < (int)m_Rows.size()) {
-      fY = m_Rows[iCurrentRow].m_fY;
+    float y = 0;
+    if (current_row < (int)rows_.size()) {
+      y = rows_[current_row].y_;
     }
 
-    m_CursorFrames[pn].PlayCommand("Change");
-    m_CursorFrames[pn].SetY(fY);
+    cursor_frames_[pn].PlayCommand("Change");
+    cursor_frames_[pn].SetY(y);
   }
 }
 
 void StepsDisplayList::SetFromGameState() {
-  const Song* pSong = GAMESTATE->m_pCurSong;
+  const Song* song = GAMESTATE->cur_song_;
   unsigned i = 0;
 
-  if (pSong == nullptr) {
+  if (song == nullptr) {
     // FIXME: This clamps to between the min and the max difficulty, but
     // it really should round to the nearest difficulty that's in
     // DIFFICULTIES_TO_SHOW.
     const std::vector<Difficulty>& difficulties =
         CommonMetrics::DIFFICULTIES_TO_SHOW.GetValue();
-    m_Rows.resize(difficulties.size());
+    rows_.resize(difficulties.size());
     for (const Difficulty& d : difficulties) {
-      m_Rows[i].m_dc = d;
-      m_Lines[i].m_Meter.SetFromStepsTypeAndMeterAndDifficultyAndCourseType(
-          GAMESTATE->GetCurrentStyle(PLAYER_INVALID)->m_StepsType, 0, d,
+      rows_[i].dc_ = d;
+      lines_[i].meter_.SetFromStepsTypeAndMeterAndDifficultyAndCourseType(
+          GAMESTATE->GetCurrentStyle(PLAYER_INVALID)->steps_type_, 0, d,
           CourseType_Invalid);
       ++i;
     }
   } else {
-    std::vector<Steps*> vpSteps;
-    SongUtil::GetPlayableSteps(pSong, vpSteps);
+    std::vector<Steps*> steps;
+    SongUtil::GetPlayableSteps(song, steps);
     // Should match the sort in ScreenSelectMusic::AfterMusicChange.
 
-    m_Rows.resize(vpSteps.size());
-    for (const Steps* s : vpSteps) {
+    rows_.resize(steps.size());
+    for (const Steps* s : steps) {
       // LOG->Trace(ssprintf("setting steps for row %i",i));
-      m_Rows[i].m_Steps = s;
-      m_Lines[i].m_Meter.SetFromSteps(s);
+      rows_[i].steps_ = s;
+      lines_[i].meter_.SetFromSteps(s);
       ++i;
     }
   }
 
   while (i < MAX_METERS) {
-    m_Lines[i++].m_Meter.Unset();
+    lines_[i++].meter_.Unset();
   }
 
   UpdatePositions();
   PositionItems();
 
   for (size_t m = 0; m < MAX_METERS; ++m) {
-    m_Lines[m].m_Meter.FinishTweening();
+    lines_[m].meter_.FinishTweening();
   }
-}
-
-void StepsDisplayList::HideRows() {
-  for (unsigned m = 0; m < m_Rows.size(); ++m) {
-    Line& l = m_Lines[m];
-
-    l.m_Meter.FinishTweening();
-    l.m_Meter.SetDiffuseAlpha(0);
-  }
-}
-
-void StepsDisplayList::TweenOnScreen() {
-  FOREACH_HumanPlayer(pn) ON_COMMAND(m_Cursors[pn]);
-
-  for (size_t m = 0; m < MAX_METERS; ++m) {
-    ON_COMMAND(m_Lines[m].m_Meter);
-  }
-
-  this->SetHibernate(0.5f);
-  m_bShown = true;
-  for (unsigned m = 0; m < m_Rows.size(); ++m) {
-    Line& l = m_Lines[m];
-
-    l.m_Meter.FinishTweening();
-  }
-
-  HideRows();
-  PositionItems();
-
-  FOREACH_HumanPlayer(pn) COMMAND(m_Cursors[pn], "TweenOn");
-}
-
-void StepsDisplayList::TweenOffScreen() {}
-
-void StepsDisplayList::Show() {
-  m_bShown = true;
-
-  SetFromGameState();
-
-  HideRows();
-  PositionItems();
-
-  FOREACH_HumanPlayer(pn) COMMAND(m_Cursors[pn], "Show");
-}
-
-void StepsDisplayList::Hide() {
-  m_bShown = false;
-  PositionItems();
-
-  FOREACH_HumanPlayer(pn) COMMAND(m_Cursors[pn], "Hide");
 }
 
 void StepsDisplayList::HandleMessage(const Message& msg) {

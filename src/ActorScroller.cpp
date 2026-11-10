@@ -24,119 +24,119 @@ REGISTER_ACTOR_CLASS_WITH_NAME(ActorScrollerAutoDeleteChildren, ActorScroller);
 ActorScroller* ActorScroller::Copy() const { return new ActorScroller(*this); }
 
 ActorScroller::ActorScroller() {
-  m_iNumItems = 0;
-  m_fCurrentItem = 0;
-  m_fDestinationItem = 0;
-  m_fSecondsPerItem = 1;
-  m_fSecondsPauseBetweenItems = 0;
-  m_fNumItemsToDraw = 7;
-  m_iFirstSubActorIndex = 0;
-  m_bLoop = false;
-  m_bWrap = false;
-  m_bFastCatchup = false;
-  m_bFunctionDependsOnPositionOffset = true;
-  m_bFunctionDependsOnItemIndex = true;
-  m_fPauseCountdownSeconds = 0;
-  m_fQuantizePixels = 0;
+  num_items_ = 0;
+  current_item_ = 0;
+  destination_item_ = 0;
+  seconds_per_item_ = 1;
+  seconds_pause_between_items_ = 0;
+  num_items_to_draw_ = 7;
+  first_sub_actor_index_ = 0;
+  loop_ = false;
+  wrap_ = false;
+  fast_catchup_ = false;
+  function_depends_on_position_offset_ = true;
+  function_depends_on_item_index_ = true;
+  pause_countdown_seconds_ = 0;
+  quantize_pixels_ = 0;
 
-  m_quadMask.SetBlendMode(BLEND_NO_EFFECT);  // don't change color values
-  m_quadMask.SetUseZBuffer(true);            // we want to write to the Zbuffer
-  m_fMaskWidth = 0;
-  m_fMaskHeight = 0;
+  quad_mask_.SetBlendMode(BLEND_NO_EFFECT);  // don't change color values
+  quad_mask_.SetUseZBuffer(true);            // we want to write to the Zbuffer
+  mask_width_ = 0;
+  mask_height_ = 0;
   DisableMask();
 }
 
 void ActorScroller::Load2() {
-  m_iNumItems = m_SubActors.size();
+  num_items_ = sub_actors_.size();
 
   Lua* L = LUA->Get();
-  for (unsigned i = 0; i < m_SubActors.size(); ++i) {
+  for (unsigned i = 0; i < sub_actors_.size(); ++i) {
     lua_pushnumber(L, i);
-    this->m_SubActors[i]->m_pLuaInstance->Set(L, "ItemIndex");
+    this->sub_actors_[i]->lua_instance_->Set(L, "ItemIndex");
   }
   LUA->Release(L);
 }
 
 void ActorScroller::SetTransformFromReference(const LuaReference& ref) {
-  m_exprTransformFunction.SetFromReference(ref);
+  expr_transform_function_.SetFromReference(ref);
 
   // Probe to find which of the parameters are used.
-#define GP(a, b) m_exprTransformFunction.GetTransformCached(a, b, 2)
-  m_bFunctionDependsOnPositionOffset =
+#define GP(a, b) expr_transform_function_.GetTransformCached(a, b, 2)
+  function_depends_on_position_offset_ =
       (GP(0, 0) != GP(1, 0)) && (GP(0, 1) != GP(1, 1));
-  m_bFunctionDependsOnItemIndex =
+  function_depends_on_item_index_ =
       (GP(0, 0) != GP(0, 1)) && (GP(1, 0) != GP(1, 1));
-  m_exprTransformFunction.ClearCache();
+  expr_transform_function_.ClearCache();
 }
 
 void ActorScroller::SetTransformFromExpression(
-    const std::string& sTransformFunction) {
+    const std::string& transform_function) {
   LuaReference ref;
-  ref.SetFromExpression(sTransformFunction);
+  ref.SetFromExpression(transform_function);
   SetTransformFromReference(ref);
 }
 
-void ActorScroller::SetTransformFromWidth(float fItemWidth) {
+void ActorScroller::SetTransformFromWidth(float item_width) {
   SetTransformFromExpression(ssprintf(
       "function(self,offset,itemIndex,numItems) self:x(%f*offset) end",
-      fItemWidth));
+      item_width));
 }
 
-void ActorScroller::SetTransformFromHeight(float fItemHeight) {
+void ActorScroller::SetTransformFromHeight(float item_height) {
   SetTransformFromExpression(ssprintf(
       "function(self,offset,itemIndex,numItems) self:y(%f*offset) end",
-      fItemHeight));
+      item_height));
 }
 
-void ActorScroller::EnableMask(float fWidth, float fHeight) {
-  m_quadMask.SetVisible(fWidth != 0 && fHeight != 0);
-  m_quadMask.SetWidth(fWidth);
-  m_fMaskWidth = fWidth;
-  m_quadMask.SetHeight(fHeight);
-  m_fMaskHeight = fHeight;
+void ActorScroller::EnableMask(float width, float height) {
+  quad_mask_.SetVisible(width != 0 && height != 0);
+  quad_mask_.SetWidth(width);
+  mask_width_ = width;
+  quad_mask_.SetHeight(height);
+  mask_height_ = height;
 }
 
-void ActorScroller::DisableMask() { m_quadMask.SetVisible(false); }
+void ActorScroller::DisableMask() { quad_mask_.SetVisible(false); }
 
 void ActorScroller::ScrollThroughAllItems() {
-  m_fCurrentItem = (m_bLoop || m_bWrap) ? +m_fNumItemsToDraw / 2.0f
-                                        : -(m_fNumItemsToDraw / 2.0f) - 1;
-  m_fDestinationItem = (float)(m_iNumItems + m_fNumItemsToDraw / 2.0f + 1);
+  current_item_ = (loop_ || wrap_) ? +num_items_to_draw_ / 2.0f
+                                   : -(num_items_to_draw_ / 2.0f) - 1;
+  destination_item_ = (float)(num_items_ + num_items_to_draw_ / 2.0f + 1);
 }
 
 void ActorScroller::ScrollWithPadding(
-    float fItemPaddingStart, float fItemPaddingEnd) {
-  m_fCurrentItem = -fItemPaddingStart;
-  m_fDestinationItem = m_iNumItems - 1 + fItemPaddingEnd;
+    float item_padding_start, float item_padding_end) {
+  current_item_ = -item_padding_start;
+  destination_item_ = num_items_ - 1 + item_padding_end;
 }
 
 float ActorScroller::GetSecondsForCompleteScrollThrough() const {
-  float fTotalItems = m_fNumItemsToDraw + m_iNumItems;
-  return fTotalItems * (m_fSecondsPerItem + m_fSecondsPauseBetweenItems);
+  float total_items = num_items_to_draw_ + num_items_;
+  return total_items * (seconds_per_item_ + seconds_pause_between_items_);
 }
 
 float ActorScroller::GetSecondsToDestination() const {
-  float fTotalItemsToMove = std::abs(m_fCurrentItem - m_fDestinationItem);
-  return fTotalItemsToMove * m_fSecondsPerItem;
+  float total_items_to_move = std::abs(current_item_ - destination_item_);
+  return total_items_to_move * seconds_per_item_;
 }
 
-void ActorScroller::LoadFromNode(const XNode* pNode) {
-  ActorFrame::LoadFromNode(pNode);
+void ActorScroller::LoadFromNode(const XNode* node) {
+  ActorFrame::LoadFromNode(node);
 
   Load2();
 
-  float fNumItemsToDraw = 0;
-  if (pNode->GetAttrValue("NumItemsToDraw", fNumItemsToDraw)) {
-    SetNumItemsToDraw(fNumItemsToDraw);
+  float num_items_to_draw = 0;
+  if (node->GetAttrValue("NumItemsToDraw", num_items_to_draw)) {
+    SetNumItemsToDraw(num_items_to_draw);
   }
 
-  float fSecondsPerItem = 0;
-  if (pNode->GetAttrValue("SecondsPerItem", fSecondsPerItem)) {
-    ActorScroller::SetSecondsPerItem(fSecondsPerItem);
+  float seconds_per_item = 0;
+  if (node->GetAttrValue("SecondsPerItem", seconds_per_item)) {
+    ActorScroller::SetSecondsPerItem(seconds_per_item);
   }
 
   Lua* L = LUA->Get();
-  pNode->PushAttrValue(L, "TransformFunction");
+  node->PushAttrValue(L, "TransformFunction");
   {
     LuaReference ref;
     ref.SetFromStack(L);
@@ -146,73 +146,73 @@ void ActorScroller::LoadFromNode(const XNode* pNode) {
   }
   LUA->Release(L);
 
-  int iSubdivisions = 1;
-  if (pNode->GetAttrValue("Subdivisions", iSubdivisions)) {
-    ActorScroller::SetNumSubdivisions(iSubdivisions);
+  int subdivisions = 1;
+  if (node->GetAttrValue("Subdivisions", subdivisions)) {
+    ActorScroller::SetNumSubdivisions(subdivisions);
   }
 
-  bool bUseMask = false;
-  pNode->GetAttrValue("UseMask", bUseMask);
+  bool use_mask = false;
+  node->GetAttrValue("UseMask", use_mask);
 
-  if (bUseMask) {
-    pNode->GetAttrValue("MaskWidth", m_fMaskWidth);
-    pNode->GetAttrValue("MaskHeight", m_fMaskHeight);
-    EnableMask(m_fMaskWidth, m_fMaskHeight);
+  if (use_mask) {
+    node->GetAttrValue("MaskWidth", mask_width_);
+    node->GetAttrValue("MaskHeight", mask_height_);
+    EnableMask(mask_width_, mask_height_);
   }
 
-  pNode->GetAttrValue("QuantizePixels", m_fQuantizePixels);
-  pNode->GetAttrValue("LoopScroller", m_bLoop);
-  pNode->GetAttrValue("WrapScroller", m_bWrap);
+  node->GetAttrValue("QuantizePixels", quantize_pixels_);
+  node->GetAttrValue("LoopScroller", loop_);
+  node->GetAttrValue("WrapScroller", wrap_);
 }
 
-void ActorScroller::UpdateInternal(float fDeltaTime) {
-  ActorFrame::UpdateInternal(fDeltaTime);
+void ActorScroller::UpdateInternal(float delta_time) {
+  ActorFrame::UpdateInternal(delta_time);
 
   // If we have no children, the code below will busy loop.
-  if (!m_SubActors.size()) {
+  if (!sub_actors_.size()) {
     return;
   }
 
   // handle pause
-  if (fDeltaTime > m_fPauseCountdownSeconds) {
-    fDeltaTime -= m_fPauseCountdownSeconds;
-    m_fPauseCountdownSeconds = 0;
+  if (delta_time > pause_countdown_seconds_) {
+    delta_time -= pause_countdown_seconds_;
+    pause_countdown_seconds_ = 0;
   } else {
-    m_fPauseCountdownSeconds -= fDeltaTime;
-    fDeltaTime = 0;
+    pause_countdown_seconds_ -= delta_time;
+    delta_time = 0;
     return;
   }
 
-  if (m_fCurrentItem == m_fDestinationItem) {
+  if (current_item_ == destination_item_) {
     return;  // done scrolling
   }
 
-  float fOldItemAtTop = m_fCurrentItem;
-  if (m_fSecondsPerItem > 0) {
-    float fApproachSpeed = fDeltaTime / m_fSecondsPerItem;
-    if (m_bFastCatchup) {
-      float fDistanceToMove = std::abs(m_fCurrentItem - m_fDestinationItem);
-      if (fDistanceToMove > 1) {
-        fApproachSpeed *= fDistanceToMove * fDistanceToMove;
+  float old_item_at_top = current_item_;
+  if (seconds_per_item_ > 0) {
+    float approach_speed = delta_time / seconds_per_item_;
+    if (fast_catchup_) {
+      float distance_to_move = std::abs(current_item_ - destination_item_);
+      if (distance_to_move > 1) {
+        approach_speed *= distance_to_move * distance_to_move;
       }
     }
 
-    fapproach(m_fCurrentItem, m_fDestinationItem, fApproachSpeed);
+    fapproach(current_item_, destination_item_, approach_speed);
   }
 
   // if items changed, then pause
-  if ((int)fOldItemAtTop != (int)m_fCurrentItem) {
-    m_fPauseCountdownSeconds = m_fSecondsPauseBetweenItems;
+  if ((int)old_item_at_top != (int)current_item_) {
+    pause_countdown_seconds_ = seconds_pause_between_items_;
   }
 
-  if (m_bWrap) {
-    float Delta = m_fDestinationItem - m_fCurrentItem;
-    m_fCurrentItem = std::fmod(m_fCurrentItem, (float)m_iNumItems);
-    m_fDestinationItem = m_fCurrentItem + Delta;
+  if (wrap_) {
+    float delta = destination_item_ - current_item_;
+    current_item_ = std::fmod(current_item_, (float)num_items_);
+    destination_item_ = current_item_ + delta;
   }
 
-  if (m_bLoop) {
-    m_fCurrentItem = std::fmod(m_fCurrentItem, (float)m_iNumItems);
+  if (loop_) {
+    current_item_ = std::fmod(current_item_, (float)num_items_);
   }
 }
 
@@ -222,65 +222,65 @@ void ActorScroller::PositionItems() { PositionItemsAndDrawPrimitives(false); }
 
 /* Shift m_SubActors forward by iDist. This will place item
  * m_iFirstSubActorIndex in m_SubActors[0]. */
-void ActorScroller::ShiftSubActors(int iDist) {
-  if (iDist != INT_MAX) {
-    CircularShift(m_SubActors, iDist);
+void ActorScroller::ShiftSubActors(int dist) {
+  if (dist != INT_MAX) {
+    CircularShift(sub_actors_, dist);
   }
 }
 
-void ActorScroller::PositionItemsAndDrawPrimitives(bool bDrawPrimitives) {
-  if (m_SubActors.empty()) {
+void ActorScroller::PositionItemsAndDrawPrimitives(bool draw_primitives) {
+  if (sub_actors_.empty()) {
     return;
   }
 
-  float fNumItemsToDraw = m_fNumItemsToDraw;
-  if (m_quadMask.GetVisible()) {
+  float num_items_to_draw = num_items_to_draw_;
+  if (quad_mask_.GetVisible()) {
     // write to z buffer so that top and bottom are clipped
     // Draw an extra item; this is the one that will be masked.
-    fNumItemsToDraw++;
-    float fPositionFullyOffScreenTop = -(fNumItemsToDraw) / 2.f;
-    float fPositionFullyOffScreenBottom = (fNumItemsToDraw) / 2.f;
+    num_items_to_draw++;
+    float position_fully_off_screen_top = -(num_items_to_draw) / 2.f;
+    float position_fully_off_screen_bottom = (num_items_to_draw) / 2.f;
 
-    m_exprTransformFunction.TransformItemCached(
-        m_quadMask, fPositionFullyOffScreenTop, -1, m_iNumItems);
-    if (bDrawPrimitives) {
-      m_quadMask.Draw();
+    expr_transform_function_.TransformItemCached(
+        quad_mask_, position_fully_off_screen_top, -1, num_items_);
+    if (draw_primitives) {
+      quad_mask_.Draw();
     }
 
-    m_exprTransformFunction.TransformItemCached(
-        m_quadMask, fPositionFullyOffScreenBottom, m_iNumItems, m_iNumItems);
-    if (bDrawPrimitives) {
-      m_quadMask.Draw();
+    expr_transform_function_.TransformItemCached(
+        quad_mask_, position_fully_off_screen_bottom, num_items_, num_items_);
+    if (draw_primitives) {
+      quad_mask_.Draw();
     }
   }
 
-  float fFirstItemToDraw = m_fCurrentItem - fNumItemsToDraw / 2.f;
-  float fLastItemToDraw = m_fCurrentItem + fNumItemsToDraw / 2.f;
-  int iFirstItemToDraw = std::ceil(fFirstItemToDraw);
-  int iLastItemToDraw = std::ceil(fLastItemToDraw);
-  if (!m_bLoop && !m_bWrap) {
-    iFirstItemToDraw = std::clamp(iFirstItemToDraw, 0, m_iNumItems);
-    iLastItemToDraw = std::clamp(iLastItemToDraw, 0, m_iNumItems);
+  float f_first_item_to_draw = current_item_ - num_items_to_draw / 2.f;
+  float f_last_item_to_draw = current_item_ + num_items_to_draw / 2.f;
+  int i_first_item_to_draw = std::ceil(f_first_item_to_draw);
+  int i_last_item_to_draw = std::ceil(f_last_item_to_draw);
+  if (!loop_ && !wrap_) {
+    i_first_item_to_draw = std::clamp(i_first_item_to_draw, 0, num_items_);
+    i_last_item_to_draw = std::clamp(i_last_item_to_draw, 0, num_items_);
   }
 
   std::vector<Actor*> subs;
 
   {
     // Shift m_SubActors so iFirstItemToDraw is at the beginning.
-    int iNewFirstIndex = iFirstItemToDraw;
-    int iDist = iNewFirstIndex - m_iFirstSubActorIndex;
-    m_iFirstSubActorIndex = iNewFirstIndex;
-    ShiftSubActors(iDist);
+    int new_first_index = i_first_item_to_draw;
+    int dist = new_first_index - first_sub_actor_index_;
+    first_sub_actor_index_ = new_first_index;
+    ShiftSubActors(dist);
   }
 
-  int iNumToDraw = iLastItemToDraw - iFirstItemToDraw;
-  for (int i = 0; i < iNumToDraw; ++i) {
-    int iItem = i + iFirstItemToDraw;
-    float fPosition = iItem - m_fCurrentItem;
-    int iIndex = i;  // index into m_SubActors
-    if (m_bLoop || m_bWrap) {
-      wrap(iIndex, m_SubActors.size());
-    } else if (iIndex < 0 || iIndex >= (int)m_SubActors.size()) {
+  int num_to_draw = i_last_item_to_draw - i_first_item_to_draw;
+  for (int i = 0; i < num_to_draw; ++i) {
+    int item = i + i_first_item_to_draw;
+    float position = item - current_item_;
+    int index = i;  // index into m_SubActors
+    if (loop_ || wrap_) {
+      wrap(index, sub_actors_.size());
+    } else if (index < 0 || index >= (int)sub_actors_.size()) {
       continue;
     }
 
@@ -288,25 +288,25 @@ void ActorScroller::PositionItemsAndDrawPrimitives(bool bDrawPrimitives) {
     // unnecessary  entries in the position cache. On scrollers with lots of
     // items, especially with Subdivisions > 1, m_exprTransformFunction uses
     // too much memory.
-    if (!m_bFunctionDependsOnPositionOffset) {
-      fPosition = 0;
+    if (!function_depends_on_position_offset_) {
+      position = 0;
     }
-    if (!m_bFunctionDependsOnItemIndex) {
-      iItem = 0;
+    if (!function_depends_on_item_index_) {
+      item = 0;
     }
 
-    m_exprTransformFunction.TransformItemCached(
-        *m_SubActors[iIndex], fPosition, iItem, m_iNumItems);
-    if (bDrawPrimitives) {
-      if (m_bDrawByZPosition) {
-        subs.push_back(m_SubActors[iIndex]);
+    expr_transform_function_.TransformItemCached(
+        *sub_actors_[index], position, item, num_items_);
+    if (draw_primitives) {
+      if (draw_by_z_position_) {
+        subs.push_back(sub_actors_[index]);
       } else {
-        m_SubActors[iIndex]->Draw();
+        sub_actors_[index]->Draw();
       }
     }
   }
 
-  if (m_bDrawByZPosition) {
+  if (draw_by_z_position_) {
     ActorUtil::SortByZPosition(subs);
     for (Actor* a : subs) {
       a->Draw();

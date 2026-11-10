@@ -82,6 +82,7 @@
 		<Function name='GetTimingDifficulty'/>
 		<Function name='GetTitleSafeH'/>
 		<Function name='GetTitleSafeV'/>
+		<Function name='GetUnixTime'/>
 		<Function name='GetUnlockEntryIndexToCelebrate'/>
 		<Function name='GetUserPref'/>
 		<Function name='GetUserPrefB'/>
@@ -129,8 +130,8 @@
 		<Function name='MonthOfYear'/>
 		<Function name='MonthToLocalizedString'/>
 		<Function name='MonthToString'/>
-		<Function name='MultiPlayerToLocalizedString'/>
-		<Function name='MultiPlayerToString'/>
+		<Function name='MultiPlayerToLocalizedString' removed='ITGmania 1.4.0'/>
+		<Function name='MultiPlayerToString' removed='ITGmania 1.4.0'/>
 		<Function name='OldStyleStringToDifficulty'/>
 		<Function name='OptionRowProTiming'/>
 		<Function name='OptionRowScreenFilter'/>
@@ -706,9 +707,9 @@
 			<Function name='Load'/>
 			<Function name='Set'/>
 		</Class>
-		<Class base='ActorFrame' name='ControllerStateDisplay'>
-			<Function name='LoadGameController'/>
-			<Function name='LoadMultiPlayer'/>
+		<Class base='ActorFrame' name='ControllerStateDisplay' removed='ITGmania 1.4.0'>
+			<Function name='LoadGameController' removed='ITGmania 1.4.0'/>
+			<Function name='LoadMultiPlayer' removed='ITGmania 1.4.0'/>
 		</Class>
 		<Class name='Course'>
 			<Function name='AllSongsAreFixed'/>
@@ -842,7 +843,7 @@
 			<Function name='GetCourseDifficulty'/>
 			<Function name='GetDifficulty'/>
 			<Function name='GetIndex'/>
-			<Function name='GetMultiPlayer'/>
+			<Function name='GetMultiPlayer' removed='ITGmania 1.4.0'/>
 			<Function name='GetName'/>
 			<Function name='GetPlayMode'/>
 			<Function name='GetPreferredModifiers'/>
@@ -913,6 +914,7 @@
 			<Function name='GetEditSourceSteps'/>
 			<Function name='GetEnabledPlayers'/>
 			<Function name='GetExpandedSectionName'/>
+			<Function name='GetExpandedParentSectionName'/>
 			<Function name='GetGameSeed'/>
 			<Function name='GetGameplayLeadIn'/>
 			<Function name='GetHardestStepsDifficulty'/>
@@ -920,9 +922,9 @@
 			<Function name='GetLastGameplayDuration'/>
 			<Function name='GetLoadingCourseSongIndex'/>
 			<Function name='GetMasterPlayerNumber'/>
-			<Function name='GetMultiPlayerState'/>
-			<Function name='GetMultiplayer'/>
-			<Function name='GetNumMultiplayerNoteFields'/>
+			<Function name='GetMultiPlayerState' removed='ITGmania 1.4.0'/>
+			<Function name='GetMultiplayer' removed='ITGmania 1.4.0'/>
+			<Function name='GetNumMultiplayerNoteFields' removed='ITGmania 1.4.0'/>
 			<Function name='GetNumPlayersEnabled'/>
 			<Function name='GetNumSidesJoined'/>
 			<Function name='GetNumStagesForCurrentSongAndStepsOrCourse'/>
@@ -935,6 +937,7 @@
 			<Function name='GetPreferredSong'/>
 			<Function name='GetPreferredSongGroup'/>
 			<Function name='GetPremium'/>
+			<Function name='GetPremiumFreeSecondsLeft'/>
 			<Function name='GetSmallestNumStagesLeftForAnyHumanPlayer'/>
 			<Function name='GetSongBPS'/>
 			<Function name='GetSongBeat'/>
@@ -968,6 +971,8 @@
 			<Function name='IsGoalComplete'/>
 			<Function name='IsHumanPlayer'/>
 			<Function name='IsPlayerEnabled'/>
+			<Function name='IsPremiumFreeActive'/>
+			<Function name='IsPremiumFreeExpired'/>
 			<Function name='IsSideJoined'/>
 			<Function name='IsWinner'/>
 			<Function name='JoinInput'/>
@@ -990,10 +995,11 @@
 			<Function name='SetCurrentTrail'/>
 			<Function name='SetFailTypeExplicitlySet'/>
 			<Function name='SetJukeboxUsesModifiers'/>
-			<Function name='SetMultiplayer'/>
-			<Function name='SetNumMultiplayerNoteFields'/>
+			<Function name='SetMultiplayer' removed='ITGmania 1.4.0'/>
+			<Function name='SetNumMultiplayerNoteFields' removed='ITGmania 1.4.0'/>
 			<Function name='SetPreferredDifficulty'/>
 			<Function name='SetPreferredSong'/>
+			<Function name='SetPreferredSongsFromTable'/>
 			<Function name='SetPreferredSongGroup'/>
 			<Function name='SetSongOptions'/>
 			<Function name='SetStepsForEditMode'/>
@@ -1044,6 +1050,7 @@
 			<Function name='GetPeakComboAward'/>
 			<Function name='GetPercentDP'/>
 			<Function name='GetRadarValues'/>
+			<Function name='GetPlayerGuid'/>
 			<Function name='GetScore'/>
 			<Function name='GetStageAward'/>
 			<Function name='GetSurvivalSeconds'/>
@@ -1056,7 +1063,7 @@
 			<Function name='GetRankOfName'/>
 		</Class>
 		<Class base='ActorFrame' name='HoldJudgment'>
-			<Function name='LoadFromMultiPlayer'/>
+			<Function name='LoadFromMultiPlayer' removed='ITGmania 1.4.0'/>
 		</Class>
 		<Class name='HoldNoteResult'>
 			<Function name='GetActive'/>
@@ -1072,6 +1079,7 @@
 			<Function name='GetMouseWheel'/>
 			<Function name='GetMouseX'/>
 			<Function name='GetMouseY'/>
+			<Function name='GetFullSensorState'/>
 		</Class>
 		<Class base='BitmapText' name='InputList'>
 		</Class>
@@ -1124,6 +1132,7 @@
 			<Function name='ChangeSort'/>
 			<Function name='GetCurrentSections'/>
 			<Function name='GetSelectedSection'/>
+			<Function name='HasSongs'/>
 			<Function name='IsRouletting'/>
 			<Function name='Move'/>
 			<Function name='SelectCourse'/>
@@ -1146,6 +1155,15 @@
 			<Function name='IsUrlAllowed'/>
 			<Function name='UrlEncode'/>
 			<Function name='WebSocket'/>
+		</Class>
+		<Class base='ActorMultiVertex' name='DensityGraph'>
+			<Function name='SetSteps'/>
+			<Function name='SetSize'/>
+			<Function name='SetGraphWidth'/>
+			<Function name='SetColors'/>
+			<Function name='SetDesaturation'/>
+			<Function name='Build'/>
+			<Function name='SetScrollOffset'/>
 		</Class>
 		<Class base='Actor' name='NoteColumnRenderer'>
 			<Function name='get_pos_handler'/>
@@ -1468,7 +1486,7 @@
 			<Function name='ApplyPreferredOptionsToOtherLevels'/>
 			<Function name='GetCurrentPlayerOptions'/>
 			<Function name='GetHealthState'/>
-			<Function name='GetMultiPlayerNumber'/>
+			<Function name='GetMultiPlayerNumber' removed='ITGmania 1.4.0'/>
 			<Function name='GetPlayerController'/>
 			<Function name='GetPlayerNumber'/>
 			<Function name='GetPlayerOptions'/>
@@ -1565,6 +1583,7 @@
 			<Function name='GetMachineProfile'/>
 			<Function name='GetNumLocalProfiles'/>
 			<Function name='GetPlayerName'/>
+			<Function name='GetProfileFromGuid'/>
 			<Function name='GetProfile'/>
 			<Function name='GetProfileDir'/>
 			<Function name='GetSongNumTimesPlayed'/>
@@ -1629,6 +1648,8 @@
 		</Class>
 		<Class name='RageInput'>
 			<Function name='GetDescriptions'/>
+			<Function name='StartSensorTest'/>
+			<Function name='StopSensorTest'/>
 		</Class>
 		<Class name='RageQuadratic'>
 			<Function name='evaluate'/>
@@ -1887,12 +1908,16 @@
 			<Function name='GetSongGroupBannerPath'/>
 			<Function name='GetSongGroupColor'/>
 			<Function name='GetSongGroupNames'/>
+			<Function name='GetSeriesBannerPath'/>
+
 			<Function name='GetGroup'/>
 			<Function name='GetSongRank'/>
 			<Function name='GetSongsInGroup'/>
 			<Function name='SetPreferredCourses'/>
 			<Function name='SetPreferredSongs'/>
 			<Function name='ShortenGroupName'/>
+			<Function name='ShortenSeriesName'/>
+
 			<Function name='SongToPreferredSortSectionName'/>
 			<Function name='GetPreferredSortSongsBySectionName'/>
 			<Function name='WasLoadedFromAdditionalCourses'/>
@@ -1965,9 +1990,10 @@
 			<Function name='GaveUp'/>
 			<Function name='GetEarnedExtraStage'/>
 			<Function name='GetGameplaySeconds'/>
-			<Function name='GetMultiPlayerStageStats'/>
+			<Function name='GetMultiPlayerStageStats' removed='ITGmania 1.4.0'/>
 			<Function name='GetPlayedSongs'/>
 			<Function name='GetPlayerStageStats'/>
+			<Function name='GetRoutineStageStats'/>
 			<Function name='GetPossibleSongs'/>
 			<Function name='GetStage'/>
 			<Function name='GetStageIndex'/>
@@ -1998,8 +2024,12 @@
 			<Function name='GetFilename'/>
 			<Function name='GetHash'/>
 			<Function name='GetMeter'/>
+			<Function name='GetNotesPerMeasure'/>
+			<Function name='GetNpsPerMeasure'/>
+			<Function name='GetPeakNps'/>
 			<Function name='GetRadarValues'/>
 			<Function name='GetStepsType'/>
+			<Function name='GetStreamBreakdown'/>
 			<Function name='GetTimingData'/>
 			<Function name='HasAttacks'/>
 			<Function name='HasSignificantTimingChanges'/>
@@ -2420,6 +2450,13 @@
 			<EnumValue name='&apos;FileType_Lua&apos;' value='7'/>
 			<EnumValue name='&apos;FileType_Ini&apos;' value='8'/>
 		</Enum>
+		<Enum name='Foot'>
+			<EnumValue name='&apos;Foot_None&apos;' value='0'/>
+			<EnumValue name='&apos;Foot_LeftHeel&apos;' value='1'/>
+			<EnumValue name='&apos;Foot_LeftToe&apos;' value='2'/>
+			<EnumValue name='&apos;Foot_RightHeel&apos;' value='3'/>
+			<EnumValue name='&apos;Foot_RightToe&apos;' value='4'/>
+		</Enum>
 		<Enum name='GameController'>
 			<EnumValue name='&apos;GameController_1&apos;' value='0'/>
 			<EnumValue name='&apos;GameController_2&apos;' value='1'/>
@@ -2597,7 +2634,7 @@
 			<EnumValue name='&apos;Month_November&apos;' value='10'/>
 			<EnumValue name='&apos;Month_December&apos;' value='11'/>
 		</Enum>
-		<Enum name='MultiPlayer'>
+		<Enum name='MultiPlayer' removed='ITGmania 1.4.0'>
 			<EnumValue name='&apos;MultiPlayer_P1&apos;' value='0'/>
 			<EnumValue name='&apos;MultiPlayer_P2&apos;' value='1'/>
 			<EnumValue name='&apos;MultiPlayer_P3&apos;' value='2'/>
@@ -2677,6 +2714,27 @@
 			<EnumValue name='&apos;OptEffect_ApplySong&apos;' value='5'/>
 			<EnumValue name='&apos;OptEffect_ApplyAspectRatio&apos;' value='6'/>
 		</Enum>
+		<Enum name='PadPanel'>
+			<EnumValue name='&apos;PadPanel_UpLeft&apos;' value='0'/>
+			<EnumValue name='&apos;PadPanel_Up&apos;' value='1'/>
+			<EnumValue name='&apos;PadPanel_UpRight&apos;' value='2'/>
+			<EnumValue name='&apos;PadPanel_Left&apos;' value='3'/>
+			<EnumValue name='&apos;PadPanel_Center&apos;' value='4'/>
+			<EnumValue name='&apos;PadPanel_Right&apos;' value='5'/>
+			<EnumValue name='&apos;PadPanel_DownLeft&apos;' value='6'/>
+			<EnumValue name='&apos;PadPanel_Down&apos;' value='7'/>
+			<EnumValue name='&apos;PadPanel_DownRight&apos;' value='8'/>
+		</Enum>
+		<Enum name='PadSensor'>
+			<EnumValue name='&apos;PadSensor_TopCenter&apos;' value='0'/>
+			<EnumValue name='&apos;PadSensor_TopLeft&apos;' value='1'/>
+			<EnumValue name='&apos;PadSensor_TopRight&apos;' value='2'/>
+			<EnumValue name='&apos;PadSensor_RightCenter&apos;' value='3'/>
+			<EnumValue name='&apos;PadSensor_BottomCenter&apos;' value='4'/>
+			<EnumValue name='&apos;PadSensor_BottomLeft&apos;' value='5'/>
+			<EnumValue name='&apos;PadSensor_BottomRight&apos;' value='6'/>
+			<EnumValue name='&apos;PadSensor_LeftCenter&apos;' value='7'/>
+		</Enum>
 		<Enum name='PaneCategory'>
 			<EnumValue name='&apos;PaneCategory_NumSteps&apos;' value='0'/>
 			<EnumValue name='&apos;PaneCategory_Jumps&apos;' value='1'/>
@@ -2733,6 +2791,7 @@
 			<EnumValue name='&apos;ProfileSortOrder_Priority&apos;' value='0'/>
 			<EnumValue name='&apos;ProfileSortOrder_Recent&apos;' value='1'/>
 			<EnumValue name='&apos;ProfileSortOrder_Alphabetical&apos;' value='2'/>
+			<EnumValue name='&apos;ProfileSortOrder_CreationTime&apos;' value='3'/>
 		</Enum>
 		<Enum name='ProfileType'>
 			<EnumValue name='&apos;ProfileType_Guest&apos;' value='0'/>
@@ -2799,30 +2858,38 @@
 		</Enum>
 		<Enum name='SortOrder'>
 			<EnumValue name='&apos;SortOrder_Preferred&apos;' value='0'/>
-			<EnumValue name='&apos;SortOrder_Group&apos;' value='1'/>
-			<EnumValue name='&apos;SortOrder_Title&apos;' value='2'/>
-			<EnumValue name='&apos;SortOrder_BPM&apos;' value='3'/>
-			<EnumValue name='&apos;SortOrder_Popularity&apos;' value='4'/>
-			<EnumValue name='&apos;SortOrder_TopGrades&apos;' value='5'/>
-			<EnumValue name='&apos;SortOrder_Artist&apos;' value='6'/>
-			<EnumValue name='&apos;SortOrder_Genre&apos;' value='7'/>
-			<EnumValue name='&apos;SortOrder_BeginnerMeter&apos;' value='8'/>
-			<EnumValue name='&apos;SortOrder_EasyMeter&apos;' value='9'/>
-			<EnumValue name='&apos;SortOrder_MediumMeter&apos;' value='10'/>
-			<EnumValue name='&apos;SortOrder_HardMeter&apos;' value='11'/>
-			<EnumValue name='&apos;SortOrder_ChallengeMeter&apos;' value='12'/>
-			<EnumValue name='&apos;SortOrder_DoubleEasyMeter&apos;' value='13'/>
-			<EnumValue name='&apos;SortOrder_DoubleMediumMeter&apos;' value='14'/>
-			<EnumValue name='&apos;SortOrder_DoubleHardMeter&apos;' value='15'/>
-			<EnumValue name='&apos;SortOrder_DoubleChallengeMeter&apos;' value='16'/>
-			<EnumValue name='&apos;SortOrder_ModeMenu&apos;' value='17'/>
-			<EnumValue name='&apos;SortOrder_AllCourses&apos;' value='18'/>
-			<EnumValue name='&apos;SortOrder_Nonstop&apos;' value='19'/>
-			<EnumValue name='&apos;SortOrder_Oni&apos;' value='20'/>
-			<EnumValue name='&apos;SortOrder_Endless&apos;' value='21'/>
-			<EnumValue name='&apos;SortOrder_Length&apos;' value='22'/>
-			<EnumValue name='&apos;SortOrder_Roulette&apos;' value='23'/>
-			<EnumValue name='&apos;SortOrder_Recent&apos;' value='24'/>
+			<EnumValue name='&apos;SortOrder_Series&apos;' value='1'/>
+			<EnumValue name='&apos;SortOrder_Group&apos;' value='2'/>
+			<EnumValue name='&apos;SortOrder_Title&apos;' value='3'/>
+			<EnumValue name='&apos;SortOrder_BPM&apos;' value='4'/>
+			<EnumValue name='&apos;SortOrder_Popularity&apos;' value='5'/>
+			<EnumValue name='&apos;SortOrder_PopularityP1&apos;' value='6'/>
+			<EnumValue name='&apos;SortOrder_PopularityP2&apos;' value='7'/>
+			<EnumValue name='&apos;SortOrder_TopGrades&apos;' value='8'/>
+			<EnumValue name='&apos;SortOrder_TopP1Grades&apos;' value='9'/>
+			<EnumValue name='&apos;SortOrder_TopP2Grades&apos;' value='10'/>
+			<EnumValue name='&apos;SortOrder_Recent&apos;' value='11'/>
+			<EnumValue name='&apos;SortOrder_RecentP1&apos;' value='12'/>
+			<EnumValue name='&apos;SortOrder_RecentP2&apos;' value='13'/>
+			<EnumValue name='&apos;SortOrder_Artist&apos;' value='14'/>
+			<EnumValue name='&apos;SortOrder_Genre&apos;' value='15'/>
+			<EnumValue name='&apos;SortOrder_Length&apos;' value='16'/>
+			<EnumValue name='&apos;SortOrder_Meter&apos;' value='17'/>
+			<EnumValue name='&apos;SortOrder_BeginnerMeter&apos;' value='18'/>
+			<EnumValue name='&apos;SortOrder_EasyMeter&apos;' value='19'/>
+			<EnumValue name='&apos;SortOrder_MediumMeter&apos;' value='20'/>
+			<EnumValue name='&apos;SortOrder_HardMeter&apos;' value='21'/>
+			<EnumValue name='&apos;SortOrder_ChallengeMeter&apos;' value='22'/>
+			<EnumValue name='&apos;SortOrder_DoubleEasyMeter&apos;' value='23'/>
+			<EnumValue name='&apos;SortOrder_DoubleMediumMeter&apos;' value='24'/>
+			<EnumValue name='&apos;SortOrder_DoubleHardMeter&apos;' value='25'/>
+			<EnumValue name='&apos;SortOrder_DoubleChallengeMeter&apos;' value='26'/>
+			<EnumValue name='&apos;SortOrder_ModeMenu&apos;' value='27'/>
+			<EnumValue name='&apos;SortOrder_AllCourses&apos;' value='28'/>
+			<EnumValue name='&apos;SortOrder_Nonstop&apos;' value='29'/>
+			<EnumValue name='&apos;SortOrder_Oni&apos;' value='30'/>
+			<EnumValue name='&apos;SortOrder_Endless&apos;' value='31'/>
+			<EnumValue name='&apos;SortOrder_Roulette&apos;' value='32'/>
 		</Enum>
 		<Enum name='SoundEffectType'>
 			<EnumValue name='&apos;SoundEffectType_Off&apos;' value='0'/>
@@ -2949,6 +3016,18 @@
 			<EnumValue name='&apos;TapNoteType_AutoKeySound&apos;' value='7'/>
 			<EnumValue name='&apos;TapNoteType_Fake&apos;' value='8'/>
 		</Enum>
+		<Enum name='TechCountsCategory'>
+			<EnumValue name='&apos;TechCountsCategory_Crossovers&apos;' value='0'/>
+			<EnumValue name='&apos;TechCountsCategory_HalfCrossovers&apos;' value='1'/>
+			<EnumValue name='&apos;TechCountsCategory_FullCrossovers&apos;' value='2'/>
+			<EnumValue name='&apos;TechCountsCategory_Footswitches&apos;' value='3'/>
+			<EnumValue name='&apos;TechCountsCategory_UpFootswitches&apos;' value='4'/>
+			<EnumValue name='&apos;TechCountsCategory_DownFootswitches&apos;' value='5'/>
+			<EnumValue name='&apos;TechCountsCategory_Sideswitches&apos;' value='6'/>
+			<EnumValue name='&apos;TechCountsCategory_Jacks&apos;' value='7'/>
+			<EnumValue name='&apos;TechCountsCategory_Brackets&apos;' value='8'/>
+			<EnumValue name='&apos;TechCountsCategory_Doublesteps&apos;' value='9'/>
+		</Enum>
 		<Enum name='TextGlowMode'>
 			<EnumValue name='&apos;TextGlowMode_Inner&apos;' value='0'/>
 			<EnumValue name='&apos;TextGlowMode_Stroke&apos;' value='1'/>
@@ -3008,14 +3087,15 @@
 		</Enum>
 		<Enum name='WheelItemDataType'>
 			<EnumValue name='&apos;WheelItemDataType_Generic&apos;' value='0'/>
-			<EnumValue name='&apos;WheelItemDataType_Section&apos;' value='1'/>
-			<EnumValue name='&apos;WheelItemDataType_Song&apos;' value='2'/>
-			<EnumValue name='&apos;WheelItemDataType_Roulette&apos;' value='3'/>
-			<EnumValue name='&apos;WheelItemDataType_Random&apos;' value='4'/>
-			<EnumValue name='&apos;WheelItemDataType_Portal&apos;' value='5'/>
-			<EnumValue name='&apos;WheelItemDataType_Course&apos;' value='6'/>
-			<EnumValue name='&apos;WheelItemDataType_Sort&apos;' value='7'/>
-			<EnumValue name='&apos;WheelItemDataType_Custom&apos;' value='8'/>
+			<EnumValue name='&apos;WheelItemDataType_ParentSection&apos;' value='1'/>
+			<EnumValue name='&apos;WheelItemDataType_Section&apos;' value='2'/>
+			<EnumValue name='&apos;WheelItemDataType_Song&apos;' value='3'/>
+			<EnumValue name='&apos;WheelItemDataType_Roulette&apos;' value='4'/>
+			<EnumValue name='&apos;WheelItemDataType_Random&apos;' value='5'/>
+			<EnumValue name='&apos;WheelItemDataType_Portal&apos;' value='6'/>
+			<EnumValue name='&apos;WheelItemDataType_Course&apos;' value='7'/>
+			<EnumValue name='&apos;WheelItemDataType_Sort&apos;' value='8'/>
+			<EnumValue name='&apos;WheelItemDataType_Custom&apos;' value='9'/>
 		</Enum>
 		<Enum name='WheelState'>
 			<EnumValue name='&apos;WheelState_Selecting&apos;' value='0'/>

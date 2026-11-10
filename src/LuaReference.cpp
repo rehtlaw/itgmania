@@ -8,18 +8,18 @@
 
 REGISTER_CLASS_TRAITS(LuaReference, new LuaReference(*pCopy))
 
-LuaReference::LuaReference() { m_iReference = LUA_NOREF; }
+LuaReference::LuaReference() { reference_ = LUA_NOREF; }
 
 LuaReference::~LuaReference() { Unregister(); }
 
 LuaReference::LuaReference(const LuaReference& cpy) {
-  if (cpy.m_iReference == LUA_NOREF || cpy.m_iReference == LUA_REFNIL) {
-    m_iReference = cpy.m_iReference;
+  if (cpy.reference_ == LUA_NOREF || cpy.reference_ == LUA_REFNIL) {
+    reference_ = cpy.reference_;
   } else {
     /* Make a new reference. */
     Lua* L = LUA->Get();
-    lua_rawgeti(L, LUA_REGISTRYINDEX, cpy.m_iReference);
-    m_iReference = luaL_ref(L, LUA_REGISTRYINDEX);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, cpy.reference_);
+    reference_ = luaL_ref(L, LUA_REGISTRYINDEX);
     LUA->Release(L);
   }
 }
@@ -31,13 +31,13 @@ LuaReference& LuaReference::operator=(const LuaReference& cpy) {
 
   Unregister();
 
-  if (cpy.m_iReference == LUA_NOREF || cpy.m_iReference == LUA_REFNIL) {
-    m_iReference = cpy.m_iReference;
+  if (cpy.reference_ == LUA_NOREF || cpy.reference_ == LUA_REFNIL) {
+    reference_ = cpy.reference_;
   } else {
     /* Make a new reference. */
     Lua* L = LUA->Get();
-    lua_rawgeti(L, LUA_REGISTRYINDEX, cpy.m_iReference);
-    m_iReference = luaL_ref(L, LUA_REGISTRYINDEX);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, cpy.reference_);
+    reference_ = luaL_ref(L, LUA_REGISTRYINDEX);
     LUA->Release(L);
   }
 
@@ -45,15 +45,15 @@ LuaReference& LuaReference::operator=(const LuaReference& cpy) {
 }
 
 void LuaReference::SetFromStack(Lua* L) {
-  if (m_iReference != LUA_NOREF) {
-    luaL_unref(L, LUA_REGISTRYINDEX, m_iReference);
+  if (reference_ != LUA_NOREF) {
+    luaL_unref(L, LUA_REGISTRYINDEX, reference_);
   }
-  m_iReference = luaL_ref(L, LUA_REGISTRYINDEX);
+  reference_ = luaL_ref(L, LUA_REGISTRYINDEX);
 }
 
 void LuaReference::SetFromNil() {
   Unregister();
-  m_iReference = LUA_REFNIL;
+  reference_ = LUA_REFNIL;
 }
 
 void LuaReference::DeepCopy() {
@@ -76,84 +76,59 @@ void LuaReference::DeepCopy() {
 }
 
 void LuaReference::PushSelf(lua_State* L) const {
-  lua_rawgeti(L, LUA_REGISTRYINDEX, m_iReference);
+  lua_rawgeti(L, LUA_REGISTRYINDEX, reference_);
 }
 
-bool LuaReference::IsSet() const { return m_iReference != LUA_NOREF; }
+bool LuaReference::IsSet() const { return reference_ != LUA_NOREF; }
 
-bool LuaReference::IsNil() const { return m_iReference == LUA_REFNIL; }
+bool LuaReference::IsNil() const { return reference_ == LUA_REFNIL; }
 
 int LuaReference::GetLuaType() const {
   Lua* L = LUA->Get();
   this->PushSelf(L);
-  int iRet = lua_type(L, -1);
+  int ret = lua_type(L, -1);
   lua_pop(L, 1);
   LUA->Release(L);
 
-  return iRet;
+  return ret;
 }
 
 void LuaReference::Unregister() {
-  if (LUA == nullptr || m_iReference == LUA_NOREF) {
+  if (LUA == nullptr || reference_ == LUA_NOREF) {
     return;  // nothing to do
   }
 
   Lua* L = LUA->Get();
-  luaL_unref(L, LUA_REGISTRYINDEX, m_iReference);
+  luaL_unref(L, LUA_REGISTRYINDEX, reference_);
   LUA->Release(L);
-  m_iReference = LUA_NOREF;
+  reference_ = LUA_NOREF;
 }
 
-bool LuaReference::SetFromExpression(const std::string& sExpression) {
+bool LuaReference::SetFromExpression(const std::string& expression) {
   Lua* L = LUA->Get();
 
-  bool bSuccess = LuaHelpers::RunExpression(L, sExpression);
+  bool success = LuaHelpers::RunExpression(L, expression);
   this->SetFromStack(L);
 
   LUA->Release(L);
-  return bSuccess;
-}
-
-std::string LuaReference::Serialize() const {
-  /* Call Serialize(t), where t is our referenced object. */
-  Lua* L = LUA->Get();
-  lua_getglobal(L, "Serialize");
-
-  ASSERT_M(!lua_isnil(L, -1), "Serialize() missing");
-  ASSERT_M(lua_isfunction(L, -1), "Serialize() not a function");
-
-  /* Arg 1 (t): */
-  this->PushSelf(L);
-
-  lua_call(L, 1, 1);
-
-  /* The return value is a string, which we store in m_sSerializedData. */
-  const char* pString = lua_tostring(L, -1);
-  ASSERT_M(pString != nullptr, "Serialize() didn't return a string");
-
-  std::string sRet = pString;
-  lua_pop(L, 1);
-
-  LUA->Release(L);
-
-  return sRet;
+  return success;
 }
 
 /** @brief Utilities for working with Lua. */
 namespace LuaHelpers {
 template <>
-bool FromStack<LuaReference>(lua_State* L, LuaReference& Object, int iOffset) {
-  lua_pushvalue(L, iOffset);
-  Object.SetFromStack(L);
+bool FromStack<LuaReference>(lua_State* L, LuaReference& object, int offset) {
+  lua_pushvalue(L, offset);
+  object.SetFromStack(L);
   return true;
 }
 
 template <>
 bool FromStack<apActorCommands>(
-    lua_State* L, apActorCommands& Object, int iOffset) {
-  LuaReference* pRef = new LuaReference;
-  FromStack(L, *pRef, iOffset);
-  Object = apActorCommands(pRef);
+    lua_State* L, apActorCommands& object, int offset) {
+  LuaReference* ref = new LuaReference;
+  FromStack(L, *ref, offset);
+  object = apActorCommands(ref);
   return true;
 }
 }  // namespace LuaHelpers
@@ -165,25 +140,25 @@ LuaTable::LuaTable() {
   LUA->Release(L);
 }
 
-void LuaTable::Set(Lua* L, const std::string& sKey) {
-  int iTop = lua_gettop(L);
+void LuaTable::Set(Lua* L, const std::string& key) {
+  int top = lua_gettop(L);
   this->PushSelf(L);
-  lua_pushvalue(L, iTop);  // push the value
-  lua_setfield(L, -2, sKey.c_str());
-  lua_settop(L, iTop - 1);  // remove all of the above
+  lua_pushvalue(L, top);  // push the value
+  lua_setfield(L, -2, key.c_str());
+  lua_settop(L, top - 1);  // remove all of the above
 }
 
-void LuaTable::Get(Lua* L, const std::string& sKey) {
+void LuaTable::Get(Lua* L, const std::string& key) {
   this->PushSelf(L);
-  lua_getfield(L, -1, sKey.c_str());
+  lua_getfield(L, -1, key.c_str());
   lua_remove(L, -2);  // remove self
 }
 
 /** @brief Utilities for working with Lua. */
 namespace LuaHelpers {
 template <>
-void Push<LuaReference>(lua_State* L, const LuaReference& Object) {
-  Object.PushSelf(L);
+void Push<LuaReference>(lua_State* L, const LuaReference& object) {
+  object.PushSelf(L);
 }
 }  // namespace LuaHelpers
 

@@ -21,25 +21,25 @@
 REGISTER_ACTOR_CLASS(PercentageDisplay);
 
 PercentageDisplay::PercentageDisplay() {
-  m_pPlayerState = nullptr;
-  m_pPlayerStageStats = nullptr;
+  player_state_ = nullptr;
+  player_stage_stats_ = nullptr;
 
-  m_Last = -1;
-  m_LastMax = -1;
-  m_iDancePointsDigits = 0;
-  m_bUseRemainder = false;
-  m_bAutoRefresh = false;
-  m_FormatPercentScore.SetFromExpression("FormatPercentScore");
+  last_ = -1;
+  last_max_ = -1;
+  dance_points_digits_ = 0;
+  use_remainder_ = false;
+  auto_refresh_ = false;
+  format_percent_score_.SetFromExpression("FormatPercentScore");
 }
 
-void PercentageDisplay::LoadFromNode(const XNode* pNode) {
-  pNode->GetAttrValue("DancePointsDigits", m_iDancePointsDigits);
-  pNode->GetAttrValue("AutoRefresh", m_bAutoRefresh);
+void PercentageDisplay::LoadFromNode(const XNode* node) {
+  node->GetAttrValue("DancePointsDigits", dance_points_digits_);
+  node->GetAttrValue("AutoRefresh", auto_refresh_);
   {
     Lua* L = LUA->Get();
-    if (pNode->PushAttrValue(L, "FormatPercentScore")) {
-      m_FormatPercentScore.SetFromStack(L);
-      if (m_FormatPercentScore.GetLuaType() != LUA_TFUNCTION) {
+    if (node->PushAttrValue(L, "FormatPercentScore")) {
+      format_percent_score_.SetFromStack(L);
+      if (format_percent_score_.GetLuaType() != LUA_TFUNCTION) {
         // Not reported as an error because _fallback and default provided bad
         // examples in their [LifeMeterBattery Percent]:Format metric and nobody
         // realized it was supposed to be set to a function. -Kyz
@@ -47,7 +47,7 @@ void PercentageDisplay::LoadFromNode(const XNode* pNode) {
             "Format attribute for PercentageDisplay named '%s' is not a "
             "function. Defaulting to 'FormatPercentScore'.",
             GetName().c_str());
-        m_FormatPercentScore.SetFromExpression("FormatPercentScore");
+        format_percent_score_.SetFromExpression("FormatPercentScore");
       }
     } else {
       lua_pop(L, 1);
@@ -55,155 +55,155 @@ void PercentageDisplay::LoadFromNode(const XNode* pNode) {
     LUA->Release(L);
   }
 
-  const XNode* pChild = pNode->GetChild("Percent");
-  if (pChild == nullptr) {
+  const XNode* child = node->GetChild("Percent");
+  if (child == nullptr) {
     LuaHelpers::ReportScriptError(
-        ActorUtil::GetWhere(pNode) +
+        ActorUtil::GetWhere(node) +
         ": PercentageDisplay: missing the node \"Percent\"");
     // Make a BitmapText just so we don't crash.
-    m_textPercent.LoadFromFont(THEME->GetPathF("", "Common Normal"));
+    text_percent_.LoadFromFont(THEME->GetPathF("", "Common Normal"));
   } else {
-    m_textPercent.LoadFromNode(pChild);
+    text_percent_.LoadFromNode(child);
   }
-  this->AddChild(&m_textPercent);
+  this->AddChild(&text_percent_);
 
-  pChild = pNode->GetChild("PercentRemainder");
-  if (!ShowDancePointsNotPercentage() && pChild != nullptr) {
-    m_bUseRemainder = true;
-    m_textPercentRemainder.LoadFromNode(pChild);
-    this->AddChild(&m_textPercentRemainder);
+  child = node->GetChild("PercentRemainder");
+  if (!ShowDancePointsNotPercentage() && child != nullptr) {
+    use_remainder_ = true;
+    text_percent_remainder_.LoadFromNode(child);
+    this->AddChild(&text_percent_remainder_);
   }
 
   // only run the Init command after we load Fonts.
-  ActorFrame::LoadFromNode(pNode);
+  ActorFrame::LoadFromNode(node);
 }
 
 void PercentageDisplay::Load(
-    const PlayerState* pPlayerState,
-    const PlayerStageStats* pPlayerStageStats) {
-  m_pPlayerState = pPlayerState;
-  m_pPlayerStageStats = pPlayerStageStats;
+    const PlayerState* player_state,
+    const PlayerStageStats* player_stage_stats) {
+  player_state_ = player_state;
+  player_stage_stats_ = player_stage_stats;
 
   Refresh();
 }
 
 void PercentageDisplay::Load(
-    const PlayerState* pPlayerState, const PlayerStageStats* pPlayerStageStats,
-    const std::string& sMetricsGroup, bool bAutoRefresh) {
-  m_pPlayerState = pPlayerState;
-  m_pPlayerStageStats = pPlayerStageStats;
-  m_bAutoRefresh = bAutoRefresh;
+    const PlayerState* player_state, const PlayerStageStats* player_stage_stats,
+    const std::string& metrics_group, bool auto_refresh) {
+  player_state_ = player_state;
+  player_stage_stats_ = player_stage_stats;
+  auto_refresh_ = auto_refresh;
 
-  m_iDancePointsDigits = THEME->GetMetricI(sMetricsGroup, "DancePointsDigits");
-  m_bUseRemainder = THEME->GetMetricB(sMetricsGroup, "PercentUseRemainder");
-  m_FormatPercentScore = THEME->GetMetricR(sMetricsGroup, "Format");
+  dance_points_digits_ = THEME->GetMetricI(metrics_group, "DancePointsDigits");
+  use_remainder_ = THEME->GetMetricB(metrics_group, "PercentUseRemainder");
+  format_percent_score_ = THEME->GetMetricR(metrics_group, "Format");
 
-  m_sPercentFormat = THEME->GetMetric(sMetricsGroup, "PercentFormat");
-  m_sRemainderFormat = THEME->GetMetric(sMetricsGroup, "RemainderFormat");
+  percent_format_ = THEME->GetMetric(metrics_group, "PercentFormat");
+  remainder_format_ = THEME->GetMetric(metrics_group, "RemainderFormat");
 
-  if (m_FormatPercentScore.GetLuaType() != LUA_TFUNCTION) {
+  if (format_percent_score_.GetLuaType() != LUA_TFUNCTION) {
     // Not reported as an error because _fallback and default provided bad
     // examples in their [LifeMeterBattery Percent]:Format metric and nobody
     // realized it was supposed to be set to a function. -Kyz
     LOG->Trace(
         "Format metric is not a function in [%s]. Defaulting to "
         "'FormatPercentScore'.",
-        sMetricsGroup.c_str());
-    m_FormatPercentScore.SetFromExpression("FormatPercentScore");
+        metrics_group.c_str());
+    format_percent_score_.SetFromExpression("FormatPercentScore");
   }
 
   if (ShowDancePointsNotPercentage()) {
-    m_textPercent.SetName(
-        "DancePoints" + PlayerNumberToString(m_pPlayerState->m_PlayerNumber));
+    text_percent_.SetName(
+        "DancePoints" + PlayerNumberToString(player_state_->player_number_));
   } else {
-    m_textPercent.SetName(
-        "Percent" + PlayerNumberToString(m_pPlayerState->m_PlayerNumber));
+    text_percent_.SetName(
+        "Percent" + PlayerNumberToString(player_state_->player_number_));
   }
 
-  m_textPercent.LoadFromFont(THEME->GetPathF(sMetricsGroup, "text"));
-  ActorUtil::SetXY(m_textPercent, sMetricsGroup);
-  ActorUtil::LoadAllCommands(m_textPercent, sMetricsGroup);
-  this->AddChild(&m_textPercent);
+  text_percent_.LoadFromFont(THEME->GetPathF(metrics_group, "text"));
+  ActorUtil::SetXY(text_percent_, metrics_group);
+  ActorUtil::LoadAllCommands(text_percent_, metrics_group);
+  this->AddChild(&text_percent_);
 
-  if (!ShowDancePointsNotPercentage() && m_bUseRemainder) {
-    m_textPercentRemainder.SetName(
+  if (!ShowDancePointsNotPercentage() && use_remainder_) {
+    text_percent_remainder_.SetName(
         "PercentRemainder" +
-        PlayerNumberToString(m_pPlayerState->m_PlayerNumber));
-    m_textPercentRemainder.LoadFromFont(
-        THEME->GetPathF(sMetricsGroup, "remainder"));
-    ActorUtil::SetXY(m_textPercentRemainder, sMetricsGroup);
-    ActorUtil::LoadAllCommands(m_textPercentRemainder, sMetricsGroup);
-    ASSERT(m_textPercentRemainder.HasCommand("Off"));
-    m_textPercentRemainder.SetText("456");
-    this->AddChild(&m_textPercentRemainder);
+        PlayerNumberToString(player_state_->player_number_));
+    text_percent_remainder_.LoadFromFont(
+        THEME->GetPathF(metrics_group, "remainder"));
+    ActorUtil::SetXY(text_percent_remainder_, metrics_group);
+    ActorUtil::LoadAllCommands(text_percent_remainder_, metrics_group);
+    ASSERT(text_percent_remainder_.HasCommand("Off"));
+    text_percent_remainder_.SetText("456");
+    this->AddChild(&text_percent_remainder_);
   }
 
   Refresh();
 }
 
-void PercentageDisplay::Update(float fDeltaTime) {
-  ActorFrame::Update(fDeltaTime);
+void PercentageDisplay::Update(float delta_time) {
+  ActorFrame::Update(delta_time);
 
-  if (m_bAutoRefresh) {
+  if (auto_refresh_) {
     Refresh();
   }
 }
 
 void PercentageDisplay::Refresh() {
-  const int iActualDancePoints = m_pPlayerStageStats->m_iActualDancePoints;
-  const int iCurPossibleDancePoints =
-      m_pPlayerStageStats->m_iCurPossibleDancePoints;
+  const int actual_dance_points = player_stage_stats_->actual_dance_points_;
+  const int cur_possible_dance_points =
+      player_stage_stats_->cur_possible_dance_points_;
 
-  if (iActualDancePoints == m_Last && iCurPossibleDancePoints == m_LastMax) {
+  if (actual_dance_points == last_ && cur_possible_dance_points == last_max_) {
     return;
   }
 
-  m_Last = iActualDancePoints;
-  m_LastMax = iCurPossibleDancePoints;
+  last_ = actual_dance_points;
+  last_max_ = cur_possible_dance_points;
 
-  std::string sNumToDisplay;
+  std::string num_to_display;
 
   if (ShowDancePointsNotPercentage()) {
-    sNumToDisplay =
-        ssprintf("%*d", m_iDancePointsDigits, std::max(0, iActualDancePoints));
+    num_to_display =
+        ssprintf("%*d", dance_points_digits_, std::max(0, actual_dance_points));
   } else {
-    float fPercentDancePoints = m_pPlayerStageStats->GetPercentDancePoints();
+    float percent_dance_points = player_stage_stats_->GetPercentDancePoints();
 
     // clamp percentage - feedback is that negative numbers look weird here.
-    rage_clamp(fPercentDancePoints, 0.f, 1.f);
+    rage_clamp(percent_dance_points, 0.f, 1.f);
 
-    if (m_bUseRemainder) {
-      int iPercentWhole = int(fPercentDancePoints * 100);
-      int iPercentRemainder = int(
-          (fPercentDancePoints * 100 - int(fPercentDancePoints * 100)) * 10);
-      sNumToDisplay = ssprintf(m_sPercentFormat.c_str(), iPercentWhole);
-      m_textPercentRemainder.SetText(
-          ssprintf(m_sRemainderFormat.c_str(), iPercentRemainder));
+    if (use_remainder_) {
+      int percent_whole = int(percent_dance_points * 100);
+      int percent_remainder = int(
+          (percent_dance_points * 100 - int(percent_dance_points * 100)) * 10);
+      num_to_display = ssprintf(percent_format_.c_str(), percent_whole);
+      text_percent_remainder_.SetText(
+          ssprintf(remainder_format_.c_str(), percent_remainder));
     } else {
-      if (m_FormatPercentScore.GetLuaType() == LUA_TFUNCTION) {
+      if (format_percent_score_.GetLuaType() == LUA_TFUNCTION) {
         Lua* L = LUA->Get();
-        m_FormatPercentScore.PushSelf(L);
-        LuaHelpers::Push(L, fPercentDancePoints);
-        std::string Error = "Error running FormatPercentScore: ";
-        LuaHelpers::RunScriptOnStack(L, Error, 1, 1, true);  // 1 arg, 1 result
-        LuaHelpers::Pop(L, sNumToDisplay);
+        format_percent_score_.PushSelf(L);
+        LuaHelpers::Push(L, percent_dance_points);
+        std::string error = "Error running FormatPercentScore: ";
+        LuaHelpers::RunScriptOnStack(L, error, 1, 1, true);  // 1 arg, 1 result
+        LuaHelpers::Pop(L, num_to_display);
         LUA->Release(L);
       }
 
       // HACK: Use the last frame in the numbers texture as '-'
-      Replace(sNumToDisplay, '-', 'x');
+      Replace(num_to_display, '-', 'x');
     }
   }
 
-  m_textPercent.SetText(sNumToDisplay);
+  text_percent_.SetText(num_to_display);
 }
 
 bool PercentageDisplay::ShowDancePointsNotPercentage() const {
   // Use straight dance points in workout because the percentage denominator
   // isn't accurate - we don't know when the players are going to stop.
 
-  if (GAMESTATE->m_pCurCourse) {
-    if (GAMESTATE->m_pCurCourse->m_fGoalSeconds > 0) {
+  if (GAMESTATE->cur_course_) {
+    if (GAMESTATE->cur_course_->goal_seconds_ > 0) {
       return true;
     }
   }
@@ -217,10 +217,10 @@ bool PercentageDisplay::ShowDancePointsNotPercentage() const {
 class LunaPercentageDisplay : public Luna<PercentageDisplay> {
  public:
   static int LoadFromStats(T* p, lua_State* L) {
-    const PlayerState* pStageStats = Luna<PlayerState>::check(L, 1);
-    const PlayerStageStats* pPlayerStageStats =
+    const PlayerState* stage_stats = Luna<PlayerState>::check(L, 1);
+    const PlayerStageStats* player_stage_stats =
         Luna<PlayerStageStats>::check(L, 2);
-    p->Load(pStageStats, pPlayerStageStats);
+    p->Load(stage_stats, player_stage_stats);
     COMMON_RETURN_SELF;
   }
 

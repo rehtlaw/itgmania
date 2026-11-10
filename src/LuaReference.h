@@ -19,7 +19,7 @@ class LuaReference {
   LuaReference& operator=(const LuaReference& cpy);
 
   // Convenience constructor.
-  LuaReference(Lua* L) : m_iReference(LUA_NOREF) { SetFromStack(L); }
+  LuaReference(Lua* L) : reference_(LUA_NOREF) { SetFromStack(L); }
 
   /* Create a reference pointing to the item at the top of the stack, and pop
    * the stack. */
@@ -30,7 +30,7 @@ class LuaReference {
    * reference. For example, evaluating "{ 1, 2, 3 }" will result in a reference
    * to a table. On success, return true.  On error, set to nil and return
    * false. */
-  bool SetFromExpression(const std::string& sExpression);
+  bool SetFromExpression(const std::string& expression);
 
   /** @brief Deep-copy tables, detaching this reference from any others. */
   void DeepCopy();
@@ -53,8 +53,6 @@ class LuaReference {
 
   /* Return the referenced type, or LUA_TNONE if not set. */
   int GetLuaType() const;
-
-  std::string Serialize() const;
 
   template <typename T>
   static LuaReference Create(const T& val) {
@@ -80,7 +78,7 @@ class LuaReference {
 
  private:
   void Unregister();
-  int m_iReference;
+  int reference_;
 };
 
 typedef AutoPtrCopyOnWrite<LuaReference> apActorCommands;
@@ -90,11 +88,11 @@ class LuaTable : public LuaReference {
   LuaTable();
 
   /* Get the key with the given name, and push it on the stack. */
-  void Get(Lua* L, const std::string& sKey);
+  void Get(Lua* L, const std::string& key);
 
   /* Set a key by the given name to a value on the stack, and pop the value
    * off the stack. */
-  void Set(Lua* L, const std::string& sKey);
+  void Set(Lua* L, const std::string& key);
 };
 
 #endif

@@ -2,21 +2,15 @@
 #define PID_THREAD_HELPERS_H
 
 #include <cstdint>
-#include <string>
-
-std::string ThreadsVersion();
 
 /* Get the current thread's ThreadID. */
 uint64_t GetCurrentThreadId();
 
-/* Return true if NPTL libraries are in use, false if linuxthreads. */
-bool UsingNPTL();
-
-int SuspendThread(uint64_t ThreadID);
-int ResumeThread(uint64_t ThreadID);
+int SuspendThread(uint64_t thread_id);
+int ResumeThread(uint64_t thread_id);
 
 struct BacktraceContext;
-int GetThreadContext(uint64_t ThreadID, BacktraceContext* ctx);
+int GetThreadContext(uint64_t thread_id, BacktraceContext* ctx);
 
 #endif
 

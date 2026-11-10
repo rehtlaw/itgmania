@@ -21,12 +21,12 @@
 namespace {
 class SextetImpl {
  protected:
-  uint8_t lastOutput[FULL_SEXTET_COUNT];
+  uint8_t last_output_[FULL_SEXTET_COUNT];
 
 #ifdef _WIN32
-  HANDLE out;
+  HANDLE out_;
 #else
-  RageFile* out;
+  RageFile* out_;
 #endif
 
  public:
@@ -35,20 +35,20 @@ class SextetImpl {
 #else
   SextetImpl(RageFile* file) {
 #endif
-      out = file;
+      out_ = file;
 
   // Ensure a non-match the first time
-  lastOutput[0] = 0;
+  last_output_[0] = 0;
 }
 
 virtual ~SextetImpl() {
-  if (out != nullptr) {
+  if (out_ != nullptr) {
 #ifdef _WIN32
-    CloseHandle(out);
+    CloseHandle(out_);
 #else
-      out->Flush();
-      out->Close();
-      RageUtil::SafeDelete(out);
+      out_->Flush();
+      out_->Close();
+      RageUtil::SafeDelete(out_);
 #endif
   }
 }
@@ -59,25 +59,25 @@ void Set(const LightsState* ls) {
   packLine(buffer, ls);
 
   // Only write if the message has changed since the last write.
-  if (memcmp(buffer, lastOutput, FULL_SEXTET_COUNT) != 0) {
-    if (out != nullptr) {
+  if (memcmp(buffer, last_output_, FULL_SEXTET_COUNT) != 0) {
+    if (out_ != nullptr) {
 #ifdef _WIN32
-      DWORD cbWritten;
-      bool fSuccess = WriteFile(
-          out,                // pipe handle
+      DWORD written;
+      bool success = WriteFile(
+          out_,               // pipe handle
           buffer,             // message
           FULL_SEXTET_COUNT,  // message length
-          &cbWritten,         // bytes written
+          &written,           // bytes written
           NULL);              // not overlapped
 
 #else
-        out->Write(buffer, FULL_SEXTET_COUNT);
-        out->Flush();
+        out_->Write(buffer, FULL_SEXTET_COUNT);
+        out_->Flush();
 #endif
     }
 
     // Remember last message
-    memcpy(lastOutput, buffer, FULL_SEXTET_COUNT);
+    memcpy(last_output_, buffer, FULL_SEXTET_COUNT);
   }
 }
 };  // namespace
@@ -85,17 +85,17 @@ void Set(const LightsState* ls) {
 
 // LightsDriver_SextetStream interface
 // (Wrapper for SextetImpl)
-LightsDriver_SextetStream::LightsDriver_SextetStream() { _impl = nullptr; }
+LightsDriver_SextetStream::LightsDriver_SextetStream() { impl_ = nullptr; }
 
 LightsDriver_SextetStream::~LightsDriver_SextetStream() {
-  if (static_cast<SextetImpl*>(_impl) != nullptr) {
-    delete static_cast<SextetImpl*>(_impl);
+  if (static_cast<SextetImpl*>(impl_) != nullptr) {
+    delete static_cast<SextetImpl*>(impl_);
   }
 }
 
 void LightsDriver_SextetStream::Set(const LightsState* ls) {
-  if (static_cast<SextetImpl*>(_impl) != nullptr) {
-    static_cast<SextetImpl*>(_impl)->Set(ls);
+  if (static_cast<SextetImpl*>(impl_) != nullptr) {
+    static_cast<SextetImpl*>(impl_)->Set(ls);
   }
 }
 
@@ -125,36 +125,9 @@ inline RageFile* openOutputStream(const std::string& filename) {
   return file;
 }
 
-#ifdef _WIN32
-LightsDriver_SextetStreamToFile::LightsDriver_SextetStreamToFile(HANDLE file) {
-  _impl = new SextetImpl(file);
-}
-#else
-LightsDriver_SextetStreamToFile::LightsDriver_SextetStreamToFile(
-    RageFile* file) {
-  _impl = new SextetImpl(file);
-}
-#endif  // _WIN32
-
-LightsDriver_SextetStreamToFile::LightsDriver_SextetStreamToFile(
-    const std::string& filename) {
-#ifdef WINDOWS
-  _impl = new SextetImpl(CreateFile(
-      filename.c_str(),  // pipe name
-      GENERIC_WRITE,
-      0,              // no sharing
-      NULL,           // default security attributes
-      OPEN_EXISTING,  // opens existing pipe
-      0,              // default attributes
-      NULL));
-#else
-  _impl = new SextetImpl(openOutputStream(filename));
-#endif
-}
-
 LightsDriver_SextetStreamToFile::LightsDriver_SextetStreamToFile() {
 #ifdef WINDOWS
-  _impl = new SextetImpl(CreateFile(
+  impl_ = new SextetImpl(CreateFile(
       g_sSextetStreamOutputFilename.Get().c_str(),  // pipe name
       GENERIC_WRITE,
       0,              // no sharing
@@ -163,7 +136,7 @@ LightsDriver_SextetStreamToFile::LightsDriver_SextetStreamToFile() {
       0,              // default attributes
       NULL));
 #else
-  _impl = new SextetImpl(openOutputStream(g_sSextetStreamOutputFilename));
+  impl_ = new SextetImpl(openOutputStream(g_sSextetStreamOutputFilename));
 #endif
 }
 

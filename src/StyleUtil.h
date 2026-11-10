@@ -8,20 +8,18 @@ class Song;
 class XNode;
 
 class StyleID {
-  std::string sGame;
-  std::string sStyle;
+  std::string game_;
+  std::string style_;
 
  public:
-  StyleID() : sGame(""), sStyle("") {}
+  StyleID() : game_(""), style_("") {}
   void Unset() { FromStyle(nullptr); }
   void FromStyle(const Style* p);
-  const Style* ToStyle() const;
   bool operator<(const StyleID& rhs) const;
 
   XNode* CreateNode() const;
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
   bool IsValid() const;
-  static void FlushCache(Song* pStaleSong);
 };
 
 #endif

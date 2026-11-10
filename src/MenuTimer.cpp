@@ -24,39 +24,41 @@ std::string WARNING_COMMAND_NAME(size_t i) {
 static const float TIMER_PAUSE_SECONDS = 99.99f;
 
 MenuTimer::MenuTimer() {
-  m_fStallSeconds = 0;
-  m_fStallSecondsLeft = 0;
-  m_bPaused = false;
-  m_bSilent = false;
+  stall_seconds_ = 0;
+  stall_seconds_left_ = 0;
+  paused_ = false;
+  silent_ = false;
   WARNING_COMMAND = nullptr;
 }
 
 MenuTimer::~MenuTimer() { delete WARNING_COMMAND; }
 
-void MenuTimer::Load(std::string sMetricsGroup) {
-  m_sprFrame.Load(THEME->GetPathG(sMetricsGroup, "Frame"));
-  m_sprFrame->SetName("Frame");
-  ActorUtil::LoadAllCommandsAndSetXY(m_sprFrame, sMetricsGroup);
-  this->AddChild(m_sprFrame);
+void MenuTimer::Load(std::string metrics_group) {
+  spr_frame_.Load(THEME->GetPathG(metrics_group, "Frame"));
+  spr_frame_->SetName("Frame");
+  ActorUtil::LoadAllCommandsAndSetXY(spr_frame_, metrics_group);
+  this->AddChild(spr_frame_);
 
   for (int i = 0; i < NUM_MENU_TIMER_TEXTS; i++) {
-    m_text[i].LoadFromFont(THEME->GetPathF(sMetricsGroup, "numbers"));
-    m_text[i].SetName(ssprintf("Text%d", i + 1));
-    ActorUtil::LoadAllCommandsAndOnCommand(m_text[i], sMetricsGroup);
-    this->AddChild(&m_text[i]);
+    text_[i].LoadFromFont(THEME->GetPathF(metrics_group, "numbers"));
+    text_[i].SetName(ssprintf("Text%d", i + 1));
+    ActorUtil::LoadAllCommandsAndOnCommand(text_[i], metrics_group);
+    this->AddChild(&text_[i]);
   }
 
-  m_exprFormatText[0] = THEME->GetMetricR(sMetricsGroup, "Text1FormatFunction");
-  m_exprFormatText[1] = THEME->GetMetricR(sMetricsGroup, "Text2FormatFunction");
+  expr_format_text_[0] =
+      THEME->GetMetricR(metrics_group, "Text1FormatFunction");
+  expr_format_text_[1] =
+      THEME->GetMetricR(metrics_group, "Text2FormatFunction");
 
   SetSeconds(TIMER_PAUSE_SECONDS);
 
-  m_soundBeep.Load(THEME->GetPathS(sMetricsGroup, "tick"));
+  sound_beep_.Load(THEME->GetPathS(metrics_group, "tick"));
 
-  WARNING_START.Load(sMetricsGroup, "WarningStart");
-  WARNING_BEEP_START.Load(sMetricsGroup, "WarningBeepStart");
-  MAX_STALL_SECONDS.Load(sMetricsGroup, "MaxStallSeconds");
-  HURRY_UP_TRANSITION.Load(sMetricsGroup, "HurryUpTransition");
+  WARNING_START.Load(metrics_group, "WarningStart");
+  WARNING_BEEP_START.Load(metrics_group, "WarningBeepStart");
+  MAX_STALL_SECONDS.Load(metrics_group, "MaxStallSeconds");
+  HURRY_UP_TRANSITION.Load(metrics_group, "HurryUpTransition");
 
   // clear warning commands out if they already exist. -aj
   if (WARNING_COMMAND) {
@@ -64,80 +66,79 @@ void MenuTimer::Load(std::string sMetricsGroup) {
   }
 
   WARNING_COMMAND = new ThemeMetric1D<apActorCommands>(
-      sMetricsGroup, WARNING_COMMAND_NAME, WARNING_START + 1);
+      metrics_group, WARNING_COMMAND_NAME, WARNING_START + 1);
 
-  m_fStallSecondsLeft = MAX_STALL_SECONDS;
+  stall_seconds_left_ = MAX_STALL_SECONDS;
 }
 
-void MenuTimer::EnableStealth(bool bStealth) {
-  EnableSilent(bStealth);
+void MenuTimer::EnableStealth(bool stealth) {
+  EnableSilent(stealth);
 
   for (int i = 0; i < NUM_MENU_TIMER_TEXTS; i++) {
-    m_text[i].SetVisible(!bStealth);
+    text_[i].SetVisible(!stealth);
   }
 }
 
-void MenuTimer::Update(float fDeltaTime) {
-  ActorFrame::Update(fDeltaTime);
+void MenuTimer::Update(float delta_time) {
+  ActorFrame::Update(delta_time);
 
-  if (m_bPaused) {
+  if (paused_) {
     return;
   }
 
   // run down the stall time if any
-  if (m_fStallSeconds > 0) {
-    m_fStallSeconds = std::max(m_fStallSeconds - fDeltaTime, 0.0f);
+  if (stall_seconds_ > 0) {
+    stall_seconds_ = std::max(stall_seconds_ - delta_time, 0.0f);
   }
-  if (m_fStallSeconds > 0) {
+  if (stall_seconds_ > 0) {
     return;
   }
 
-  const float fOldSecondsLeft = m_fSecondsLeft;
-  m_fSecondsLeft -= fDeltaTime;
-  m_fSecondsLeft = std::max(0.0f, m_fSecondsLeft);
-  const float fNewSecondsLeft = m_fSecondsLeft;
+  const float old_seconds_left = seconds_left_;
+  seconds_left_ -= delta_time;
+  seconds_left_ = std::max(0.0f, seconds_left_);
+  const float new_seconds_left = seconds_left_;
 
-  SetText(fNewSecondsLeft);
+  SetText(new_seconds_left);
 
-  if (fOldSecondsLeft == fNewSecondsLeft) {
+  if (old_seconds_left == new_seconds_left) {
     return;
   }
 
-  if (fOldSecondsLeft > HURRY_UP_TRANSITION &&
-      fNewSecondsLeft < HURRY_UP_TRANSITION) {
+  if (old_seconds_left > HURRY_UP_TRANSITION &&
+      new_seconds_left < HURRY_UP_TRANSITION) {
     SOUND->PlayOnceFromAnnouncer("hurry up");
   }
 
-  int iCrossed = std::floor(fOldSecondsLeft);
-  if (fOldSecondsLeft > iCrossed && fNewSecondsLeft < iCrossed)  // crossed
+  int crossed = std::floor(old_seconds_left);
+  if (old_seconds_left > crossed && new_seconds_left < crossed)  // crossed
   {
-    if (iCrossed <= WARNING_START) {
+    if (crossed <= WARNING_START) {
       for (int i = 0; i < NUM_MENU_TIMER_TEXTS; i++) {
-        m_text[i].RunCommands(WARNING_COMMAND->GetValue(iCrossed));
+        text_[i].RunCommands(WARNING_COMMAND->GetValue(crossed));
       }
     }
 
-    if (iCrossed <= WARNING_BEEP_START && m_soundBeep.IsLoaded() &&
-        !m_bSilent) {
-      m_soundBeep.Play(false);
+    if (crossed <= WARNING_BEEP_START && sound_beep_.IsLoaded() && !silent_) {
+      sound_beep_.Play(false);
     }
   }
 
-  if (fNewSecondsLeft == 0) {
+  if (new_seconds_left == 0) {
     Stop();
     SCREENMAN->PostMessageToTopScreen(SM_MenuTimer, 0);
     for (int i = 0; i < NUM_MENU_TIMER_TEXTS; i++) {
-      m_text[i].StopEffect();
+      text_[i].StopEffect();
     }
   }
 }
 
-void MenuTimer::Pause() { m_bPaused = true; }
+void MenuTimer::Pause() { paused_ = true; }
 
 void MenuTimer::Stop() {
   /* Don't call SetSeconds if we're already at 0: let the existing tweens
    * finish. */
-  if (m_fSecondsLeft >= 1) {
+  if (seconds_left_ >= 1) {
     SetSeconds(0);
   }
   Pause();
@@ -150,47 +151,47 @@ void MenuTimer::Disable() {
 
 void MenuTimer::Stall() {
   // Max amount of stall time we'll use:
-  const float Amt = std::min(0.5f, m_fStallSecondsLeft);
+  const float amt = std::min(0.5f, stall_seconds_left_);
 
   // Amount of stall time to add:
-  const float ToAdd = Amt - m_fStallSeconds;
+  const float to_add = amt - stall_seconds_;
 
-  m_fStallSeconds += ToAdd;
-  m_fStallSecondsLeft -= ToAdd;
+  stall_seconds_ += to_add;
+  stall_seconds_left_ -= to_add;
 }
 
-void MenuTimer::SetSeconds(float fSeconds) {
-  m_fSecondsLeft = fSeconds;
+void MenuTimer::SetSeconds(float seconds) {
+  seconds_left_ = seconds;
 
   for (int i = 0; i < NUM_MENU_TIMER_TEXTS; i++) {
-    m_text[i].PlayCommand("On");
+    text_[i].PlayCommand("On");
   }
 
-  SetText(fSeconds);
+  SetText(seconds);
 }
 
-void MenuTimer::Start() { m_bPaused = false; }
+void MenuTimer::Start() { paused_ = false; }
 
-void MenuTimer::SetText(float fSeconds) {
+void MenuTimer::SetText(float seconds) {
   Lua* L = LUA->Get();
 
   for (int i = 0; i < NUM_MENU_TIMER_TEXTS; i++) {
     // function
-    m_exprFormatText[i].PushSelf(L);
+    expr_format_text_[i].PushSelf(L);
     ASSERT(!lua_isnil(L, -1));
 
     // 1st parameter
-    LuaHelpers::Push(L, fSeconds);
+    LuaHelpers::Push(L, seconds);
 
     // call function with 1 argument and 1 result
-    std::string errorMessage =
+    std::string error_message =
         ssprintf("Error running Text%dFormatFunction: ", i + 1);
-    LuaHelpers::RunScriptOnStack(L, errorMessage, 1, 1, true);
+    LuaHelpers::RunScriptOnStack(L, error_message, 1, 1, true);
 
-    std::string sText;
-    LuaHelpers::Pop(L, sText);
+    std::string text;
+    LuaHelpers::Pop(L, text);
 
-    m_text[i].SetText(sText);
+    text_[i].SetText(text);
   }
 
   LUA->Release(L);

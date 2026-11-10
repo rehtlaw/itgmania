@@ -7,31 +7,6 @@
 #include "RageUtil.h"
 #include "StdString.h"
 
-namespace {
-char sstolower(char ch) noexcept {
-  return (ch >= 'A' && ch <= 'Z') ? char(ch + 'a' - 'A') : ch;
-}
-
-int ssicmp(const char* pA1, const char* pA2) {
-  char f;
-  char l;
-
-  do {
-    f = sstolower(*(pA1++));
-    l = sstolower(*(pA2++));
-  } while ((f) && (f == l));
-
-  return (int)(f - l);
-}
-
-struct StdStringLessNoCase {
-  inline bool operator()(
-      const std::string& sLeft, const std::string& sRight) const {
-    return ssicmp(sLeft.c_str(), sRight.c_str()) < 0;
-  }
-};
-}  // namespace
-
 // Map from "&foo;" to a UTF-8 string.
 typedef std::map<std::string, wchar_t, StdStringLessNoCase> aliasmap;
 static aliasmap CharAliases;
@@ -111,8 +86,8 @@ static void InitCharAliases() {
   // that way we can dynamically add to the list easier. -aj
   // Hiragana:
   struct alias {
-    const char* str;
-    wchar_t chr;
+    const char* str_;
+    wchar_t chr_;
   } aliases[] = {
       {"ha", 0x3042},   /* あ */
       {"hi", 0x3044},   /* い */
@@ -377,14 +352,14 @@ static void InitCharAliases() {
 
       {nullptr, 0}};
 
-  int iNextInternalUseCodepoint = 0xE000;
-  for (unsigned n = 0; aliases[n].str; ++n) {
-    int iCodepoint = aliases[n].chr;
-    if (iCodepoint == INTERNAL) {
-      iCodepoint = iNextInternalUseCodepoint++;
+  int next_internal_use_codepoint = 0xE000;
+  for (unsigned n = 0; aliases[n].str_; ++n) {
+    int codepoint = aliases[n].chr_;
+    if (codepoint == INTERNAL) {
+      codepoint = next_internal_use_codepoint++;
     }
 
-    CharAliases[aliases[n].str] = iCodepoint;
+    CharAliases[aliases[n].str_] = codepoint;
   }
 
   for (aliasmap::const_iterator i = CharAliases.begin(); i != CharAliases.end();
@@ -397,10 +372,10 @@ static void InitCharAliases() {
 }
 
 // Replace all &markers; and &#NNNN;s with UTF-8.
-void FontCharAliases::ReplaceMarkers(std::string& sText) {
+void FontCharAliases::ReplaceMarkers(std::string& text) {
   InitCharAliases();
-  ReplaceEntityText(sText, CharAliasRepl);
-  Replace_Unicode_Markers(sText);
+  ReplaceEntityText(text, CharAliasRepl);
+  Replace_Unicode_Markers(text);
 }
 
 // Replace all &markers; and &#NNNN;s with UTF-8.

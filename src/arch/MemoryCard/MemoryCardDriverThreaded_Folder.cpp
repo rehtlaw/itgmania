@@ -16,7 +16,7 @@
 static int g_currentSerial = 0;
 
 MemoryCardDriverThreaded_Folder::MemoryCardDriverThreaded_Folder() {
-  m_LastDevices = 0;
+  last_devices_ = 0;
 }
 
 MemoryCardDriverThreaded_Folder::~MemoryCardDriverThreaded_Folder() {}
@@ -29,8 +29,8 @@ bool MemoryCardDriverThreaded_Folder::FolderExists(std::string path) {
   const char* pathname = path.c_str();
   struct stat info;
 
-  int statRC = stat(pathname, &info);
-  if (statRC != 0) {
+  int stat_rc = stat(pathname, &info);
+  if (stat_rc != 0) {
     if (errno == ENOENT) {
       return false;
     }  // something along the path does not exist
@@ -47,7 +47,7 @@ bool MemoryCardDriverThreaded_Folder::FolderExists(std::string path) {
   return false;
 }
 
-bool MemoryCardDriverThreaded_Folder::TestWrite(UsbStorageDevice* pDevice) {
+bool MemoryCardDriverThreaded_Folder::TestWrite(UsbStorageDevice* device) {
   // TODO
 
   return true;
@@ -57,7 +57,7 @@ int MemoryCardDriverThreaded_Folder::GetActivePlayerMask() {
   int ret = 0;
 
   FOREACH_PlayerNumber(p) {
-    const std::string folder = MEMCARDMAN->m_sMemoryCardOsMountPoint[p];
+    const std::string folder = MEMCARDMAN->memory_card_os_mount_point_[p];
 
     if (FolderExists(folder)) {
       ret |= 1 << p;
@@ -68,33 +68,33 @@ int MemoryCardDriverThreaded_Folder::GetActivePlayerMask() {
 }
 
 bool MemoryCardDriverThreaded_Folder::USBStorageDevicesChanged() {
-  return GetActivePlayerMask() != m_LastDevices;
+  return GetActivePlayerMask() != last_devices_;
 }
 
 void MemoryCardDriverThreaded_Folder::GetUSBStorageDevices(
-    std::vector<UsbStorageDevice>& vDevicesOut) {
+    std::vector<UsbStorageDevice>& devices_out) {
   LOG->Trace("GetUSBStorageDevices");
 
-  vDevicesOut.clear();
-  m_LastDevices = GetActivePlayerMask();
+  devices_out.clear();
+  last_devices_ = GetActivePlayerMask();
 
   FOREACH_PlayerNumber(p) {
-    if ((m_LastDevices & (1 << p)) > 0) {
+    if ((last_devices_ & (1 << p)) > 0) {
       UsbStorageDevice usbd;
-      usbd.sSerial = StringConversion::ToString(g_currentSerial++);
-      usbd.sSysPath = MEMCARDMAN->m_sMemoryCardOsMountPoint[p];
-      usbd.sOsMountDir = MEMCARDMAN->m_sMemoryCardOsMountPoint[p];
+      usbd.serial_ = StringConversion::ToString(g_currentSerial++);
+      usbd.sys_path_ = MEMCARDMAN->memory_card_os_mount_point_[p];
+      usbd.os_mount_dir_ = MEMCARDMAN->memory_card_os_mount_point_[p];
 
-      vDevicesOut.push_back(usbd);
+      devices_out.push_back(usbd);
     }
   }
 }
 
-bool MemoryCardDriverThreaded_Folder::Mount(UsbStorageDevice* pDevice) {
+bool MemoryCardDriverThreaded_Folder::Mount(UsbStorageDevice* device) {
   return true;
 }
 
-void MemoryCardDriverThreaded_Folder::Unmount(UsbStorageDevice* pDevice) {
+void MemoryCardDriverThreaded_Folder::Unmount(UsbStorageDevice* device) {
   return;
 }
 

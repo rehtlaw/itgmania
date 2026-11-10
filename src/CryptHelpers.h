@@ -1,8 +1,6 @@
 #ifndef CRYPT_HELPERS_H
 #define CRYPT_HELPERS_H
 
-#if !defined(DISABLE_CRYPTO)
-
 // tomcrypt_cfg.h redefines malloc, realloc, calloc
 #pragma warning(push)
 #pragma warning(disable : 4565)
@@ -13,13 +11,10 @@
 
 class PRNGWrapper {
  public:
-  PRNGWrapper(const struct ltc_prng_descriptor* pPRNGDescriptor);
+  PRNGWrapper(const struct ltc_prng_descriptor* desc);
   ~PRNGWrapper();
-  void AddEntropy(const void* pData, int iSize);
-  void AddRandomEntropy();
-
-  int m_iPRNG;
-  prng_state m_PRNG;
+  int i_prng_;
+  prng_state prng_;
 };
 
 class RSAKeyWrapper {
@@ -27,12 +22,9 @@ class RSAKeyWrapper {
   RSAKeyWrapper();
   ~RSAKeyWrapper();
   void Unload();
-  void Generate(PRNGWrapper& prng, int iKeyLenBits);
-  bool Load(const std::string& sKey, std::string& sError);
+  bool Load(const std::string& key, std::string& error);
 
-  rsa_key m_Key;
+  rsa_key key_;
 };
-
-#endif
 
 #endif

@@ -5,15 +5,13 @@
 
 #include "Actor.h"
 #include "ActorScroller.h"
-
-class CourseEntryDisplay;
 /** @brief Holds course name and banner. */
 class CourseContentsList : public ActorScroller {
  public:
   ~CourseContentsList();
   virtual CourseContentsList* Copy() const;
 
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
 
   void SetFromGameState();
 
@@ -21,9 +19,9 @@ class CourseContentsList : public ActorScroller {
   void PushSelf(lua_State* L);
 
  protected:
-  void SetItemFromGameState(Actor* pActor, int iCourseEntryIndex);
+  void SetItemFromGameState(Actor* actor, int course_entry_index);
 
-  std::vector<Actor*> m_vpDisplay;
+  std::vector<Actor*> display_;
 };
 
 #endif

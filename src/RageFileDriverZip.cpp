@@ -19,73 +19,56 @@
 
 static struct FileDriverEntry_ZIP : public FileDriverEntry {
   FileDriverEntry_ZIP() : FileDriverEntry("ZIP") {}
-  RageFileDriver* Create(const std::string& sRoot) const {
-    return new RageFileDriverZip(sRoot);
+  RageFileDriver* Create(const std::string& root) const {
+    return new RageFileDriverZip(root);
   }
 } const g_RegisterDriver;
 
-RageFileDriverZip::RageFileDriverZip()
-    : RageFileDriver(new NullFilenameDB), m_Mutex("RageFileDriverZip") {
-  m_bFileOwned = false;
-  m_pZip = nullptr;
+RageFileDriverZip::RageFileDriverZip(const std::string& path)
+    : RageFileDriver(new NullFilenameDB), mutex_("RageFileDriverZip") {
+  file_owned_ = false;
+  zip_ = nullptr;
+  Load(path);
 }
 
-RageFileDriverZip::RageFileDriverZip(const std::string& sPath)
-    : RageFileDriver(new NullFilenameDB), m_Mutex("RageFileDriverZip") {
-  m_bFileOwned = false;
-  m_pZip = nullptr;
-  Load(sPath);
-}
+bool RageFileDriverZip::Load(const std::string& path) {
+  ASSERT(zip_ == nullptr); /* don't load twice */
 
-bool RageFileDriverZip::Load(const std::string& sPath) {
-  ASSERT(m_pZip == nullptr); /* don't load twice */
+  file_owned_ = true;
+  path_ = path;
+  mutex_.SetName(ssprintf("RageFileDriverZip(%s)", path.c_str()));
 
-  m_bFileOwned = true;
-  m_sPath = sPath;
-  m_Mutex.SetName(ssprintf("RageFileDriverZip(%s)", sPath.c_str()));
+  RageFile* file = new RageFile;
 
-  RageFile* pFile = new RageFile;
-
-  if (!pFile->Open(sPath)) {
+  if (!file->Open(path)) {
     WARN(ssprintf(
-        "Couldn't open %s: %s", sPath.c_str(), pFile->GetError().c_str()));
-    delete pFile;
+        "Couldn't open %s: %s", path.c_str(), file->GetError().c_str()));
+    delete file;
     return false;
   }
 
-  m_pZip = pFile;
-
-  return ParseZipfile();
-}
-
-bool RageFileDriverZip::Load(RageFileBasic* pFile) {
-  ASSERT(m_pZip == nullptr); /* don't load twice */
-  m_sPath = ssprintf("%p", static_cast<void*>(pFile));
-  m_Mutex.SetName(ssprintf("RageFileDriverZip(%p)", static_cast<void*>(pFile)));
-
-  m_pZip = pFile;
+  zip_ = file;
 
   return ParseZipfile();
 }
 
 bool RageFileDriverZip::ReadEndCentralRecord(
-    int& iTotalEntries, int& iCentralDirectoryOffset) {
-  std::string sError;
-  std::string sSig = FileReading::ReadString(*m_pZip, 4, sError);
-  FileReading::read_16_le(*m_pZip, sError); /* skip number of this disk */
+    int& total_entries, int& central_directory_offset) {
+  std::string error;
+  std::string sig = FileReading::ReadString(*zip_, 4, error);
+  FileReading::read_16_le(*zip_, error); /* skip number of this disk */
+  FileReading::read_16_le(*zip_, error); /* skip disk with central directory */
   FileReading::read_16_le(
-      *m_pZip, sError); /* skip disk with central directory */
-  FileReading::read_16_le(
-      *m_pZip, sError); /* skip number of entries on this disk */
-  iTotalEntries = FileReading::read_16_le(*m_pZip, sError);
+      *zip_, error); /* skip number of entries on this disk */
+  total_entries = FileReading::read_16_le(*zip_, error);
   FileReading::read_32_le(
-      *m_pZip, sError); /* skip size of the central directory */
-  iCentralDirectoryOffset = FileReading::read_32_le(*m_pZip, sError);
-  int iCommentLength = FileReading::read_16_le(*m_pZip, sError);
-  m_sComment = FileReading::ReadString(*m_pZip, iCommentLength, sError);
+      *zip_, error); /* skip size of the central directory */
+  central_directory_offset = FileReading::read_32_le(*zip_, error);
+  int comment_length = FileReading::read_16_le(*zip_, error);
+  comment_ = FileReading::ReadString(*zip_, comment_length, error);
 
-  if (sError != "") {
-    WARN(ssprintf("%s: %s", m_sPath.c_str(), sError.c_str()));
+  if (error != "") {
+    WARN(ssprintf("%s: %s", path_.c_str(), error.c_str()));
     return false;
   }
 
@@ -94,29 +77,29 @@ bool RageFileDriverZip::ReadEndCentralRecord(
 
 /* Find the end of central directory record, and seek to it. */
 bool RageFileDriverZip::SeekToEndCentralRecord() {
-  const int iSearchTo = std::max(m_pZip->GetFileSize() - 1024 * 32, 0);
-  int iRealPos = m_pZip->GetFileSize();
+  const int search_to = std::max(zip_->GetFileSize() - 1024 * 32, 0);
+  int real_pos = zip_->GetFileSize();
 
-  while (iRealPos > 0 && iRealPos >= iSearchTo) {
+  while (real_pos > 0 && real_pos >= search_to) {
     /* Move back in the file; leave some overlap between checks, to handle
      * the case where the signature crosses the block boundary. */
     char buf[1024 * 4];
-    iRealPos -= sizeof(buf) - 4;
-    iRealPos = std::max(0, iRealPos);
-    m_pZip->Seek(iRealPos);
+    real_pos -= sizeof(buf) - 4;
+    real_pos = std::max(0, real_pos);
+    zip_->Seek(real_pos);
 
-    int iGot = m_pZip->Read(buf, sizeof(buf));
-    if (iGot == -1) {
-      WARN(ssprintf("%s: %s", m_sPath.c_str(), m_pZip->GetError().c_str()));
+    int got = zip_->Read(buf, sizeof(buf));
+    if (got == -1) {
+      WARN(ssprintf("%s: %s", path_.c_str(), zip_->GetError().c_str()));
       return false;
     }
 
-    for (int iPos = iGot - 4; iPos >= 0; --iPos) {
-      if (memcmp(buf + iPos, "\x50\x4B\x05\x06", 4)) {
+    for (int pos = got - 4; pos >= 0; --pos) {
+      if (memcmp(buf + pos, "\x50\x4B\x05\x06", 4)) {
         continue;
       }
 
-      m_pZip->Seek(iRealPos + iPos);
+      zip_->Seek(real_pos + pos);
       return true;
     }
   }
@@ -128,23 +111,23 @@ bool RageFileDriverZip::ParseZipfile() {
   if (!SeekToEndCentralRecord()) {
     WARN(ssprintf(
         "Couldn't open %s: couldn't find end of central directory record",
-        m_sPath.c_str()));
+        path_.c_str()));
     return false;
   }
 
   /* Read the end of central directory record. */
-  int iTotalEntries, iCentralDirectoryOffset;
-  if (!ReadEndCentralRecord(iTotalEntries, iCentralDirectoryOffset)) {
+  int total_entries, central_directory_offset;
+  if (!ReadEndCentralRecord(total_entries, central_directory_offset)) {
     return false; /* warned already */
   }
 
   /* Seek to the start of the central file directory. */
-  m_pZip->Seek(iCentralDirectoryOffset);
+  zip_->Seek(central_directory_offset);
 
   /* Loop through files in central directory. */
-  for (int i = 0; i < iTotalEntries; ++i) {
+  for (int i = 0; i < total_entries; ++i) {
     FileInfo info;
-    info.m_iDataOffset = -1;
+    info.data_offset_ = -1;
     int got = ProcessCdirFileHdr(info);
     if (got == -1) { /* error */
       break;
@@ -153,94 +136,84 @@ bool RageFileDriverZip::ParseZipfile() {
       continue;
     }
 
-    FileInfo* pInfo = new FileInfo(info);
-    m_pFiles.push_back(pInfo);
-    FDB->AddFile(
-        "/" + pInfo->m_sName, pInfo->m_iUncompressedSize, pInfo->m_iCRC32,
-        pInfo);
+    FileInfo* p_info = new FileInfo(info);
+    files_.push_back(p_info);
+    fdb_->AddFile(
+        "/" + p_info->name_, p_info->uncompressed_size_, p_info->crc32_,
+        p_info);
   }
 
-  if (m_pFiles.size() == 0) {
-    WARN(
-        ssprintf("%s: no files found in central file header", m_sPath.c_str()));
+  if (files_.size() == 0) {
+    WARN(ssprintf("%s: no files found in central file header", path_.c_str()));
   }
 
   return true;
 }
 
 int RageFileDriverZip::ProcessCdirFileHdr(FileInfo& info) {
-  std::string sError;
-  std::string sSig = FileReading::ReadString(*m_pZip, 4, sError);
-  if (sSig != "\x50\x4B\x01\x02") {
+  std::string error;
+  std::string sig = FileReading::ReadString(*zip_, 4, error);
+  if (sig != "\x50\x4B\x01\x02") {
     WARN(ssprintf(
-        "%s: central directory record signature not found", m_sPath.c_str()));
+        "%s: central directory record signature not found", path_.c_str()));
     return -1;
   }
 
-  FileReading::read_8(*m_pZip, sError); /* skip version made by */
-  int iOSMadeBy = FileReading::read_8(*m_pZip, sError);
-  FileReading::read_16_le(*m_pZip, sError); /* skip version needed to extract */
-  int iGeneralPurpose = FileReading::read_16_le(*m_pZip, sError);
-  info.m_iCompressionMethod =
-      (ZipCompressionMethod)FileReading::read_16_le(*m_pZip, sError);
-  FileReading::read_16_le(*m_pZip, sError); /* skip last mod file time */
-  FileReading::read_16_le(*m_pZip, sError); /* skip last mod file date */
-  info.m_iCRC32 = FileReading::read_32_le(*m_pZip, sError);
-  info.m_iCompressedSize = FileReading::read_32_le(*m_pZip, sError);
-  info.m_iUncompressedSize = FileReading::read_32_le(*m_pZip, sError);
-  int iFilenameLength = FileReading::read_16_le(*m_pZip, sError);
-  int iExtraFieldLength = FileReading::read_16_le(*m_pZip, sError);
-  int iFileCommentLength = FileReading::read_16_le(*m_pZip, sError);
-  FileReading::read_16_le(
-      *m_pZip, sError); /* relative offset of local header */
-  FileReading::read_16_le(*m_pZip, sError); /* skip internal file attributes */
-  unsigned iExternalFileAttributes = FileReading::read_32_le(*m_pZip, sError);
-  info.m_iOffset = FileReading::read_32_le(*m_pZip, sError);
+  FileReading::read_8(*zip_, error);     /* skip version made by */
+  FileReading::read_8(*zip_, error);     /* skip OS made by */
+  FileReading::read_16_le(*zip_, error); /* skip version needed to extract */
+  int general_purpose = FileReading::read_16_le(*zip_, error);
+  info.compression_method_ =
+      (ZipCompressionMethod)FileReading::read_16_le(*zip_, error);
+  FileReading::read_16_le(*zip_, error); /* skip last mod file time */
+  FileReading::read_16_le(*zip_, error); /* skip last mod file date */
+  info.crc32_ = FileReading::read_32_le(*zip_, error);
+  info.compressed_size_ = FileReading::read_32_le(*zip_, error);
+  info.uncompressed_size_ = FileReading::read_32_le(*zip_, error);
+  int filename_length = FileReading::read_16_le(*zip_, error);
+  int extra_field_length = FileReading::read_16_le(*zip_, error);
+  int file_comment_length = FileReading::read_16_le(*zip_, error);
+  FileReading::read_16_le(*zip_, error); /* relative offset of local header */
+  FileReading::read_16_le(*zip_, error); /* skip internal file attributes */
+  unsigned external_file_attributes = FileReading::read_32_le(*zip_, error);
+  info.offset_ = FileReading::read_32_le(*zip_, error);
 
   /* Check for errors before reading variable-length fields. */
-  if (sError != "") {
-    WARN(ssprintf("%s: %s", m_sPath.c_str(), sError.c_str()));
+  if (error != "") {
+    WARN(ssprintf("%s: %s", path_.c_str(), error.c_str()));
     return -1;
   }
 
-  info.m_sName = FileReading::ReadString(*m_pZip, iFilenameLength, sError);
+  info.name_ = FileReading::ReadString(*zip_, filename_length, error);
   FileReading::SkipBytes(
-      *m_pZip, iExtraFieldLength, sError); /* skip extra field */
+      *zip_, extra_field_length, error); /* skip extra field */
   FileReading::SkipBytes(
-      *m_pZip, iFileCommentLength, sError); /* skip file comment */
+      *zip_, file_comment_length, error); /* skip file comment */
 
-  if (sError != "") {
-    WARN(ssprintf("%s: %s", m_sPath.c_str(), sError.c_str()));
+  if (error != "") {
+    WARN(ssprintf("%s: %s", path_.c_str(), error.c_str()));
     return -1;
   }
 
   /* Check usability last, so we always read past the whole entry and don't
    * leave the file pointer in the middle of a record. */
-  if (iGeneralPurpose & 1) {
+  if (general_purpose & 1) {
     WARN(ssprintf(
-        "Skipped encrypted \"%s\" in \"%s\"", info.m_sName.c_str(),
-        m_sPath.c_str()));
+        "Skipped encrypted \"%s\" in \"%s\"", info.name_.c_str(),
+        path_.c_str()));
     return 0;
   }
 
   /* Skip directories. */
-  if (iExternalFileAttributes & (1 << 4)) {
+  if (external_file_attributes & (1 << 4)) {
     return 0;
   }
 
-  info.m_iFilePermissions = 0;
-  enum { MADE_BY_UNIX = 3 };
-  switch (iOSMadeBy) {
-    case MADE_BY_UNIX:
-      info.m_iFilePermissions = (iExternalFileAttributes >> 16) & 0x1FF;
-      break;
-  }
-
-  if (info.m_iCompressionMethod != STORED &&
-      info.m_iCompressionMethod != DEFLATED) {
+  if (info.compression_method_ != STORED &&
+      info.compression_method_ != DEFLATED) {
     WARN(ssprintf(
         "File \"%s\" in \"%s\" uses unsupported compression method %i",
-        info.m_sName.c_str(), m_sPath.c_str(), info.m_iCompressionMethod));
+        info.name_.c_str(), path_.c_str(), info.compression_method_));
 
     return 0;
   }
@@ -250,34 +223,34 @@ int RageFileDriverZip::ProcessCdirFileHdr(FileInfo& info) {
 
 bool RageFileDriverZip::ReadLocalFileHeader(FileInfo& info) {
   /* Seek to and read the local file header. */
-  m_pZip->Seek(info.m_iOffset);
+  zip_->Seek(info.offset_);
 
-  std::string sError;
-  std::string sSig = FileReading::ReadString(*m_pZip, 4, sError);
+  std::string error;
+  std::string sig = FileReading::ReadString(*zip_, 4, error);
 
-  if (sError != "") {
+  if (error != "") {
     WARN(ssprintf(
-        "%s: error opening \"%s\": %s", m_sPath.c_str(), info.m_sName.c_str(),
-        sError.c_str()));
+        "%s: error opening \"%s\": %s", path_.c_str(), info.name_.c_str(),
+        error.c_str()));
     return false;
   }
 
-  if (sSig != "\x50\x4B\x03\x04") {
+  if (sig != "\x50\x4B\x03\x04") {
     WARN(ssprintf(
-        "%s: local file header not found for \"%s\"", m_sPath.c_str(),
-        info.m_sName.c_str()));
+        "%s: local file header not found for \"%s\"", path_.c_str(),
+        info.name_.c_str()));
     return false;
   }
 
   FileReading::SkipBytes(
-      *m_pZip, 22, sError); /* skip most of the local file header */
+      *zip_, 22, error); /* skip most of the local file header */
 
-  const int iFilenameLength = FileReading::read_16_le(*m_pZip, sError);
-  const int iExtraFieldLength = FileReading::read_16_le(*m_pZip, sError);
-  info.m_iDataOffset = m_pZip->Tell() + iFilenameLength + iExtraFieldLength;
+  const int filename_length = FileReading::read_16_le(*zip_, error);
+  const int extra_field_length = FileReading::read_16_le(*zip_, error);
+  info.data_offset_ = zip_->Tell() + filename_length + extra_field_length;
 
-  if (sError != "") {
-    WARN(ssprintf("%s: %s", m_sPath.c_str(), sError.c_str()));
+  if (error != "") {
+    WARN(ssprintf("%s: %s", path_.c_str(), error.c_str()));
     return false;
   }
 
@@ -285,70 +258,65 @@ bool RageFileDriverZip::ReadLocalFileHeader(FileInfo& info) {
 }
 
 RageFileDriverZip::~RageFileDriverZip() {
-  for (unsigned i = 0; i < m_pFiles.size(); ++i) {
-    delete m_pFiles[i];
+  for (unsigned i = 0; i < files_.size(); ++i) {
+    delete files_[i];
   }
 
-  if (m_bFileOwned) {
-    delete m_pZip;
+  if (file_owned_) {
+    delete zip_;
   }
-}
-
-const RageFileDriverZip::FileInfo* RageFileDriverZip::GetFileInfo(
-    const std::string& sPath) const {
-  return (const FileInfo*)FDB->GetFilePriv(sPath);
 }
 
 RageFileBasic* RageFileDriverZip::Open(
-    const std::string& sPath, int iMode, int& iErr) {
-  if (iMode & RageFile::WRITE) {
-    iErr = ERROR_WRITING_NOT_SUPPORTED;
+    const std::string& path, int mode, int& err) {
+  if (mode & RageFile::WRITE) {
+    err = ERROR_WRITING_NOT_SUPPORTED;
     return nullptr;
   }
 
-  FileInfo* info = (FileInfo*)FDB->GetFilePriv(sPath);
+  FileInfo* info = (FileInfo*)fdb_->GetFilePriv(path);
   if (info == nullptr) {
-    iErr = ENOENT;
+    err = ENOENT;
     return nullptr;
   }
 
-  m_Mutex.Lock();
+  mutex_.Lock();
 
   /* If we haven't figured out the offset to the real data yet, do so now. */
-  if (info->m_iDataOffset == -1) {
+  if (info->data_offset_ == -1) {
     if (!ReadLocalFileHeader(*info)) {
-      m_Mutex.Unlock();
+      mutex_.Unlock();
       return nullptr;
     }
   }
 
   /* We won't do any further access to zip, except to copy it (which is
    * threadsafe), so we can unlock now. */
-  m_Mutex.Unlock();
+  mutex_.Unlock();
 
-  RageFileDriverSlice* pSlice = new RageFileDriverSlice(
-      m_pZip->Copy(), info->m_iDataOffset, info->m_iCompressedSize);
-  pSlice->DeleteFileWhenFinished();
+  RageFileDriverSlice* slice = new RageFileDriverSlice(
+      zip_->Copy(), info->data_offset_, info->compressed_size_);
+  slice->DeleteFileWhenFinished();
 
-  switch (info->m_iCompressionMethod) {
+  switch (info->compression_method_) {
     case STORED:
-      return pSlice;
+      return slice;
     case DEFLATED: {
-      RageFileObjInflate* pInflate =
-          new RageFileObjInflate(pSlice, info->m_iUncompressedSize);
-      pInflate->DeleteFileWhenFinished();
-      return pInflate;
+      RageFileObjInflate* inflate =
+          new RageFileObjInflate(slice, info->uncompressed_size_);
+      inflate->DeleteFileWhenFinished();
+      return inflate;
     }
     default:
       /* unknown compression method */
-      iErr = ENOSYS;
+      err = ENOSYS;
       return nullptr;
   }
 }
 
 /* NOP for now.  This could check to see if the ZIP's mtime has changed, and
  * reload. */
-void RageFileDriverZip::FlushDirCache(const std::string& sPath) {}
+void RageFileDriverZip::FlushDirCache(const std::string& path) {}
 
 /*
  * Copyright (c) 2003-2005 Glenn Maynard

@@ -11,31 +11,28 @@
 
 class LightsDriver_Linux_Leds : public LightsDriver {
  private:
-  static const uint8_t LINUX_LED_STATE_ON = 255;
-  static const uint8_t LINUX_LED_STATE_OFF = 0;
-  static const int LINUX_LED_MAX_DIRECTORY_LENGTH = PATH_MAX;
+  static const uint8_t kLinuxLedStateOn = 255;
+  static const uint8_t kLinuxLedStateOff = 0;
+  static const int kLinuxLedMaxDirectoryLength = PATH_MAX;
 
-  const InputScheme* pInput;
-  std::string sInputName;
+  const InputScheme* input_;
+  std::string input_name_;
 
   bool WriteLight(const char* filename, bool state);
 
  protected:
-  LightsState previousLS;
+  LightsState previous_ls_;
 
   bool IsDance();
   bool IsPump();
 
   void SetLight(const char* filename, bool previous, bool desired);
 
-  void SetCabinetLights(const char* stringArray[], const LightsState* ls);
-  void SetCabinetLights(const int intArray[], const LightsState* ls);
+  void SetCabinetLights(const int int_array[], const LightsState* ls);
   void SetCoinCounter(int index, const LightsState* ls);
 
   void SetGameControllerLights(
-      GameController gc, const char* stringArray[], const LightsState* ls);
-  void SetGameControllerLights(
-      GameController gc, const int intArray[], const LightsState* ls);
+      GameController gc, const int int_array[], const LightsState* ls);
 
  public:
   virtual void Set(const LightsState* ls) = 0;

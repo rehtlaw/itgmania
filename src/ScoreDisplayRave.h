@@ -12,18 +12,18 @@ class ScoreDisplayRave : public ScoreDisplay {
  public:
   ScoreDisplayRave();
   virtual void Init(
-      const PlayerState* pPlayerState,
-      const PlayerStageStats* pPlayerStageStats);
+      const PlayerState* player_state,
+      const PlayerStageStats* player_stage_stats);
 
-  virtual void Update(float fDelta);
+  virtual void Update(float delta);
 
  protected:
-  AutoActor m_sprFrameBase;
-  Sprite m_sprMeter[NUM_ATTACK_LEVELS];
-  AutoActor m_sprFrameOverlay;
-  BitmapText m_textLevel;
+  AutoActor spr_frame_base_;
+  Sprite spr_meter_[NUM_ATTACK_LEVELS];
+  AutoActor spr_frame_overlay_;
+  BitmapText text_level_;
 
-  AttackLevel m_lastLevelSeen;
+  AttackLevel last_level_seen_;
 };
 
 #endif

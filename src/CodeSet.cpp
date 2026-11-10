@@ -15,47 +15,47 @@ void InputQueueCodeSet::Load(const std::string& sType) {
   //
   // Load codes
   //
-  split(CODE_NAMES, ",", m_asCodeNames, true);
+  split(CODE_NAMES, ",", code_names_, true);
 
-  for (unsigned c = 0; c < m_asCodeNames.size(); c++) {
-    std::vector<std::string> asBits;
-    split(m_asCodeNames[c], "=", asBits, true);
-    std::string sCodeName = asBits[0];
-    if (asBits.size() > 1) {
-      m_asCodeNames[c] = asBits[1];
+  for (unsigned c = 0; c < code_names_.size(); c++) {
+    std::vector<std::string> bits;
+    split(code_names_[c], "=", bits, true);
+    std::string code_name = bits[0];
+    if (bits.size() > 1) {
+      code_names_[c] = bits[1];
     }
 
     InputQueueCode code;
 
     // Invalid codes are empty and we still want to make sure m_asCodeNames
     // and m_aCodes are the same size to prevent off by ones.
-    code.Load(CODE(sCodeName));
+    code.Load(CODE(code_name));
 
-    m_aCodes.push_back(code);
+    codes_.push_back(code);
   }
 }
 
 std::string InputQueueCodeSet::Input(const InputEventPlus& input) const {
-  for (unsigned i = 0; i < m_aCodes.size(); ++i) {
-    if (!m_aCodes[i].EnteredCode(input.GameI.controller)) {
+  for (unsigned i = 0; i < codes_.size(); ++i) {
+    if (!codes_[i].EnteredCode(input.game_i_.controller_)) {
       continue;
     }
 
-    return m_asCodeNames[i];
+    return code_names_[i];
   }
   return "";
 }
 
 bool InputQueueCodeSet::InputMessage(
     const InputEventPlus& input, Message& msg) const {
-  std::string sCodeName = Input(input);
-  if (sCodeName.empty()) {
+  std::string code_name = Input(input);
+  if (code_name.empty()) {
     return false;
   }
 
   msg.SetName("Code");
-  msg.SetParam("PlayerNumber", input.pn);
-  msg.SetParam("Name", sCodeName);
+  msg.SetParam("PlayerNumber", input.pn_);
+  msg.SetParam("Name", code_name);
   return true;
 }
 

@@ -5,11 +5,9 @@
 #include <vector>
 
 struct LanguageInfo {
-  const char* szIsoCode;
-  const char* szEnglishName;
+  const char* iso_code_;
+  const char* english_name_;
 };
-void GetLanguageInfos(std::vector<const LanguageInfo*>& vAddTo);
-const LanguageInfo* GetLanguageInfo(const std::string& sIsoCode);
-std::string GetLanguageNameFromISO639Code(std::string sName);
+const LanguageInfo* GetLanguageInfo(const std::string& iso_code);
 
 #endif

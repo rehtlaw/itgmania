@@ -15,7 +15,7 @@ class BitmapText;
 class ComboGraph : public ActorFrame {
  public:
   ComboGraph();
-  void Load(std::string sMetricsGroup);
+  void Load(std::string metrics_group);
   void Set(const StageStats& s, const PlayerStageStats& pss);
   virtual ComboGraph* Copy() const;
   virtual bool AutoLoadChildren() const { return true; }
@@ -26,10 +26,10 @@ class ComboGraph : public ActorFrame {
  private:
   ThemeMetric<float> BODY_WIDTH;
   ThemeMetric<float> BODY_HEIGHT;
-  Actor* m_pBacking;
-  Actor* m_pNormalCombo;
-  Actor* m_pMaxCombo;
-  BitmapText* m_pComboNumber;
+  Actor* backing_;
+  Actor* normal_combo_;
+  Actor* max_combo_;
+  BitmapText* combo_number_;
 };
 
 #endif

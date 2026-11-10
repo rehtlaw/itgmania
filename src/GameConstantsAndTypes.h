@@ -21,9 +21,6 @@ const int MIN_METER = 1;
  */
 const int MAX_METER = 35;
 
-/** @brief The maximum number of credits for coin mode. */
-const int MAX_NUM_CREDITS = 20;
-
 /**
  * @brief The various radar categories available.
  *
@@ -85,33 +82,13 @@ enum StepsType {
   StepsType_pump_double,
   StepsType_pump_couple,
   StepsType_pump_routine,
-  StepsType_kb7_single,
-  StepsType_ez2_single,
-  StepsType_ez2_double,
-  StepsType_ez2_real,
-  StepsType_para_single,
-  StepsType_ds3ddx_single,
-  StepsType_beat_single5,
-  StepsType_beat_versus5,
-  StepsType_beat_double5,
-  StepsType_beat_single7,
-  StepsType_beat_versus7,
-  StepsType_beat_double7,
-  StepsType_maniax_single,
-  StepsType_maniax_double,
   StepsType_techno_single4,
   StepsType_techno_single5,
   StepsType_techno_single8,
   StepsType_techno_double4,
   StepsType_techno_double5,
   StepsType_techno_double8,
-  StepsType_popn_five,
-  StepsType_popn_nine,
   StepsType_lights_cabinet,
-  StepsType_kickbox_human,
-  StepsType_kickbox_quadarm,
-  StepsType_kickbox_insect,
-  StepsType_kickbox_arachnid,
   NUM_StepsType,  // leave this at the end
   StepsType_Invalid,
 };
@@ -159,21 +136,26 @@ LuaDeclareType(PlayMode);
  */
 enum SortOrder {
   // song sorts
-  SORT_PREFERRED,      /**< Sort by the user's preferred settings. */
-  SORT_GROUP,          /**< Sort by the groups the Songs are in. */
-  SORT_TITLE,          /**< Sort by the Song's title. */
-  SORT_BPM,            /**< Sort by the Song's BPM. */
-  SORT_POPULARITY,     /**< Sort by how popular the Song is. */
-  SORT_POPULARITY_P1,  /**< Sort by how popular the Song is for P1. */
-  SORT_POPULARITY_P2,  /**< Sort by how popular the Song is for P2. */
-  SORT_TOP_GRADES,     /**< Sort by the highest grades earned on a Song. */
-  SORT_TOP_GRADES_P1,  /**< Sort by the highest grades earned on a Song for P1.
-                        */
-  SORT_TOP_GRADES_P2,  /**< Sort by the highest grades earned on a Song for P2.
-                        */
-  SORT_ARTIST,         /**< Sort by the name of the artist of the Song. */
-  SORT_GENRE,          /**< Sort by the Song's genre. */
-  SORT_METER,          /**< Sort by the difficulty of all meters */
+  SORT_PREFERRED,     /**< Sort by the user's preferred settings. */
+  SORT_SERIES,        /**< Sort by the series the Songs are in. */
+  SORT_GROUP,         /**< Sort by the groups the Songs are in. */
+  SORT_TITLE,         /**< Sort by the Song's title. */
+  SORT_BPM,           /**< Sort by the Song's BPM. */
+  SORT_POPULARITY,    /**< Sort by how popular the Song is. */
+  SORT_POPULARITY_P1, /**< Sort by how popular the Song is for P1. */
+  SORT_POPULARITY_P2, /**< Sort by how popular the Song is for P2. */
+  SORT_TOP_GRADES,    /**< Sort by the highest grades earned on a Song. */
+  SORT_TOP_GRADES_P1, /**< Sort by the highest grades earned on a Song for P1.
+                       */
+  SORT_TOP_GRADES_P2, /**< Sort by the highest grades earned on a Song for P2.
+                       */
+  SORT_RECENT,
+  SORT_RECENT_P1, /**< Sort by the most recent play for P1. */
+  SORT_RECENT_P2, /**< Sort by the most recent play for P2. */
+  SORT_ARTIST,    /**< Sort by the name of the artist of the Song. */
+  SORT_GENRE,     /**< Sort by the Song's genre. */
+  SORT_LENGTH,    /**< Sort the songs/courses by how long they would last. */
+  SORT_METER,     /**< Sort by the difficulty of all meters */
   SORT_BEGINNER_METER, /**< Sort by the difficulty of the single beginner meter.
                         */
   SORT_EASY_METER,     /**< Sort by the difficulty of the single easy meter. */
@@ -196,18 +178,12 @@ enum SortOrder {
   SORT_NONSTOP_COURSES, /**< View only the nonstop courses. */
   SORT_ONI_COURSES,     /**< View only the oni/survival courses. */
   SORT_ENDLESS_COURSES, /**< View only the endless courses. */
-  SORT_LENGTH,    /**< Sort the songs/courses by how long they would last. */
   SORT_ROULETTE,  // Note: don't call more than once per line as successive
                   // calls can clear the vector used. TODO: fix this underlying
                   // bug.
-  SORT_RECENT,
-  SORT_RECENT_P1, /**< Sort by the most recent play for P1. */
-  SORT_RECENT_P2, /**< Sort by the most recent play for P2. */
   NUM_SortOrder,
   SortOrder_Invalid
 };
-/** @brief Only allow certain sort modes to be selectable. */
-const SortOrder MAX_SELECTABLE_SORT = (SortOrder)(SORT_ROULETTE - 1);
 /**
  * @brief Turn the sort order into a proper string.
  * @param so the sort order.
@@ -233,8 +209,7 @@ LuaDeclareType(SortOrder);
  * This function is mainly used for saving sort order to the profile. -aj
  */
 inline bool IsSongSort(SortOrder so) {
-  return (so >= SORT_PREFERRED && so <= SORT_DOUBLE_CHALLENGE_METER) ||
-         so == SORT_LENGTH;
+  return so >= SORT_PREFERRED && so <= SORT_DOUBLE_CHALLENGE_METER;
 }
 
 /** @brief The list of tap note scores available during play. */
@@ -296,12 +271,6 @@ const std::string& HoldNoteScoreToString(HoldNoteScore hns);
  * @return the localized string version of the hold note score.
  */
 const std::string& HoldNoteScoreToLocalizedString(HoldNoteScore hns);
-/**
- * @brief Turn the string into the proper hold note score.
- * @param str the string.
- * @return the hold note score based on the string.
- */
-HoldNoteScore StringToHoldNoteScore(const std::string& str);
 LuaDeclareType(HoldNoteScore);
 
 /** @brief The list of timing windows to deal with when playing. */
@@ -395,11 +364,11 @@ RankingCategory StringToRankingCategory(const std::string& rc);
 LuaDeclareType(RankingCategory);
 
 extern const std::vector<std::string> RANKING_TO_FILL_IN_MARKER;
-inline bool IsRankingToFillIn(const std::string& sName) {
-  return !sName.empty() && sName[0] == '#';
+inline bool IsRankingToFillIn(const std::string& name) {
+  return !name.empty() && name[0] == '#';
 }
 
-RankingCategory AverageMeterToRankingCategory(int iAverageMeter);
+RankingCategory AverageMeterToRankingCategory(int average_meter);
 
 // Group stuff
 extern const std::string GROUP_ALL;
@@ -438,8 +407,6 @@ enum StageResult {
 LuaDeclareType(StageResult);
 
 // Battle stuff
-/** @brief The number of inventory slots available for attacks. */
-const int NUM_INVENTORY_SLOTS = 3;
 enum AttackLevel {
   ATTACK_LEVEL_1,
   ATTACK_LEVEL_2,
@@ -447,7 +414,6 @@ enum AttackLevel {
   NUM_ATTACK_LEVELS
 };
 const int NUM_ATTACKS_PER_LEVEL = 3;
-const int ITEM_NONE = -1;
 
 // Coin stuff
 /** @brief The different coin modes to determine how one can play. */
@@ -558,7 +524,7 @@ struct DisplayBpms {
   /**
    * @brief The list of the BPMs for the song or course.
    */
-  std::vector<float> vfBpms;
+  std::vector<float> bpms_;
 };
 
 /** @brief The various style types available. */
@@ -677,17 +643,6 @@ enum ProfileLoadResult {
   ProfileLoadResult_FailedNoProfile,
   ProfileLoadResult_FailedTampered
 };
-
-/** @brief The different statuses for multiplayer. */
-enum MultiPlayerStatus {
-  MultiPlayerStatus_Joined,
-  MultiPlayerStatus_NotJoined,
-  MultiPlayerStatus_Unplugged,
-  MultiPlayerStatus_MissingMultitap,
-  NUM_MultiPlayerStatus,
-  MultiPlayerStatus_Invalid
-};
-const std::string& MultiPlayerStatusToString(MultiPlayerStatus i);
 
 /** @brief The different course types. */
 enum CourseType {

@@ -28,8 +28,8 @@ class RenderTarget {
  public:
   virtual ~RenderTarget() {}
   virtual void Create(
-      const RenderTargetParam& param, int& iTextureWidthOut,
-      int& iTextureHeightOut) = 0;
+      const RenderTargetParam& param, int& texture_width_out,
+      int& texture_height_out) = 0;
 
   virtual uintptr_t GetTexture() const = 0;
 
@@ -42,10 +42,10 @@ class RenderTarget {
 
   virtual bool InvertY() const { return false; }
 
-  const RenderTargetParam& GetParam() const { return m_Param; }
+  const RenderTargetParam& GetParam() const { return param_; }
 
  protected:
-  RenderTargetParam m_Param;
+  RenderTargetParam param_;
 };
 
 #endif

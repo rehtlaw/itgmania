@@ -1,7 +1,9 @@
 #ifndef STEP_PARITY_DATASTRUCTS_H
 #define STEP_PARITY_DATASTRUCTS_H
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -14,9 +16,18 @@ namespace StepParity {
 
 const int INVALID_COLUMN = -1;
 const float CLM_SECOND_INVALID = -1;
-const int MAX_COLUMNS = 16;
+// Currently we only support 4 and 8 panel.
+const int MAX_COLUMNS = 8;
 
-enum Foot { NONE = 0, LEFT_HEEL, LEFT_TOE, RIGHT_HEEL, RIGHT_TOE, NUM_Foot };
+enum Foot {
+  Foot_None = 0,
+  Foot_LeftHeel,
+  Foot_LeftToe,
+  Foot_RightHeel,
+  Foot_RightToe,
+  NUM_Foot,
+  Foot_Invalid
+};
 
 /// @brief A vector of Foot values, which represents the player's
 /// foot placement on the dance stage.
@@ -24,96 +35,118 @@ typedef std::vector<Foot> FootPlacement;
 
 const std::vector<uint16_t> FOOT_MASKS = {0, 1, 2, 4, 8};
 
-const int16_t FOOT_MASK_LEFT =
-    FOOT_MASKS[Foot::LEFT_HEEL] | FOOT_MASKS[Foot::LEFT_TOE];
-const int16_t FOOT_MASK_RIGHT =
-    FOOT_MASKS[Foot::RIGHT_HEEL] | FOOT_MASKS[Foot::RIGHT_TOE];
-
 const std::array<StepParity::Foot, 4> FEET = {
-    LEFT_HEEL, LEFT_TOE, RIGHT_HEEL, RIGHT_TOE};
+    Foot_LeftHeel, Foot_LeftToe, Foot_RightHeel, Foot_RightToe};
 // A map for getting the other part of the foot, when you don't actually care
 // what part it is.
 // OTHER_PART_OF_FOOT[LEFT_HEEL] == LEFT_TOE
 const std::array<StepParity::Foot, 5> OTHER_PART_OF_FOOT = {
-    NONE, LEFT_TOE, LEFT_HEEL, RIGHT_TOE, RIGHT_HEEL};
-
-const std::string FEET_LABELS[] = {"N", "L", "l", "R", "r", "5??", "6??"};
-const std::string TapNoteTypeShortNames[] = {
-    "Empty", "Tap", "Mine", "Attack", "AutoKeySound", "Fake", "", ""};
-const std::string TapNoteSubTypeShortNames[] = {"Hold", "Roll", "", ""};
-
-enum Cost {
-  COST_DOUBLESTEP = 0,
-  COST_BRACKETJACK,
-  COST_JACK,
-  COST_JUMP,
-  COST_SLOW_BRACKET,
-  COST_TWISTED_FOOT,
-  COST_BRACKETTAP,
-  COST_HOLDSWITCH,
-  COST_MINE,
-  COST_FOOTSWITCH,
-  COST_MISSED_FOOTSWITCH,
-  COST_FACING,
-  COST_DISTANCE,
-  COST_SPIN,
-  COST_SIDESWITCH,
-  COST_CROWDED_BRACKET,
-  COST_OTHER,
-  COST_TOTAL,
-  NUM_Cost
-};
-const std::string COST_LABELS[] = {
-    "DOUBLESTEP",        "BRACKETJACK", "JACK",       "JUMP", "SLOW_BRACKET",
-    "TWISTED_FOOT",      "BRACKETTAP",  "HOLDSWITCH", "MINE", "FOOTSWITCH",
-    "MISSED_FOOTSWITCH", "FACING",      "DISTANCE",   "SPIN", "SIDESWITCH",
-    "CROWDED_BRACKET",   "OTHER",       "TOTAL"};
+    Foot_None, Foot_LeftToe, Foot_LeftHeel, Foot_RightToe, Foot_RightHeel};
 
 struct StagePoint {
-  float x;
-  float y;
+  float x_;
+  float y_;
 };
 
 // StageLayout represents the relative position of each panel on the dance
 // stage, and provides some basic math function
 struct StageLayout {
-  StepsType type;
-  int columnCount;
-  std::vector<StagePoint> columns;
-  std::vector<int> upArrows;
-  std::vector<int> downArrows;
-  std::vector<int> sideArrows;
+  static const int kMaxTable = MAX_COLUMNS * MAX_COLUMNS;
 
-  std::vector<StagePoint> avgPoints;
-  std::vector<float> distances;
-  std::vector<float> facingXPenalties;
-  std::vector<float> facingYPenalties;
-  std::unordered_map<int, std::vector<FootPlacement>> permuteCache;
+  StepsType type_;
+  int column_count_;
+  std::array<StagePoint, MAX_COLUMNS> columns_ = {};
+  std::vector<int> up_arrows_;
+  std::vector<int> down_arrows_;
+  std::vector<int> side_arrows_;
+
+  // Lookup tables indexed by (leftColumn * columnCount + rightColumn).
+  std::array<StagePoint, kMaxTable> avg_points_ = {};
+  std::array<float, kMaxTable> distances_ = {};
+  std::array<float, kMaxTable> facing_x_penalties_ = {};
+  std::array<float, kMaxTable> facing_y_penalties_ = {};
+  std::unordered_map<int, std::vector<FootPlacement>> permute_cache_;
 
   StageLayout(
       StepsType t, const std::vector<StagePoint>& c, const std::vector<int>& u,
       const std::vector<int>& d, const std::vector<int>& s)
-      : type(t), columns(c), upArrows(u), downArrows(d), sideArrows(s) {
-    this->columnCount = static_cast<int>(this->columns.size());
+      : type_(t), up_arrows_(u), down_arrows_(d), side_arrows_(s) {
+    this->column_count_ = static_cast<int>(c.size());
+    for (int i = 0; i < this->column_count_; i++) {
+      this->columns_[i] = c[i];
+    }
     this->preCalculateStuff();
     this->preGeneratePermutations();
   }
 
-  bool bracketCheck(int column1, int column2) const;
-  bool isSideArrow(int column) const;
-  bool isUpArrow(int column) const;
-  bool isDownArrow(int column) const;
-  float getDistanceSq(int c1, int c2) const;
-  float getDistanceSq(StagePoint p1, StagePoint p2) const;
-  float getDistance(int leftIndex, int rightIndex) const;
-  float getXFacingPenalty(int leftIndex, int rightIndex) const;
-  float getYFacingPenalty(int leftIndex, int rightIndex) const;
-  float getXDifference(int leftIndex, int rightIndex) const;
-  float getYDifference(int leftIndex, int rightIndex) const;
-  StagePoint averagePoint(int leftIndex, int rightIndex) const;
-  float getPlayerAngle(int c1, int c2) const;
-  float getPlayerAngle(
-      StepParity::StagePoint left, StepParity::StagePoint right) const;
+  // These are small geometry accessors called from the per-(node *
+  // permutation * row) cost loop, so they're defined inline here to let the
+  // cost calculator inline them (LTO is off, so a separate TU wouldn't).
+  bool bracketCheck(int column1, int column2) const {
+    float dist = getDistance(column1, column2);
+    return (dist * dist) <= 2;
+  }
+  float getDistanceSq(int c1, int c2) const {
+    return getDistanceSq(columns_[c1], columns_[c2]);
+  }
+  float getDistanceSq(StagePoint p1, StagePoint p2) const {
+    return (p1.y_ - p2.y_) * (p1.y_ - p2.y_) +
+           (p1.x_ - p2.x_) * (p1.x_ - p2.x_);
+  }
+  float getDistance(int left_index, int right_index) const {
+    if (left_index == INVALID_COLUMN || right_index == INVALID_COLUMN) {
+      return 0;
+    }
+    return distances_[left_index * column_count_ + right_index];
+  }
+  float getXFacingPenalty(int left_index, int right_index) const {
+    if (left_index == INVALID_COLUMN || right_index == INVALID_COLUMN) {
+      return 0;
+    }
+    return facing_x_penalties_[left_index * column_count_ + right_index];
+  }
+  float getYFacingPenalty(int left_index, int right_index) const {
+    if (left_index == INVALID_COLUMN || right_index == INVALID_COLUMN) {
+      return 0;
+    }
+    return facing_y_penalties_[left_index * column_count_ + right_index];
+  }
+  float getXDifference(int left_index, int right_index) const {
+    if (left_index == right_index) {
+      return 0;
+    }
+    float dx = columns_[right_index].x_ - columns_[left_index].x_;
+    float dy = columns_[right_index].y_ - columns_[left_index].y_;
+    float distance = std::sqrt(dx * dx + dy * dy);
+    dx /= distance;
+    bool negative = dx <= 0;
+    dx = std::pow(dx, 4);
+    return negative ? -dx : dx;
+  }
+  float getYDifference(int left_index, int right_index) const {
+    if (left_index == right_index) {
+      return 0;
+    }
+    float dx = columns_[right_index].x_ - columns_[left_index].x_;
+    float dy = columns_[right_index].y_ - columns_[left_index].y_;
+    float distance = std::sqrt(dx * dx + dy * dy);
+    dy /= distance;
+    bool negative = dy <= 0;
+    dy = std::pow(dy, 4);
+    return negative ? -dy : dy;
+  }
+  StagePoint averagePoint(int left_index, int right_index) const {
+    if (left_index == INVALID_COLUMN && right_index == INVALID_COLUMN) {
+      return {0, 0};
+    }
+    if (left_index == INVALID_COLUMN) {
+      return columns_[right_index];
+    }
+    if (right_index == INVALID_COLUMN) {
+      return columns_[left_index];
+    }
+    return avg_points_[left_index * column_count_ + right_index];
+  }
 
   void preCalculateStuff();
   void preGeneratePermutations();
@@ -124,40 +157,31 @@ struct StageLayout {
 /// @brief Represents a specific possible state of the player's position
 /// for a given row of the step chart.
 struct State {
-  StepParity::Foot combinedColumns[MAX_COLUMNS] =
+  StepParity::Foot combined_columns_[MAX_COLUMNS] =
       {};  // The resulting position of the player
 
   // masks that indicate which foot moved/is holding.
-  uint16_t moved_mask = 0;
-  uint16_t holding_mask = 0;
+  uint16_t moved_mask_ = 0;
+  uint16_t holding_mask_ = 0;
   // mask equivalent of combinedColumns, 3 bits for each column
-  uint32_t combined_mask = 0;
+  uint32_t combined_mask_ = 0;
 
-  int whereTheFeetAre[NUM_Foot] = {};  // the inverse of combinedColumns
-  int whatNoteTheFootIsHitting[NUM_Foot] = {};
-  bool didTheFootMove[NUM_Foot] = {};
-  bool isTheFootHolding[NUM_Foot] = {};
-
-  bool operator==(const State& other) const;
+  int where_the_feet_are_[NUM_Foot] = {};  // the inverse of combinedColumns
+  int what_note_the_foot_is_hitting_[NUM_Foot] = {};
+  bool did_the_foot_move_[NUM_Foot] = {};
+  bool is_the_foot_holding_[NUM_Foot] = {};
 };
 
 /// @brief A convenience struct used to encapsulate data from NoteData in an
 /// easier to work with format.
 struct IntermediateNoteData {
-  TapNoteType type = TapNoteType_Empty;  // type of the note
-  TapNoteSubType subtype = TapNoteSubType_Invalid;
-  int col = 0;     // column/track number
-  int row = 0;     // row on which the note occurs
-  float beat = 0;  // beat on which the note occurs
-  float hold_length =
+  TapNoteType type_ = TapNoteType_Empty;  // type of the note
+  float beat_ = 0;                        // beat on which the note occurs
+  float hold_length_ =
       0;  // If type is TapNoteType_HoldHead, length of hold, in beats
 
-  bool warped = false;  // Is this note warped?
-  bool fake = false;    // Is this note fake (besides being TapNoteType_Fake)?
-  float second = 0;     // time into the song on which the note occurs
-
-  Foot parity =
-      NONE;  // Which foot (and which part of the foot) will most likely be used
+  bool fake_ = false;  // Is this note fake (besides being TapNoteType_Fake)?
+  float second_ = 0;   // time into the song on which the note occurs
 };
 
 /// @brief A slightly complicated structure to encapsulate all of the data for a
@@ -168,82 +192,73 @@ struct IntermediateNoteData {
 /// empty.
 struct Row {
   // notes for the given row
-  std::vector<IntermediateNoteData> notes;
+  std::array<IntermediateNoteData, MAX_COLUMNS> notes_ = {};
   // Any active hold notes, including ones that started before this row
-  std::vector<IntermediateNoteData> holds;
+  std::array<IntermediateNoteData, MAX_COLUMNS> holds_ = {};
 
   // If a mine occurred either on this row, or on a row on its own immediately
   // preceding this one, the time of when that mine occurred, indexed by column.
-  std::vector<float> mines;
+  std::array<float, MAX_COLUMNS> mines_ = {};
   // The same thing, but for fake mines
-  std::vector<float> fakeMines;
+  std::array<float, MAX_COLUMNS> fake_mines_ = {};
 
-  FootPlacement columns;
-  std::vector<int> whereTheFeetAre;
+  std::array<Foot, MAX_COLUMNS> columns_ = {};
+  std::array<int, NUM_Foot> where_the_feet_are_;
 
   // bit masks for quick comparisons
-  uint16_t note_mask = 0;
-  uint16_t hold_mask = 0;
-  uint16_t mine_mask = 0;
-  uint16_t fake_mine_mask = 0;
+  uint16_t note_mask_ = 0;
+  uint16_t hold_mask_ = 0;
+  uint16_t mine_mask_ = 0;
+  uint16_t fake_mine_mask_ = 0;
 
-  float second = 0;
-  float beat = 0;
-  int rowIndex = 0;
-  int columnCount = 0;
-  int noteCount = 0;
-  Row() : Row(0) {};
+  float second_ = 0;
+  float beat_ = 0;
+  int row_index_ = 0;
+  int column_count_ = 0;
+  int note_count_ = 0;
 
-  Row(int _columnCount) {
-    columnCount = _columnCount;
-    notes = std::vector<IntermediateNoteData>(columnCount);
-    holds = std::vector<IntermediateNoteData>(columnCount);
-    mines = std::vector<float>(columnCount, 0);
-    fakeMines = std::vector<float>(columnCount, 0);
-    columns = std::vector<StepParity::Foot>(columnCount, StepParity::NONE);
-    whereTheFeetAre = std::vector<int>(StepParity::NUM_Foot, INVALID_COLUMN);
+  Row(int column_count) {
+    column_count_ = column_count;
+    where_the_feet_are_.fill(INVALID_COLUMN);
   }
 
   void setFootPlacement(const StepParity::State* state);
-
-  bool operator==(const Row& other) const;
-  bool operator!=(const Row& other) const;
 };
 
 /// @brief A counter used while creating rows
 struct RowCounter {
   // Notes for the "current" row being generated
-  std::vector<IntermediateNoteData> notes;
+  std::vector<IntermediateNoteData> notes_;
   // Any holds that are active for the current row
-  std::vector<IntermediateNoteData> activeHolds;
-  float lastColumnSecond = CLM_SECOND_INVALID;
-  float lastColumnBeat = CLM_SECOND_INVALID;
+  std::vector<IntermediateNoteData> active_holds_;
+  float last_column_second_ = CLM_SECOND_INVALID;
+  float last_column_beat_ = CLM_SECOND_INVALID;
 
   // The time at which a mine occurred for the current row,
   // indexed by column
-  std::vector<float> mines;
+  std::vector<float> mines_;
   // The time at which a fake mine occurred for the current row,
   // indexed by column
-  std::vector<float> fakeMines;
+  std::vector<float> fake_mines_;
 
   // The time at which a mine occurred in the _previous_ row,
   // indexed by column
-  std::vector<float> nextMines;
+  std::vector<float> next_mines_;
   // The time at which a fake mine occurred in the _previous_ row,
   // indexed by column
-  std::vector<float> nextFakeMines;
+  std::vector<float> next_fake_mines_;
   // number of "notes" added to the counter for the current row.
-  int noteCount = 0;
-  RowCounter(int columnCount) {
-    notes = std::vector<IntermediateNoteData>(columnCount);
-    activeHolds = std::vector<IntermediateNoteData>(columnCount);
-    mines = std::vector<float>(columnCount, 0);
-    fakeMines = std::vector<float>(columnCount, 0);
-    nextMines = std::vector<float>(columnCount, 0);
-    nextFakeMines = std::vector<float>(columnCount, 0);
+  int note_count_ = 0;
+  RowCounter(int column_count) {
+    notes_ = std::vector<IntermediateNoteData>(column_count);
+    active_holds_ = std::vector<IntermediateNoteData>(column_count);
+    mines_ = std::vector<float>(column_count, 0);
+    fake_mines_ = std::vector<float>(column_count, 0);
+    next_mines_ = std::vector<float>(column_count, 0);
+    next_fake_mines_ = std::vector<float>(column_count, 0);
 
-    lastColumnSecond = CLM_SECOND_INVALID;
-    lastColumnBeat = CLM_SECOND_INVALID;
+    last_column_second_ = CLM_SECOND_INVALID;
+    last_column_beat_ = CLM_SECOND_INVALID;
   }
 };
 
@@ -252,18 +267,18 @@ struct RowCounter {
 /// following row of the step chart.
 struct StepParityNode {
   // The index of this node in its graph
-  int id = 0;
-  State* state;
-  int rowIndex = 0;
-  float second = 0;
+  int id_ = 0;
+  State* state_;
+  int row_index_ = 0;
+  float second_ = 0;
 
-  float totalCost = 0;
-  StepParityNode* previousNode = 0;
+  float total_cost_ = 0;
+  StepParityNode* previous_node_ = 0;
 
-  StepParityNode(State* _state, float _second, int _rowIndex) {
-    state = _state;
-    rowIndex = _rowIndex;
-    second = _second;
+  StepParityNode(State* state, float second, int row_index) {
+    state_ = state;
+    row_index_ = row_index;
+    second_ = second;
   }
 };
 };  // namespace StepParity

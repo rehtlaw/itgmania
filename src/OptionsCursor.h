@@ -16,27 +16,27 @@ class OptionsCursor : public ActorFrame {
    * @param cpy the OptionsCursor we are copying. */
   OptionsCursor(const OptionsCursor& cpy);
 
-  void Load(const std::string& sMetricsGroup, bool bLoadCanGos);
+  void Load(const std::string& metrics_group, bool load_can_gos);
 
   void StopTweening() override;
-  void BeginTweening(float fSecs, TweenType tt = TWEEN_LINEAR) override;
-  void SetBarWidth(int iWidth);
+  void BeginTweening(float secs, TweenType tt = TWEEN_LINEAR) override;
+  void SetBarWidth(int width);
   int GetBarWidth() const;
-  void SetCanGo(bool bCanGoLeft, bool bCanGoRight);
+  void SetCanGo(bool can_go_left, bool can_go_right);
 
  protected:
-  AutoActor m_sprMiddle;
-  AutoActor m_sprLeft;
-  AutoActor m_sprRight;
+  AutoActor spr_middle_;
+  AutoActor spr_left_;
+  AutoActor spr_right_;
 
-  AutoActor m_sprCanGoLeft;
-  AutoActor m_sprCanGoRight;
+  AutoActor spr_can_go_left_;
+  AutoActor spr_can_go_right_;
 
   // save the metrics-set X because it gets obliterated on a call to SetBarWidth
-  int m_iOriginalLeftX;
-  int m_iOriginalRightX;
-  int m_iOriginalCanGoLeftX;
-  int m_iOriginalCanGoRightX;
+  int original_left_x_;
+  int original_right_x_;
+  int original_can_go_left_x_;
+  int original_can_go_right_x_;
 };
 
 #endif

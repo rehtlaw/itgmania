@@ -69,19 +69,19 @@ class InputHandler_Win32_ddrio : public InputHandler {
   ~InputHandler_Win32_ddrio();
 
   std::string GetDeviceSpecificInputString(const DeviceInput& di);
-  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& vDevicesOut);
+  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& devices_out);
 
  private:
-  RageThread InputThread;
-  bool m_bShutdown;
+  RageThread input_thread_;
+  bool shutdown_;
 
   bool LoadDLL();
   bool MapFunctions();
   static int InputThread_Start(void* p);
   void InputThreadMain();
 
-  void PushInputState(uint32_t newInput);
-  void PushLightState(LightsState newLS);
+  void PushInputState(uint32_t new_input);
+  void PushLightState(LightsState new_ls);
 };
 
 /*

@@ -6,31 +6,31 @@
 #include "RageUtil.h"
 #include "global.h"
 
-void DriverList::Add(const istring& sName, CreateRageDriverFn pfn) {
-  if (m_pRegistrees == nullptr) {
-    m_pRegistrees = new std::map<istring, CreateRageDriverFn>;
+void DriverList::Add(const istring& name, CreateRageDriverFn pfn) {
+  if (registrees_ == nullptr) {
+    registrees_ = new std::map<istring, CreateRageDriverFn>;
   }
 
-  ASSERT(m_pRegistrees->find(sName) == m_pRegistrees->end());
-  (*m_pRegistrees)[sName] = pfn;
+  ASSERT(registrees_->find(name) == registrees_->end());
+  (*registrees_)[name] = pfn;
 }
 
-RageDriver* DriverList::Create(const std::string& sDriverName) {
-  if (m_pRegistrees == nullptr) {
+RageDriver* DriverList::Create(const std::string& driver_name) {
+  if (registrees_ == nullptr) {
     return nullptr;
   }
 
   std::map<istring, CreateRageDriverFn>::const_iterator iter =
-      m_pRegistrees->find(istring(sDriverName.c_str()));
-  if (iter == m_pRegistrees->end()) {
+      registrees_->find(istring(driver_name.c_str()));
+  if (iter == registrees_->end()) {
     return nullptr;
   }
   return (iter->second)();
 }
 
 RegisterRageDriver::RegisterRageDriver(
-    DriverList* pDriverList, const istring& sName, CreateRageDriverFn pfn) {
-  pDriverList->Add(sName, pfn);
+    DriverList* driver_list, const istring& name, CreateRageDriverFn pfn) {
+  driver_list->Add(name, pfn);
 }
 
 /*

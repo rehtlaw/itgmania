@@ -11,19 +11,19 @@
 #include "RageUtil.h"
 
 Mouse::Mouse()
-    : id(InputDevice_Invalid),
-      x_axis(0),
-      y_axis(0),
-      z_axis(0),
-      x_min(0),
-      x_max(0),
-      y_min(0),
-      y_max(0),
-      z_min(0),
-      z_max(0) {}
+    : id_(InputDevice_Invalid),
+      x_axis_(0),
+      y_axis_(0),
+      z_axis_(0),
+      x_min_(0),
+      x_max_(0),
+      y_min_(0),
+      y_max_(0),
+      z_min_(0),
+      z_max_(0) {}
 
-bool MouseDevice::AddLogicalDevice(int usagePage, int usage) {
-  if (usagePage != kHIDPage_GenericDesktop) {
+bool MouseDevice::AddLogicalDevice(int usage_page, int usage) {
+  if (usage_page != kHIDPage_GenericDesktop) {
     return false;
   }
 
@@ -36,45 +36,47 @@ bool MouseDevice::AddLogicalDevice(int usagePage, int usage) {
       return false;
   }
   // Init only a single mouse for now.
-  m_Mouse = Mouse();
+  mouse_ = Mouse();
   return true;
 }
 
 void MouseDevice::AddElement(
-    int usagePage, int usage, IOHIDElementCookie cookie,
+    int usage_page, int usage, IOHIDElementCookie cookie,
     const CFDictionaryRef properties) {
-  if (usagePage >= kHIDPage_VendorDefinedStart) {
+  if (usage_page >= kHIDPage_VendorDefinedStart) {
     return;
   }
 
-  Mouse& m = m_Mouse;
+  Mouse& m = mouse_;
 
-  switch (usagePage) {
+  switch (usage_page) {
     case kHIDPage_GenericDesktop: {  // ease scope
-      int iMin = 0;
+      int min_val = 0;
       IntValue(
-          CFDictionaryGetValue(properties, CFSTR(kIOHIDElementMinKey)), iMin);
-      int iMax = 0;
+          CFDictionaryGetValue(properties, CFSTR(kIOHIDElementMinKey)),
+          min_val);
+      int max_val = 0;
       IntValue(
-          CFDictionaryGetValue(properties, CFSTR(kIOHIDElementMaxKey)), iMax);
+          CFDictionaryGetValue(properties, CFSTR(kIOHIDElementMaxKey)),
+          max_val);
 
       // based on usage
       switch (usage) {
         case kHIDUsage_GD_X:
-          m.x_axis = cookie;
-          m.x_min = iMin;
-          m.x_max = iMax;
+          m.x_axis_ = cookie;
+          m.x_min_ = min_val;
+          m.x_max_ = max_val;
           break;
         case kHIDUsage_GD_Y:
-          m.y_axis = cookie;
-          m.y_min = iMin;
-          m.y_max = iMax;
+          m.y_axis_ = cookie;
+          m.y_min_ = min_val;
+          m.y_max_ = max_val;
           break;
         case kHIDUsage_GD_Z:
         case kHIDUsage_GD_Wheel:  // also handle wheel
-          m.z_axis = cookie;
-          m.z_min = iMin;
-          m.z_max = iMax;
+          m.z_axis_ = cookie;
+          m.z_min_ = min_val;
+          m.z_max_ = max_val;
           break;
         default:
           // LOG->Warn( "Unknown usagePage usage pair: (kHIDPage_GenericDesktop,
@@ -83,70 +85,70 @@ void MouseDevice::AddElement(
       }
     } break;
     case kHIDPage_Button: {
-      const DeviceButton buttonID =
+      const DeviceButton button_id =
           enum_add2(MOUSE_LEFT, usage - kHIDUsage_Button_1);
 
-      if (buttonID <= MOUSE_MIDDLE) {
-        m_Mapping[cookie] = buttonID;
+      if (button_id <= MOUSE_MIDDLE) {
+        mapping_[cookie] = button_id;
       } else {
-        LOG->Warn("Button id too large: %d.", int(buttonID));
+        LOG->Warn("Button id too large: %d.", int(button_id));
       }
       break;
     } break;
     default:
-      // LOG->Warn( "Unknown usagePage usage pair: (%d, %d).", usagePage, usage
+      // LOG->Warn( "Unknown usagePage usage pair: (%d, %d).", usage_page, usage
       // );
       break;
   }
 }
 
 void MouseDevice::Open() {
-  const Mouse& m = m_Mouse;
+  const Mouse& m = mouse_;
 #define ADD(x) \
   if (m.x) AddElementToQueue(m.x)
-  ADD(x_axis);
-  ADD(y_axis);
-  ADD(z_axis);
+  ADD(x_axis_);
+  ADD(y_axis_);
+  ADD(z_axis_);
 #undef ADD
   for (std::unordered_map<IOHIDElementCookie, DeviceButton>::const_iterator i =
-           m_Mapping.begin();
-       i != m_Mapping.end(); ++i) {
+           mapping_.begin();
+       i != mapping_.end(); ++i) {
     AddElementToQueue(i->first);
   }
 }
 
 void MouseDevice::GetButtonPresses(
-    std::vector<DeviceInput>& vPresses, IOHIDElementCookie cookie, int value,
+    std::vector<DeviceInput>& presses, IOHIDElementCookie cookie, int value,
     const RageTimer& now) const {
   // todo: add mouse axis stuff -aj
-  const Mouse& m = m_Mouse;
+  const Mouse& m = mouse_;
   HRESULT result;
-  IOHIDEventStruct hidEvent;
+  IOHIDEventStruct hid_event;
   // result =
-  // (*m_Interface)->getElementValue(hidDeviceInterface,cookie,&hidEvent);
+  // (*interface_)->getElementValue(hidDeviceInterface,cookie,&hid_event);
 
-  if (m.x_axis == cookie) {
-    // INPUTFILTER->UpdateCursorLocation(value,m.y_axis);
+  if (m.x_axis_ == cookie) {
+    // INPUTFILTER->UpdateCursorLocation(value,m.y_axis_);
     LOG->Trace("Mouse X: Value = %i", value);
-  } else if (m.y_axis == cookie) {
-    // INPUTFILTER->UpdateCursorLocation(m.x_axis,value);
+  } else if (m.y_axis_ == cookie) {
+    // INPUTFILTER->UpdateCursorLocation(m.x_axis_,value);
     LOG->Trace("Mouse Y: Value = %i", value);
-  } else if (m.z_axis == cookie) {
-    float level = SCALE(value, m.z_min, m.z_max, -1.0f, 1.0f);
+  } else if (m.z_axis_ == cookie) {
+    float level = SCALE(value, m.z_min_, m.z_max_, -1.0f, 1.0f);
     INPUTFILTER->ButtonPressed(
         DeviceInput(DEVICE_MOUSE, MOUSE_WHEELUP, std::max(-level, 0.0f), now));
     INPUTFILTER->ButtonPressed(DeviceInput(
         DEVICE_MOUSE, MOUSE_WHEELDOWN, std::max(+level, 0.0f), now));
   } else {
     std::unordered_map<IOHIDElementCookie, DeviceButton>::const_iterator iter =
-        m_Mapping.find(cookie);
-    if (iter != m_Mapping.end()) {
-      vPresses.push_back(DeviceInput(DEVICE_MOUSE, iter->second, value, now));
+        mapping_.find(cookie);
+    if (iter != mapping_.end()) {
+      presses.push_back(DeviceInput(DEVICE_MOUSE, iter->second, value, now));
     }
   }
 }
 
 void MouseDevice::GetDevicesAndDescriptions(
-    std::vector<InputDeviceInfo>& vDevices) const {
-  vDevices.push_back(InputDeviceInfo(DEVICE_MOUSE, "Mouse"));
+    std::vector<InputDeviceInfo>& devices) const {
+  devices.push_back(InputDeviceInfo(DEVICE_MOUSE, "Mouse"));
 }

@@ -18,185 +18,184 @@
  * changes to these properties are delayed.
  */
 
-RageSoundReader_Extend::RageSoundReader_Extend(RageSoundReader* pSource)
-    : RageSoundReader_Filter(pSource) {
+RageSoundReader_Extend::RageSoundReader_Extend(RageSoundReader* source)
+    : RageSoundReader_Filter(source) {
   ASSERT_M(
-      pSource != nullptr,
+      source != nullptr,
       "The music file was not found! Was it deleted or moved while the game "
       "was on?");
-  m_iPositionFrames = pSource->GetNextSourceFrame();
+  position_frames_ = source->GetNextSourceFrame();
 
-  m_StopMode = M_STOP;
-  m_iStartFrames = 0;
-  m_iLengthFrames = -1;
-  m_iFadeOutFrames = 0;
-  m_iFadeInFrames = 0;
-  m_bIgnoreFadeInFrames = false;
+  stop_mode_ = M_STOP;
+  start_frames_ = 0;
+  length_frames_ = -1;
+  fade_out_frames_ = 0;
+  fade_in_frames_ = 0;
+  ignore_fade_in_frames_ = false;
 }
 
-int RageSoundReader_Extend::SetPosition(int iFrame) {
-  m_bIgnoreFadeInFrames = false;
+int RageSoundReader_Extend::SetPosition(int frame) {
+  ignore_fade_in_frames_ = false;
 
-  m_iPositionFrames = iFrame;
-  int iRet = m_pSource->SetPosition(std::max(iFrame, 0));
-  if (iRet < 0) {
-    return iRet;
+  position_frames_ = frame;
+  int ret = source_->SetPosition(std::max(frame, 0));
+  if (ret < 0) {
+    return ret;
   }
 
-  if (m_iLengthFrames != -1) {
-    return m_iPositionFrames < GetEndFrame();
+  if (length_frames_ != -1) {
+    return position_frames_ < GetEndFrame();
   }
 
   /* If we're in CONTINUE and we seek past the end of the file, don't return
    * EOF. */
-  if (m_StopMode == M_CONTINUE) {
+  if (stop_mode_ == M_CONTINUE) {
     return 1;
   }
 
-  return iRet;
+  return ret;
 }
 
 int RageSoundReader_Extend::GetEndFrame() const {
-  if (m_iLengthFrames == -1) {
+  if (length_frames_ == -1) {
     return -1;
   }
 
-  return m_iStartFrames + m_iLengthFrames;
+  return start_frames_ + length_frames_;
 }
 
-int RageSoundReader_Extend::GetData(float* pBuffer, int iFrames) {
-  int iFramesToRead = iFrames;
-  if (m_iLengthFrames != -1) {
-    int iFramesLeft = GetEndFrame() - m_iPositionFrames;
-    iFramesLeft = std::max(0, iFramesLeft);
-    iFramesToRead = std::min(iFramesToRead, iFramesLeft);
+int RageSoundReader_Extend::GetData(float* buffer, int frames) {
+  int frames_to_read = frames;
+  if (length_frames_ != -1) {
+    int frames_left = GetEndFrame() - position_frames_;
+    frames_left = std::max(0, frames_left);
+    frames_to_read = std::min(frames_to_read, frames_left);
   }
 
-  if (iFrames && !iFramesToRead) {
+  if (frames && !frames_to_read) {
     return RageSoundReader::END_OF_FILE;
   }
 
-  if (m_iPositionFrames < 0) {
-    iFramesToRead = std::min(iFramesToRead, -m_iPositionFrames);
-    memset(pBuffer, 0, iFramesToRead * sizeof(float) * this->GetNumChannels());
-    return iFramesToRead;
+  if (position_frames_ < 0) {
+    frames_to_read = std::min(frames_to_read, -position_frames_);
+    memset(buffer, 0, frames_to_read * sizeof(float) * this->GetNumChannels());
+    return frames_to_read;
   }
 
-  int iNewPositionFrames = m_pSource->GetNextSourceFrame();
-  int iRet = RageSoundReader_Filter::Read(pBuffer, iFramesToRead);
+  int new_position_frames = source_->GetNextSourceFrame();
+  int ret = RageSoundReader_Filter::Read(buffer, frames_to_read);
 
   /* Update the position from the source.  If the source is at EOF, skip this,
    * so we'll extrapolate in M_CONTINUE. */
-  if (iRet != RageSoundReader::END_OF_FILE) {
-    m_iPositionFrames = iNewPositionFrames;
+  if (ret != RageSoundReader::END_OF_FILE) {
+    position_frames_ = new_position_frames;
   }
-  return iRet;
+  return ret;
 }
 
-int RageSoundReader_Extend::Read(float* pBuffer, int iFrames) {
-  int iFramesRead = GetData(pBuffer, iFrames);
-  if (iFramesRead == RageSoundReader::END_OF_FILE) {
-    if ((m_iLengthFrames != -1 && m_iPositionFrames < GetEndFrame()) ||
-        m_StopMode == M_CONTINUE) {
-      iFramesRead = iFrames;
-      if (m_StopMode != M_CONTINUE) {
-        iFramesRead = std::min(GetEndFrame() - m_iPositionFrames, iFramesRead);
+int RageSoundReader_Extend::Read(float* buffer, int frames) {
+  int frames_read = GetData(buffer, frames);
+  if (frames_read == RageSoundReader::END_OF_FILE) {
+    if ((length_frames_ != -1 && position_frames_ < GetEndFrame()) ||
+        stop_mode_ == M_CONTINUE) {
+      frames_read = frames;
+      if (stop_mode_ != M_CONTINUE) {
+        frames_read = std::min(GetEndFrame() - position_frames_, frames_read);
       }
-      memset(pBuffer, 0, iFramesRead * sizeof(float) * this->GetNumChannels());
+      memset(buffer, 0, frames_read * sizeof(float) * this->GetNumChannels());
     }
   }
 
-  if (iFramesRead > 0) {
-    int iFullVolumePositionFrames = 0;
-    int iSilencePositionFrames = 0;
-    if (m_iFadeInFrames != 0 && !m_bIgnoreFadeInFrames) {
-      iSilencePositionFrames = 0;
-      iFullVolumePositionFrames = m_iFadeInFrames;
+  if (frames_read > 0) {
+    int full_volume_position_frames = 0;
+    int silence_position_frames = 0;
+    if (fade_in_frames_ != 0 && !ignore_fade_in_frames_) {
+      silence_position_frames = 0;
+      full_volume_position_frames = fade_in_frames_;
     }
 
     /* We want to fade when there's m_iFadeFrames frames left, but if
      * m_LengthFrames is -1, we don't know the length we're playing.
      * (m_LengthFrames is the length to play, not the length of the
      * source.)  If we don't know the length, don't fade. */
-    if (m_iFadeOutFrames != 0 && m_iLengthFrames != -1) {
-      iSilencePositionFrames = GetEndFrame();
-      iFullVolumePositionFrames = iSilencePositionFrames - m_iFadeOutFrames;
+    if (fade_out_frames_ != 0 && length_frames_ != -1) {
+      silence_position_frames = GetEndFrame();
+      full_volume_position_frames = silence_position_frames - fade_out_frames_;
     }
 
-    if (iSilencePositionFrames != iFullVolumePositionFrames) {
-      const int iStartSecond = m_iPositionFrames;
-      const int iEndSecond = m_iPositionFrames + iFramesRead;
-      const float fStartVolume = SCALE(
-          iStartSecond, iFullVolumePositionFrames, iSilencePositionFrames, 1.0f,
-          0.0f);
-      const float fEndVolume = SCALE(
-          iEndSecond, iFullVolumePositionFrames, iSilencePositionFrames, 1.0f,
-          0.0f);
+    if (silence_position_frames != full_volume_position_frames) {
+      const int start_second = position_frames_;
+      const int end_second = position_frames_ + frames_read;
+      const float start_volume = SCALE(
+          start_second, full_volume_position_frames, silence_position_frames,
+          1.0f, 0.0f);
+      const float end_volume = SCALE(
+          end_second, full_volume_position_frames, silence_position_frames,
+          1.0f, 0.0f);
       RageSoundUtil::Fade(
-          pBuffer, iFramesRead, this->GetNumChannels(), fStartVolume,
-          fEndVolume);
+          buffer, frames_read, this->GetNumChannels(), start_volume,
+          end_volume);
     }
 
-    m_iPositionFrames += iFramesRead;
+    position_frames_ += frames_read;
   }
 
-  if (iFramesRead == RageSoundReader::END_OF_FILE && m_StopMode == M_LOOP) {
-    this->SetPosition(m_iStartFrames);
+  if (frames_read == RageSoundReader::END_OF_FILE && stop_mode_ == M_LOOP) {
+    this->SetPosition(start_frames_);
 
     /* If we're not fading out at the end, then only fade in once.  Ignore
      * m_iFadeInFrames until seeked, so we only fade in once. */
-    if (m_iFadeOutFrames == 0) {
-      m_bIgnoreFadeInFrames = true;
+    if (fade_out_frames_ == 0) {
+      ignore_fade_in_frames_ = true;
     }
     return STREAM_LOOPED;
   }
 
-  return iFramesRead;
+  return frames_read;
 }
 
 int RageSoundReader_Extend::GetNextSourceFrame() const {
-  return m_iPositionFrames;
+  return position_frames_;
 }
 
 bool RageSoundReader_Extend::SetProperty(
-    const std::string& sProperty, float fValue) {
-  if (sProperty == "StartSecond") {
-    m_iStartFrames = static_cast<int>((fValue * this->GetSampleRate()) + 0.5);
+    const std::string& property, float value) {
+  if (property == "StartSecond") {
+    start_frames_ = static_cast<int>((value * this->GetSampleRate()) + 0.5);
     return true;
   }
 
-  if (sProperty == "LengthSeconds") {
-    if (fValue == -1) {
-      m_iLengthFrames = -1;
+  if (property == "LengthSeconds") {
+    if (value == -1) {
+      length_frames_ = -1;
     } else {
-      m_iLengthFrames =
-          static_cast<int>((fValue * this->GetSampleRate()) + 0.5);
+      length_frames_ = static_cast<int>((value * this->GetSampleRate()) + 0.5);
     }
     return true;
   }
 
-  if (sProperty == "Loop") {
-    m_StopMode = M_LOOP;
+  if (property == "Loop") {
+    stop_mode_ = M_LOOP;
     return true;
   }
 
-  if (sProperty == "Stop") {
-    m_StopMode = M_STOP;
+  if (property == "Stop") {
+    stop_mode_ = M_STOP;
     return true;
   }
 
-  if (sProperty == "Continue") {
-    m_StopMode = M_CONTINUE;
+  if (property == "Continue") {
+    stop_mode_ = M_CONTINUE;
     return true;
   }
 
-  if (sProperty == "FadeInSeconds") {
-    m_iFadeInFrames = static_cast<int>((fValue * this->GetSampleRate()) + 0.5);
+  if (property == "FadeInSeconds") {
+    fade_in_frames_ = static_cast<int>((value * this->GetSampleRate()) + 0.5);
     return true;
   }
 
-  if (sProperty == "FadeSeconds" || sProperty == "FadeOutSeconds") {
-    m_iFadeOutFrames = static_cast<int>((fValue * this->GetSampleRate()) + 0.5);
+  if (property == "FadeSeconds" || property == "FadeOutSeconds") {
+    fade_out_frames_ = static_cast<int>((value * this->GetSampleRate()) + 0.5);
     return true;
   }
 

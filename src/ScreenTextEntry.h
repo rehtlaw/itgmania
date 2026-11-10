@@ -43,60 +43,54 @@ enum KeyboardRowSpecialKey {
 class ScreenTextEntry : public ScreenWithMenuElements {
  public:
   static void SetTextEntrySettings(
-      std::string sQuestion, std::string sInitialAnswer, int iMaxInputLength,
-      bool (*Validate)(const std::string& sAnswer, std::string& sErrorOut) =
+      std::string question, std::string initial_answer, int max_input_length,
+      bool (*validate)(const std::string& answer, std::string& error_out) =
           nullptr,
-      void (*OnOK)(const std::string& sAnswer) = nullptr,
-      void (*OnCancel)() = nullptr, bool bPassword = false,
-      bool (*ValidateAppend)(
-          const std::string& sAnswerBeforeChar, std::string& sAppend) = nullptr,
-      std::string (*FormatAnswerForDisplay)(const std::string& sAnswer) =
+      void (*on_ok)(const std::string& answer) = nullptr,
+      void (*on_cancel)() = nullptr, bool password = false,
+      bool (*validate_append)(
+          const std::string& answer_before_char, std::string& append) = nullptr,
+      std::string (*format_answer_for_display)(const std::string& answer) =
           nullptr);
   static void TextEntry(
-      ScreenMessage smSendOnPop, std::string sQuestion,
-      std::string sInitialAnswer, int iMaxInputLength,
-      bool (*Validate)(const std::string& sAnswer, std::string& sErrorOut) =
+      ScreenMessage send_on_pop, std::string question,
+      std::string initial_answer, int max_input_length,
+      bool (*validate)(const std::string& answer, std::string& error_out) =
           nullptr,
-      void (*OnOK)(const std::string& sAnswer) = nullptr,
-      void (*OnCancel)() = nullptr, bool bPassword = false,
-      bool (*ValidateAppend)(
-          const std::string& sAnswerBeforeChar, std::string& sAppend) = nullptr,
-      std::string (*FormatAnswerForDisplay)(const std::string& sAnswer) =
+      void (*on_ok)(const std::string& answer) = nullptr,
+      void (*on_cancel)() = nullptr, bool password = false,
+      bool (*validate_append)(
+          const std::string& answer_before_char, std::string& append) = nullptr,
+      std::string (*format_answer_for_display)(const std::string& answer) =
           nullptr);
-  static void Password(
-      ScreenMessage smSendOnPop, const std::string& sQuestion,
-      void (*OnOK)(const std::string& sPassword) = nullptr,
-      void (*OnCancel)() = nullptr) {
-    TextEntry(smSendOnPop, sQuestion, "", 255, nullptr, OnOK, OnCancel, true);
-  }
 
   struct TextEntrySettings {
     TextEntrySettings()
-        : smSendOnPop(),
-          sQuestion(""),
-          sInitialAnswer(""),
-          iMaxInputLength(0),
-          bPassword(false),
-          Validate(),
-          OnOK(),
-          OnCancel(),
-          ValidateAppend(),
-          FormatAnswerForDisplay() {}
-    ScreenMessage smSendOnPop;
-    std::string sQuestion;
-    std::string sInitialAnswer;
-    int iMaxInputLength;
+        : send_on_pop_(),
+          question_(""),
+          initial_answer_(""),
+          max_input_length_(0),
+          password_(false),
+          validate_(),
+          on_ok_(),
+          on_cancel_(),
+          validate_append_(),
+          format_answer_for_display_() {}
+    ScreenMessage send_on_pop_;
+    std::string question_;
+    std::string initial_answer_;
+    int max_input_length_;
     /** @brief Is there a password involved with this setting?
      *
      * This parameter doesn't have to be used. */
-    bool bPassword;
+    bool password_;
     LuaReference
-        Validate;  // (std::string sAnswer, std::string sErrorOut; optional)
-    LuaReference OnOK;            // (std::string sAnswer; optional)
-    LuaReference OnCancel;        // (optional)
-    LuaReference ValidateAppend;  // (std::string sAnswerBeforeChar, std::string
-                                  // sAppend; optional)
-    LuaReference FormatAnswerForDisplay;  // (std::string sAnswer; optional)
+        validate_;  // (std::string sAnswer, std::string sErrorOut; optional)
+    LuaReference on_ok_;                      // (std::string sAnswer; optional)
+    LuaReference on_cancel_;                  // (optional)
+    LuaReference validate_append_;            // (std::string sAnswerBeforeChar,
+                                              // std::string sAppend; optional)
+    LuaReference format_answer_for_display_;  // (std::string sAnswer; optional)
 
     // see BitmapText.cpp Attribute::FromStack()  and
     // OptionRowHandler.cpp LoadInternal() for ideas on how to implement the
@@ -105,17 +99,17 @@ class ScreenTextEntry : public ScreenWithMenuElements {
   };
   void LoadFromTextEntrySettings(const TextEntrySettings& settings);
 
-  static bool FloatValidate(const std::string& sAnswer, std::string& sErrorOut);
-  static bool IntValidate(const std::string& sAnswer, std::string& sErrorOut);
+  static bool FloatValidate(const std::string& answer, std::string& error_out);
+  static bool IntValidate(const std::string& answer, std::string& error_out);
 
   virtual void Init();
   virtual void BeginScreen();
 
-  virtual void Update(float fDelta);
+  virtual void Update(float delta);
   virtual bool Input(const InputEventPlus& input);
 
-  static std::string s_sLastAnswer;
-  static bool s_bCancelledLast;
+  static std::string last_answer_;
+  static bool cancelled_last_;
 
   // Lua
   virtual void PushSelf(lua_State* L);
@@ -125,7 +119,7 @@ class ScreenTextEntry : public ScreenWithMenuElements {
   void BackspaceInAnswer();
   virtual void TextEnteredDirectly() {}
 
-  virtual void End(bool bCancelled);
+  virtual void End(bool cancelled);
 
  private:
   virtual bool MenuStart(const InputEventPlus& input);
@@ -133,18 +127,18 @@ class ScreenTextEntry : public ScreenWithMenuElements {
 
   void UpdateAnswerText();
 
-  std::wstring m_sAnswer;
-  bool m_bShowAnswerCaret;
+  std::wstring answer_;
+  bool show_answer_caret_;
   // todo: allow Left/Right to change caret location -aj
   // int			m_iCaretLocation;
 
-  BitmapText m_textQuestion;
-  BitmapText m_textAnswer;
+  BitmapText text_question_;
+  BitmapText text_answer_;
 
-  RageSound m_sndType;
-  RageSound m_sndBackspace;
+  RageSound snd_type_;
+  RageSound snd_backspace_;
 
-  RageTimer m_timerToggleCursor;
+  RageTimer timer_toggle_cursor_;
 };
 
 /** @brief Displays a text entry box and keyboard over the top of another
@@ -156,8 +150,8 @@ class ScreenTextEntryVisual : public ScreenTextEntry {
   void BeginScreen();
 
  protected:
-  void MoveX(int iDir);
-  void MoveY(int iDir);
+  void MoveX(int dir);
+  void MoveY(int dir);
   void PositionCursor();
 
   virtual void TextEnteredDirectly();
@@ -169,13 +163,13 @@ class ScreenTextEntryVisual : public ScreenTextEntry {
 
   virtual bool MenuStart(const InputEventPlus& input);
 
-  int m_iFocusX;
-  KeyboardRow m_iFocusY;
+  int focus_x_;
+  KeyboardRow focus_y_;
 
-  AutoActor m_sprCursor;
-  BitmapText* m_ptextKeys[NUM_KeyboardRow][KEYS_PER_ROW];
+  AutoActor spr_cursor_;
+  BitmapText* text_keys_[NUM_KeyboardRow][KEYS_PER_ROW];
 
-  RageSound m_sndChange;
+  RageSound snd_change_;
 
   ThemeMetric<float> ROW_START_X;
   ThemeMetric<float> ROW_START_Y;

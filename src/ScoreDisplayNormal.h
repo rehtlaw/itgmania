@@ -13,15 +13,15 @@ class ScoreDisplayNormal : public ScoreDisplay {
   ScoreDisplayNormal();
 
   virtual void Init(
-      const PlayerState* pPlayerState,
-      const PlayerStageStats* pPlayerStageStats);
+      const PlayerState* player_state,
+      const PlayerStageStats* player_stage_stats);
 
-  virtual void SetScore(int iNewScore);
-  virtual void SetText(std::string s) { m_text.SetText(s); }
+  virtual void SetScore(int new_score);
+  virtual void SetText(std::string s) { text_.SetText(s); }
 
  protected:
-  AutoActor m_sprFrame;
-  RollingNumbers m_text;
+  AutoActor spr_frame_;
+  RollingNumbers text_;
 };
 
 #endif

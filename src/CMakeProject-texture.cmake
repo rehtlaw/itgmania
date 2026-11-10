@@ -2,7 +2,7 @@ if(NOT MSVC)
   return()
 endif()
 
-set(TEXTURE_DIR "${SM_SRC_DIR}/Texture Font Generator")
+set(TEXTURE_DIR "${SM_ROOT_DIR}/Utils/texture-font-generator")
 
 list(APPEND TEXTURE_SRC
             "${TEXTURE_DIR}/stdafx.cpp"
@@ -37,7 +37,7 @@ set_property(TARGET "TextureFontGenerator" PROPERTY FOLDER "Internal Libraries")
 
 disable_project_warnings("TextureFontGenerator")
 
-list(APPEND TEXTURE_LINK_LIB "zlib" "png")
+list(APPEND TEXTURE_LINK_LIB "stb_image_write")
 
 target_link_libraries("TextureFontGenerator" ${TEXTURE_LINK_LIB})
 

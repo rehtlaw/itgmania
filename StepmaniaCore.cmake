@@ -57,70 +57,6 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 # Select static MSVC runtime instead of DLL
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# Checks the standard include directories for c-style headers. We may use C++ in
-# this project, but the check works better with plain C headers.
-include(CheckIncludeFiles)
-check_include_files(alloca.h HAVE_ALLOCA_H)
-check_include_files(assert.h HAVE_ASSERT_H)
-check_include_files(dlfcn.h HAVE_DLFCN_H)
-check_include_files(dirent.h HAVE_DIRENT_H)
-check_include_files(errno.h HAVE_ERRNO_H)
-check_include_files(fcntl.h HAVE_FCNTL_H)
-check_include_files(float.h HAVE_FLOAT_H)
-check_include_files(inttypes.h HAVE_INTTYPES_H)
-check_include_files(limits.h HAVE_LIMITS_H)
-check_include_files(math.h HAVE_MATH_H)
-check_include_files(memory.h HAVE_MEMORY_H)
-check_include_files(stdarg.h HAVE_STDARG_H)
-check_include_files(stddef.h HAVE_STDDEF_H)
-check_include_files(stdint.h HAVE_STDINT_H)
-check_include_files(stdlib.h HAVE_STDLIB_H)
-check_include_files(strings.h HAVE_STRINGS_H)
-check_include_files(string.h HAVE_STRING_H)
-check_include_files(unistd.h HAVE_UNISTD_H)
-check_include_files(sys/param.h HAVE_SYS_PARAM_H)
-check_include_files(sys/stat.h HAVE_SYS_STAT_H)
-check_include_files(sys/types.h HAVE_SYS_TYPES_H)
-check_include_files(sys/utsname.h HAVE_SYS_UTSNAME_H)
-check_include_files(sys/wait.h HAVE_SYS_WAIT_H)
-
-check_include_files(endian.h HAVE_ENDIAN_H)
-check_include_files(sys/endian.h HAVE_SYS_ENDIAN_H)
-check_include_files(machine/endian.h HAVE_MACHINE_ENDIAN_H)
-
-if(HAVE_STDLIB_H AND HAVE_STDARG_H AND HAVE_STRING_H AND HAVE_FLOAT_H)
-  set(STDC_HEADERS 1)
-endif()
-
-include(CheckFunctionExists)
-include(CheckSymbolExists)
-include(CheckCXXSymbolExists)
-
-# Mostly Windows functions.
-check_function_exists(_mkdir HAVE__MKDIR)
-check_cxx_symbol_exists(_snprintf cstdio HAVE__SNPRINTF)
-check_cxx_symbol_exists(stricmp cstring HAVE_STRICMP)
-check_cxx_symbol_exists(_stricmp cstring HAVE__STRICMP)
-
-# Mostly non-Windows functions.
-check_function_exists(fcntl HAVE_FCNTL)
-check_function_exists(fork HAVE_FORK)
-check_function_exists(mkdir HAVE_MKDIR)
-check_cxx_symbol_exists(snprintf cstdio HAVE_SNPRINTF)
-check_cxx_symbol_exists(strcasecmp cstring HAVE_STRCASECMP)
-check_function_exists(waitpid HAVE_WAITPID)
-
-# Mostly universal symbols.
-check_cxx_symbol_exists(strtof cstdlib HAVE_STRTOF)
-check_symbol_exists(M_PI math.h HAVE_M_PI)
-check_symbol_exists(posix_fadvise fcntl.h HAVE_POSIX_FADVISE)
-
-# Checks to make it easier to work with 32-bit/64-bit builds if required.
-include(CheckTypeSize)
-check_type_size(pid_t SIZEOF_PID_T)
-check_type_size(int SIZEOF_INT)
-check_type_size(long SIZEOF_LONG)
-check_type_size("long long" SIZEOF_LONG_LONG)
 
 
 if(WIN32)
@@ -131,45 +67,15 @@ if(WIN32)
   endif()
 endif()
 
-check_compile_features("${SM_CMAKE_DIR}/TestCode"
-                       "${SM_CMAKE_DIR}/TestCode/test_external.c"
-                       "Checking for external name shortening requirements"
-                       "not needed"
-                       "needed"
-                       SM_BUILT_LONG_NAME
-                       TRUE)
-
-if(NOT SM_BUILT_LONG_NAME)
-  set(NEED_SHORT_EXTERNAL_NAMES 1)
-endif()
-
-check_compile_features("${SM_CMAKE_DIR}/TestCode"
-                       "${SM_CMAKE_DIR}/TestCode/test_broken.c"
-                       "Checking if incomplete types are broken."
-                       "not broken"
-                       "broken"
-                       SM_BUILT_INCOMPLETE_TYPE
-                       FALSE)
-
-if(SM_BUILT_INCOMPLETE_TYPE)
-  set(INCOMPLETE_TYPES_BROKEN 1)
-endif()
-
 # Dependencies go here.
 include(ExternalProject)
 
 find_package(nasm)
-find_package(yasm)
-find_package(Iconv)
 
 find_package(Threads)
 if(${Threads_FOUND})
   set(HAS_PTHREAD TRUE)
   list(APPEND CMAKE_REQUIRED_LIBRARIES pthread)
-  check_symbol_exists(pthread_mutex_timedlock pthread.h
-                      HAVE_PTHREAD_MUTEX_TIMEDLOCK)
-  check_symbol_exists(pthread_cond_timedwait pthread.h
-                      HAVE_PTHREAD_COND_TIMEDWAIT)
 else()
   set(HAS_PTHREAD FALSE)
 endif()
@@ -200,16 +106,15 @@ if(WIN32)
                NO_DEFAULT_PATH)
   get_filename_component(LIB_AVUTIL ${LIB_AVUTIL} NAME)
 
-  list(APPEND SM_FFMPEG_WIN32_DLLS
+  set(SM_FFMPEG_WIN32_DLLS
     "avcodec-59.dll"
     "avformat-59.dll"
     "avutil-57.dll"
     "swscale-6.dll"
   )
-  foreach(dll ${SM_FFMPEG_WIN32_DLLS})
-    file(REMOVE "${SM_PROGRAM_DIR}/${dll}")
-    file(COPY "${SM_EXTERN_DIR}/ffmpeg-w32/${SM_WIN32_ARCH}/${dll}" DESTINATION "${SM_PROGRAM_DIR}/")
-  endforeach()
+  list(TRANSFORM SM_FFMPEG_WIN32_DLLS PREPEND
+       "${SM_EXTERN_DIR}/ffmpeg-w32/${SM_WIN32_ARCH}/"
+       OUTPUT_VARIABLE SM_FFMPEG_WIN32_DLL_FILES)
 elseif(MACOSX)
   include("${SM_CMAKE_DIR}/SetupFfmpeg.cmake")
 
@@ -251,42 +156,22 @@ elseif(MACOSX)
   find_library(MAC_FRAME_COREVIDEO CoreVideo ${CMAKE_SYSTEM_FRAMEWORK_PATH} REQUIRED)
   find_library(MAC_FRAME_VIDEOTOOLBOX VideoToolbox ${CMAKE_SYSTEM_FRAMEWORK_PATH} REQUIRED)
 
-  if(NOT YASM_FOUND AND NOT NASM_FOUND)
+  if(NOT NASM_FOUND)
     message(FATAL_ERROR
-      "Neither NASM nor YASM were found. Please install at least one of them."
+      "NASM was not found. Please install it."
     )
   endif()
 elseif(LINUX OR BSD)
   if(WITH_GTK3)
     find_package("GTK3" 2.0)
-    if(${GTK3_FOUND})
-      set(HAS_GTK3 TRUE)
-    else()
-      set(HAS_GTK3 FALSE)
+    if(NOT ${GTK3_FOUND})
       message(
         "GTK3 was not found on your system. There will be no loading window.")
     endif()
-  else()
-    set(HAS_GTK3 FALSE)
   endif()
 
-  set(HAS_X11 FALSE)
-  if(WITH_X11)
-    find_package(X11 REQUIRED)
-    set(HAS_X11 TRUE)
-  endif()
-
-  set(HAS_XRANDR FALSE)
-  if(WITH_XRANDR)
-    find_package(Xrandr REQUIRED)
-    set(HAS_XRANDR TRUE)
-  endif()
-
-  set(HAS_LIBXTST FALSE)
-  if(WITH_LIBXTST)
-    find_package(Xtst REQUIRED)
-    set(HAS_LIBXTST TRUE)
-  endif()
+  find_package(X11 REQUIRED)
+  find_package(Xrandr REQUIRED)
 
   set(HAS_XINERAMA FALSE)
   if(WITH_XINERAMA)
@@ -312,13 +197,7 @@ elseif(LINUX OR BSD)
     set(HAS_JACK TRUE)
   endif()
 
-  set(HAS_OSS FALSE)
-  if(WITH_OSS)
-    find_package(OSS)
-    set(HAS_OSS TRUE)
-  endif()
-
-  if( NOT (HAS_OSS OR HAS_JACK OR HAS_ALSA OR HAS_PULSE) )
+  if( NOT (HAS_JACK OR HAS_ALSA OR HAS_PULSE) )
     message(
       FATAL_ERROR
         "No sound libraries found (or selected). You will require at least one."
@@ -330,9 +209,9 @@ elseif(LINUX OR BSD)
       )
   endif()
 
-  if(NOT YASM_FOUND AND NOT NASM_FOUND)
+  if(NOT NASM_FOUND)
     message(FATAL_ERROR
-      "Neither NASM nor YASM were found. Please install at least one of them."
+      "NASM was not found. Please install it."
     )
   endif()
 
@@ -345,10 +224,9 @@ elseif(LINUX OR BSD)
   endif()
 
   find_package(udev REQUIRED)
+  find_package(DBUS REQUIRED)
 endif(WIN32) # LINUX OR BSD, APPLE
 
-configure_file("${SM_SRC_DIR}/config.hpp.in"
-               "${SM_GENERATED_SRC_DIR}/config.hpp")
 configure_file("${SM_SRC_DIR}/verstub.cpp.in"
                "${SM_GENERATED_SRC_DIR}/verstub.cpp")
 

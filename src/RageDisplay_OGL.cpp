@@ -62,9 +62,6 @@ static bool g_bColorIndexTableWorks = true;
 static float g_line_range[2];
 static float g_point_range[2];
 
-/* OpenGL version * 10: */
-static int g_glVersion;
-
 /* GLU version * 10: */
 static int g_gluVersion;
 
@@ -142,9 +139,9 @@ static RageDisplay::RagePixelFormatDesc PIXEL_FORMAT_DESC[NUM_RagePixelFormat] =
  * back, but it works fine.
  */
 struct GLPixFmtInfo_t {
-  GLenum internalfmt; /* target format */
-  GLenum format;      /* target format */
-  GLenum type;        /* data format */
+  GLenum internalfmt_; /* target format */
+  GLenum format_;      /* target format */
+  GLenum type_;        /* data format */
 } const g_GLPixFmtInfo[NUM_RagePixelFormat] = {
     {
         /* R8G8B8A8 */
@@ -212,24 +209,24 @@ static void FixLittleEndian() {
     return;
   }
 
-  static bool bInitialized = false;
-  if (bInitialized) {
+  static bool initialized = false;
+  if (initialized) {
     return;
   }
-  bInitialized = true;
+  initialized = true;
 
   for (int i = 0; i < NUM_RagePixelFormat; ++i) {
     RageDisplay::RagePixelFormatDesc& pf = PIXEL_FORMAT_DESC[i];
 
     /* OpenGL and RageSurface handle byte formats differently; we need
      * to flip non-paletted masks to make them line up. */
-    if (g_GLPixFmtInfo[i].type != GL_UNSIGNED_BYTE || pf.bpp == 8) {
+    if (g_GLPixFmtInfo[i].type_ != GL_UNSIGNED_BYTE || pf.bpp_ == 8) {
       continue;
     }
 
     for (int mask = 0; mask < 4; ++mask) {
-      int m = pf.masks[mask];
-      switch (pf.bpp) {
+      int m = pf.masks_[mask];
+      switch (pf.bpp_) {
         case 24:
           m = Swap24(m);
           break;
@@ -237,9 +234,9 @@ static void FixLittleEndian() {
           m = Swap32(m);
           break;
         default:
-          FAIL_M(ssprintf("Unsupported BPP value: %i", pf.bpp));
+          FAIL_M(ssprintf("Unsupported BPP value: %i", pf.bpp_));
       }
-      pf.masks[mask] = m;
+      pf.masks_[mask] = m;
     }
   }
 }
@@ -260,29 +257,29 @@ RageDisplay_Legacy::RageDisplay_Legacy() {
 
   g_pWind = nullptr;
   g_bTextureMatrixShader = 0;
-  offscreenRenderTarget = nullptr;
+  offscreen_render_target_ = nullptr;
 }
 
 std::string GetInfoLog(GLhandleARB h) {
-  GLint iLength;
-  glGetObjectParameterivARB(h, GL_OBJECT_INFO_LOG_LENGTH_ARB, &iLength);
-  if (!iLength) {
+  GLint length;
+  glGetObjectParameterivARB(h, GL_OBJECT_INFO_LOG_LENGTH_ARB, &length);
+  if (!length) {
     return std::string();
   }
 
-  GLcharARB* pInfoLog = new GLcharARB[iLength];
-  glGetInfoLogARB(h, iLength, &iLength, pInfoLog);
-  std::string sRet = pInfoLog;
-  delete[] pInfoLog;
-  TrimRight(sRet);
-  return sRet;
+  GLcharARB* info_log = new GLcharARB[length];
+  glGetInfoLogARB(h, length, &length, info_log);
+  std::string ret = info_log;
+  delete[] info_log;
+  TrimRight(ret);
+  return ret;
 }
 
 GLhandleARB CompileShader(
-    GLenum ShaderType, std::string sFile, std::vector<std::string> asDefines) {
+    GLenum shader_type, std::string s_file, std::vector<std::string> defines) {
   /* XXX: This would not be necessary if it wasn't for the special case for Cel.
    */
-  if (ShaderType == GL_FRAGMENT_SHADER_ARB &&
+  if (shader_type == GL_FRAGMENT_SHADER_ARB &&
       !glewIsSupported("GL_VERSION_2_0")) {
     LOG->Warn(
         "Fragment shaders not supported by driver. Some effects will not be "
@@ -290,120 +287,120 @@ GLhandleARB CompileShader(
     return 0;
   }
 
-  std::string sBuffer;
+  std::string buffer;
   {
     RageFile file;
-    if (!file.Open(sFile)) {
+    if (!file.Open(s_file)) {
       LOG->Warn(
-          "Error compiling shader %s: %s", sFile.c_str(),
+          "Error compiling shader %s: %s", s_file.c_str(),
           file.GetError().c_str());
       return 0;
     }
 
-    if (file.Read(sBuffer, file.GetFileSize()) == -1) {
+    if (file.Read(buffer, file.GetFileSize()) == -1) {
       LOG->Warn(
-          "Error compiling shader %s: %s", sFile.c_str(),
+          "Error compiling shader %s: %s", s_file.c_str(),
           file.GetError().c_str());
       return 0;
     }
   }
 
-  LOG->Trace("Compiling shader %s", sFile.c_str());
-  GLhandleARB hShader = glCreateShaderObjectARB(ShaderType);
-  std::vector<const GLcharARB*> apData;
-  std::vector<GLint> aiLength;
-  for (std::string& s : asDefines) {
+  LOG->Trace("Compiling shader %s", s_file.c_str());
+  GLhandleARB shader = glCreateShaderObjectARB(shader_type);
+  std::vector<const GLcharARB*> data;
+  std::vector<GLint> length;
+  for (std::string& s : defines) {
     s = ssprintf("#define %s\n", s.c_str());
-    apData.push_back(s.data());
-    aiLength.push_back(s.size());
+    data.push_back(s.data());
+    length.push_back(s.size());
   }
-  apData.push_back("#line 1\n");
-  aiLength.push_back(8);
+  data.push_back("#line 1\n");
+  length.push_back(8);
 
-  apData.push_back(sBuffer.data());
-  aiLength.push_back(sBuffer.size());
-  glShaderSourceARB(hShader, apData.size(), &apData[0], &aiLength[0]);
+  data.push_back(buffer.data());
+  length.push_back(buffer.size());
+  glShaderSourceARB(shader, data.size(), &data[0], &length[0]);
 
-  glCompileShaderARB(hShader);
+  glCompileShaderARB(shader);
 
-  std::string sInfo = GetInfoLog(hShader);
+  std::string info = GetInfoLog(shader);
 
-  GLint bCompileStatus = GL_FALSE;
+  GLint compile_status = GL_FALSE;
   glGetObjectParameterivARB(
-      hShader, GL_OBJECT_COMPILE_STATUS_ARB, &bCompileStatus);
-  if (!bCompileStatus) {
-    LOG->Warn("Error compiling shader %s:\n%s", sFile.c_str(), sInfo.c_str());
-    glDeleteObjectARB(hShader);
+      shader, GL_OBJECT_COMPILE_STATUS_ARB, &compile_status);
+  if (!compile_status) {
+    LOG->Warn("Error compiling shader %s:\n%s", s_file.c_str(), info.c_str());
+    glDeleteObjectARB(shader);
     return 0;
   }
 
-  if (!sInfo.empty()) {
+  if (!info.empty()) {
     LOG->Trace(
-        "Messages compiling shader %s:\n%s", sFile.c_str(), sInfo.c_str());
+        "Messages compiling shader %s:\n%s", s_file.c_str(), info.c_str());
   }
 
-  return hShader;
+  return shader;
 }
 
 GLhandleARB LoadShader(
-    GLenum ShaderType, std::string sFile, std::vector<std::string> asDefines) {
+    GLenum shader_type, std::string file, std::vector<std::string> defines) {
   /* Vertex shaders are supported by more hardware than fragment shaders.
    * If this causes any trouble I will have to up the requirement for both
    * of them to at least GL 2.0. Regardless we need basic GLSL support.
    * -Colby */
   if (!glewIsSupported("GL_ARB_shading_language_100 GL_ARB_shader_objects") ||
-      (ShaderType == GL_FRAGMENT_SHADER_ARB &&
+      (shader_type == GL_FRAGMENT_SHADER_ARB &&
        !glewIsSupported("GL_VERSION_2_0")) ||
-      (ShaderType == GL_VERTEX_SHADER_ARB &&
+      (shader_type == GL_VERTEX_SHADER_ARB &&
        !glewIsSupported("GL_ARB_vertex_shader"))) {
     LOG->Warn(
         "%s shaders not supported by driver. Some effects will not be "
         "available.",
-        (ShaderType == GL_FRAGMENT_SHADER_ARB) ? "Fragment" : "Vertex");
+        (shader_type == GL_FRAGMENT_SHADER_ARB) ? "Fragment" : "Vertex");
     return 0;
   }
 
   // XXX: dumb, but I don't feel like refactoring ragedisplay for this. -Colby
-  GLhandleARB secondaryShader = 0;
-  if (sFile == "Data/Shaders/GLSL/Cel.vert") {
-    secondaryShader = CompileShader(
-        GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Cel.frag", asDefines);
-  } else if (sFile == "Data/Shaders/GLSL/Shell.vert") {
-    secondaryShader = CompileShader(
-        GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Shell.frag", asDefines);
-  } else if (sFile == "Data/Shaders/GLSL/Distance field.vert") {
-    secondaryShader = CompileShader(
+  GLhandleARB secondary_shader = 0;
+  if (file == "Data/Shaders/GLSL/Cel.vert") {
+    secondary_shader = CompileShader(
+        GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Cel.frag", defines);
+  } else if (file == "Data/Shaders/GLSL/Shell.vert") {
+    secondary_shader = CompileShader(
+        GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Shell.frag", defines);
+  } else if (file == "Data/Shaders/GLSL/Distance field.vert") {
+    secondary_shader = CompileShader(
         GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Distance field.frag",
-        asDefines);
+        defines);
   }
 
-  GLhandleARB hShader = CompileShader(ShaderType, sFile, asDefines);
-  if (hShader == 0) {
+  GLhandleARB shader = CompileShader(shader_type, file, defines);
+  if (shader == 0) {
     return 0;
   }
 
-  GLhandleARB hProgram = glCreateProgramObjectARB();
-  glAttachObjectARB(hProgram, hShader);
+  GLhandleARB program = glCreateProgramObjectARB();
+  glAttachObjectARB(program, shader);
 
-  if (secondaryShader) {
-    glAttachObjectARB(hProgram, secondaryShader);
-    glDeleteObjectARB(secondaryShader);
+  if (secondary_shader) {
+    glAttachObjectARB(program, secondary_shader);
+    glDeleteObjectARB(secondary_shader);
   }
-  glDeleteObjectARB(hShader);
+  glDeleteObjectARB(shader);
 
   // Link the program.
-  glLinkProgramARB(hProgram);
-  GLint bLinkStatus = false;
-  glGetObjectParameterivARB(hProgram, GL_OBJECT_LINK_STATUS_ARB, &bLinkStatus);
+  glLinkProgramARB(program);
+  GLint link_status = false;
+  glGetObjectParameterivARB(program, GL_OBJECT_LINK_STATUS_ARB, &link_status);
 
-  if (!bLinkStatus) {
+  if (!link_status) {
     LOG->Warn(
-        "Error linking shader %s: %s", sFile.c_str(),
-        GetInfoLog(hProgram).c_str());
-    glDeleteObjectARB(hProgram);
+        "Error linking shader %s: %s", file.c_str(),
+        GetInfoLog(program).c_str());
+    glDeleteObjectARB(program);
     return 0;
   }
-  return hProgram;
+  return program;
 }
 
 static int g_iAttribTextureMatrixScale;
@@ -424,39 +421,38 @@ void InitShaders() {
   // xxx: replace this with a ShaderManager or something that reads in
   // the shaders and determines shader type by file extension. -aj
   // argh shaders in stepmania are painful -colby
-  std::vector<std::string> asDefines;
+  std::vector<std::string> defines;
 
   // used for scrolling textures (I think)
   g_bTextureMatrixShader = LoadShader(
       GL_VERTEX_SHADER_ARB, "Data/Shaders/GLSL/Texture matrix scaling.vert",
-      asDefines);
+      defines);
 
   // these two are for dancing characters and are both actually shader pairs
-  g_gShellShader = LoadShader(
-      GL_VERTEX_SHADER_ARB, "Data/Shaders/GLSL/Shell.vert", asDefines);
+  g_gShellShader =
+      LoadShader(GL_VERTEX_SHADER_ARB, "Data/Shaders/GLSL/Shell.vert", defines);
   g_gCelShader =
-      LoadShader(GL_VERTEX_SHADER_ARB, "Data/Shaders/GLSL/Cel.vert", asDefines);
+      LoadShader(GL_VERTEX_SHADER_ARB, "Data/Shaders/GLSL/Cel.vert", defines);
   g_gDistanceFieldShader = LoadShader(
-      GL_VERTEX_SHADER_ARB, "Data/Shaders/GLSL/Distance field.vert", asDefines);
+      GL_VERTEX_SHADER_ARB, "Data/Shaders/GLSL/Distance field.vert", defines);
 
   // effects
   g_bUnpremultiplyShader = LoadShader(
-      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Unpremultiply.frag",
-      asDefines);
+      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Unpremultiply.frag", defines);
   g_bColorBurnShader = LoadShader(
-      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Color burn.frag", asDefines);
+      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Color burn.frag", defines);
   g_bColorDodgeShader = LoadShader(
-      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Color dodge.frag", asDefines);
+      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Color dodge.frag", defines);
   g_bVividLightShader = LoadShader(
-      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Vivid light.frag", asDefines);
+      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Vivid light.frag", defines);
   g_hHardMixShader = LoadShader(
-      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Hard mix.frag", asDefines);
+      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Hard mix.frag", defines);
   g_hOverlayShader = LoadShader(
-      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Overlay.frag", asDefines);
+      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Overlay.frag", defines);
   g_hScreenShader = LoadShader(
-      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Screen.frag", asDefines);
+      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/Screen.frag", defines);
   g_hYUYV422Shader = LoadShader(
-      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/YUYV422.frag", asDefines);
+      GL_FRAGMENT_SHADER_ARB, "Data/Shaders/GLSL/YUYV422.frag", defines);
 
   // Bind attributes.
   if (g_bTextureMatrixShader) {
@@ -474,15 +470,15 @@ void InitShaders() {
 
       /* Older Catalyst drivers seem to throw GL_INVALID_OPERATION here. */
       glVertexAttrib2fARB(g_iAttribTextureMatrixScale, 1, 1);
-      GLenum iError = glGetError();
-      if (iError == GL_INVALID_OPERATION) {
+      GLenum i_error = glGetError();
+      if (i_error == GL_INVALID_OPERATION) {
         LOG->Trace(
             "Scaling shader failed: glVertexAttrib2fARB returned "
             "GL_INVALID_OPERATION");
         glDeleteObjectARB(g_bTextureMatrixShader);
         g_bTextureMatrixShader = 0;
       } else {
-        ASSERT_M(iError == GL_NO_ERROR, GLToString(iError));
+        ASSERT_M(i_error == GL_NO_ERROR, GLToString(i_error));
       }
     }
   }
@@ -496,13 +492,13 @@ static LocalizedString GLDIRECT_IS_NOT_COMPATIBLE(
     "GLDirect was detected.  GLDirect is not compatible with this game and "
     "should be disabled.");
 std::string RageDisplay_Legacy::Init(
-    const VideoModeParams& p, bool bAllowUnacceleratedRenderer) {
+    const VideoModeParams& p, bool allow_unaccelerated_renderer) {
   g_pWind = LowLevelWindow::Create();
 
-  bool bIgnore = false;
-  std::string sError = SetVideoMode(p, bIgnore);
-  if (sError != "") {
-    return sError;
+  bool ignore = false;
+  std::string error = SetVideoMode(p, ignore);
+  if (error != "") {
+    return error;
   }
 
   // Log driver details
@@ -521,58 +517,58 @@ std::string RageDisplay_Legacy::Init(
   /* Pretty-print the extension string: */
   LOG->Info("OGL Extensions:");
   {
-    const char* szExtensionString = (const char*)glGetString(GL_EXTENSIONS);
-    std::vector<std::string> asExtensions;
-    split(szExtensionString, " ", asExtensions);
-    sort(asExtensions.begin(), asExtensions.end());
-    size_t iNextToPrint = 0;
-    while (iNextToPrint < asExtensions.size()) {
-      size_t iLastToPrint = iNextToPrint;
-      std::string sType;
-      for (size_t i = iNextToPrint; i < asExtensions.size(); ++i) {
-        std::vector<std::string> asBits;
-        split(asExtensions[i], "_", asBits);
-        std::string sThisType;
-        if (asBits.size() > 2) {
-          sThisType = join("_", asBits.begin(), asBits.begin() + 2);
+    const char* extension_string = (const char*)glGetString(GL_EXTENSIONS);
+    std::vector<std::string> extensions;
+    split(extension_string, " ", extensions);
+    sort(extensions.begin(), extensions.end());
+    size_t next_to_print = 0;
+    while (next_to_print < extensions.size()) {
+      size_t last_to_print = next_to_print;
+      std::string type;
+      for (size_t i = next_to_print; i < extensions.size(); ++i) {
+        std::vector<std::string> bits;
+        split(extensions[i], "_", bits);
+        std::string this_type;
+        if (bits.size() > 2) {
+          this_type = join("_", bits.begin(), bits.begin() + 2);
         }
-        if (i > iNextToPrint && sThisType != sType) {
+        if (i > next_to_print && this_type != type) {
           break;
         }
-        sType = sThisType;
-        iLastToPrint = i;
+        type = this_type;
+        last_to_print = i;
       }
 
-      if (iNextToPrint == iLastToPrint) {
-        LOG->Info("  %s", asExtensions[iNextToPrint].c_str());
-        ++iNextToPrint;
+      if (next_to_print == last_to_print) {
+        LOG->Info("  %s", extensions[next_to_print].c_str());
+        ++next_to_print;
         continue;
       }
 
-      std::string sList = ssprintf("  %s: ", sType.c_str());
-      while (iNextToPrint <= iLastToPrint) {
-        std::vector<std::string> asBits;
-        split(asExtensions[iNextToPrint], "_", asBits);
-        std::string sShortExt = join("_", asBits.begin() + 2, asBits.end());
-        sList += sShortExt;
-        if (iNextToPrint < iLastToPrint) {
-          sList += ", ";
+      std::string list = ssprintf("  %s: ", type.c_str());
+      while (next_to_print <= last_to_print) {
+        std::vector<std::string> bits;
+        split(extensions[next_to_print], "_", bits);
+        std::string short_ext = join("_", bits.begin() + 2, bits.end());
+        list += short_ext;
+        if (next_to_print < last_to_print) {
+          list += ", ";
         }
-        if (iNextToPrint == iLastToPrint ||
-            sList.size() + asExtensions[iNextToPrint + 1].size() > 120) {
-          LOG->Info("%s", sList.c_str());
-          sList = "    ";
+        if (next_to_print == last_to_print ||
+            list.size() + extensions[next_to_print + 1].size() > 120) {
+          LOG->Info("%s", list.c_str());
+          list = "    ";
         }
-        ++iNextToPrint;
+        ++next_to_print;
       }
     }
   }
 
-  if (g_pWind->IsSoftwareRenderer(sError)) {
-    if (!bAllowUnacceleratedRenderer) {
-      return sError + "  " + OBTAIN_AN_UPDATED_VIDEO_DRIVER.GetValue() + "\n\n";
+  if (g_pWind->IsSoftwareRenderer(error)) {
+    if (!allow_unaccelerated_renderer) {
+      return error + "  " + OBTAIN_AN_UPDATED_VIDEO_DRIVER.GetValue() + "\n\n";
     }
-    LOG->Warn("Low-performance OpenGL renderer: %s", sError.c_str());
+    LOG->Warn("Low-performance OpenGL renderer: %s", error.c_str());
   }
 
 #if defined(_WIN32)
@@ -601,44 +597,44 @@ void RageDisplay_Legacy::GetDisplaySpecs(DisplaySpecs& out) const {
 }
 
 static void CheckPalettedTextures() {
-  std::string sError;
+  std::string error;
   do {
     if (!GLEW_EXT_paletted_texture) {
-      sError = "GL_EXT_paletted_texture missing";
+      error = "GL_EXT_paletted_texture missing";
       break;
     }
 
     /* Check to see if paletted textures really work. */
-    GLenum glTexFormat = g_GLPixFmtInfo[RagePixelFormat_PAL].internalfmt;
-    GLenum glImageFormat = g_GLPixFmtInfo[RagePixelFormat_PAL].format;
-    GLenum glImageType = g_GLPixFmtInfo[RagePixelFormat_PAL].type;
+    GLenum gl_tex_format = g_GLPixFmtInfo[RagePixelFormat_PAL].internalfmt_;
+    GLenum gl_image_format = g_GLPixFmtInfo[RagePixelFormat_PAL].format_;
+    GLenum gl_image_type = g_GLPixFmtInfo[RagePixelFormat_PAL].type_;
 
-    int iBits = 8;
+    int bits = 8;
 
     FlushGLErrors();
 #define GL_CHECK_ERROR(f)                                               \
   {                                                                     \
-    GLenum glError = glGetError();                                      \
-    if (glError != GL_NO_ERROR) {                                       \
-      sError = ssprintf(f " failed (%s)", GLToString(glError).c_str()); \
+    GLenum gl_error = glGetError();                                     \
+    if (gl_error != GL_NO_ERROR) {                                      \
+      error = ssprintf(f " failed (%s)", GLToString(gl_error).c_str()); \
       break;                                                            \
     }                                                                   \
   }
 
     glTexImage2D(
-        GL_PROXY_TEXTURE_2D, 0, glTexFormat, 16, 16, 0, glImageFormat,
-        glImageType, nullptr);
+        GL_PROXY_TEXTURE_2D, 0, gl_tex_format, 16, 16, 0, gl_image_format,
+        gl_image_type, nullptr);
     GL_CHECK_ERROR("glTexImage2D");
 
-    GLuint iFormat = 0;
+    GLuint format = 0;
     glGetTexLevelParameteriv(
         GL_PROXY_TEXTURE_2D, 0, GLenum(GL_TEXTURE_INTERNAL_FORMAT),
-        (GLint*)&iFormat);
+        (GLint*)&format);
     GL_CHECK_ERROR("glGetTexLevelParameteriv(GL_TEXTURE_INTERNAL_FORMAT)");
-    if (iFormat != glTexFormat) {
-      sError = ssprintf(
-          "Expected format %s, got %s instead", GLToString(glTexFormat).c_str(),
-          GLToString(iFormat).c_str());
+    if (format != gl_tex_format) {
+      error = ssprintf(
+          "Expected format %s, got %s instead",
+          GLToString(gl_tex_format).c_str(), GLToString(format).c_str());
       break;
     }
 
@@ -648,42 +644,41 @@ static void CheckPalettedTextures() {
         GL_PROXY_TEXTURE_2D, GL_RGBA8, 256, GL_RGBA, GL_UNSIGNED_BYTE, palette);
     GL_CHECK_ERROR("glColorTableEXT");
 
-    GLint iSize = 0;
+    GLint size = 0;
     glGetTexLevelParameteriv(
-        GL_PROXY_TEXTURE_2D, 0, GLenum(GL_TEXTURE_INDEX_SIZE_EXT), &iSize);
+        GL_PROXY_TEXTURE_2D, 0, GLenum(GL_TEXTURE_INDEX_SIZE_EXT), &size);
     GL_CHECK_ERROR("glGetTexLevelParameteriv(GL_TEXTURE_INDEX_SIZE_EXT)");
-    if (iBits > iSize || iSize > 8) {
-      sError = ssprintf(
-          "Expected %i-bit palette, got a %i-bit one instead", iBits,
-          int(iSize));
+    if (bits > size || size > 8) {
+      error = ssprintf(
+          "Expected %i-bit palette, got a %i-bit one instead", bits, int(size));
       break;
     }
 
-    GLint iRealWidth = 0;
+    GLint real_width = 0;
     glGetColorTableParameterivEXT(
-        GL_PROXY_TEXTURE_2D, GL_COLOR_TABLE_WIDTH, &iRealWidth);
+        GL_PROXY_TEXTURE_2D, GL_COLOR_TABLE_WIDTH, &real_width);
     GL_CHECK_ERROR("glGetColorTableParameterivEXT(GL_COLOR_TABLE_WIDTH)");
-    if (iRealWidth != 1 << iBits) {
-      sError = ssprintf(
-          "GL_COLOR_TABLE_WIDTH returned %i instead of %i", int(iRealWidth),
-          1 << iBits);
+    if (real_width != 1 << bits) {
+      error = ssprintf(
+          "GL_COLOR_TABLE_WIDTH returned %i instead of %i", int(real_width),
+          1 << bits);
       break;
     }
 
-    GLint iRealFormat = 0;
+    GLint real_format = 0;
     glGetColorTableParameterivEXT(
-        GL_PROXY_TEXTURE_2D, GL_COLOR_TABLE_FORMAT, &iRealFormat);
+        GL_PROXY_TEXTURE_2D, GL_COLOR_TABLE_FORMAT, &real_format);
     GL_CHECK_ERROR("glGetColorTableParameterivEXT(GL_COLOR_TABLE_FORMAT)");
-    if (iRealFormat != GL_RGBA8) {
-      sError = ssprintf(
+    if (real_format != GL_RGBA8) {
+      error = ssprintf(
           "GL_COLOR_TABLE_FORMAT returned %s instead of GL_RGBA8",
-          GLToString(iRealFormat).c_str());
+          GLToString(real_format).c_str());
       break;
     }
   } while (0);
 #undef GL_CHECK_ERROR
 
-  if (sError == "") {
+  if (error == "") {
     return;
   }
 
@@ -691,7 +686,7 @@ static void CheckPalettedTextures() {
    * palettes if it can't even get 8-bit ones right. */
   glColorTableEXT = nullptr;
   glGetColorTableParameterivEXT = nullptr;
-  LOG->Info("Paletted textures disabled: %s.", sError.c_str());
+  LOG->Info("Paletted textures disabled: %s.", error.c_str());
 }
 
 static void CheckReversePackedPixels() {
@@ -701,28 +696,23 @@ static void CheckReversePackedPixels() {
       GL_PROXY_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_BGRA,
       GL_UNSIGNED_SHORT_1_5_5_5_REV, nullptr);
 
-  const GLenum glError = glGetError();
-  if (glError == GL_NO_ERROR) {
+  const GLenum gl_error = glGetError();
+  if (gl_error == GL_NO_ERROR) {
     g_bReversePackedPixelsWorks = true;
   } else {
     g_bReversePackedPixelsWorks = false;
     LOG->Info(
         "GL_UNSIGNED_SHORT_1_5_5_5_REV failed (%s), disabled",
-        GLToString(glError).c_str());
+        GLToString(gl_error).c_str());
   }
 }
 
 void SetupExtensions() {
-  const float fGLVersion = StringToFloat((const char*)glGetString(GL_VERSION));
-  g_glVersion = std::lrint(fGLVersion * 10);
-
-  const float fGLUVersion =
+  const float glu_version =
       StringToFloat((const char*)gluGetString(GLU_VERSION));
-  g_gluVersion = std::lrint(fGLUVersion * 10);
+  g_gluVersion = std::lrint(glu_version * 10);
 
-#ifndef HAVE_X11  // LLW_X11 needs to init GLEW early for GLX exts
   glewInit();
-#endif
 
   g_iMaxTextureUnits = 1;
   if (GLEW_ARB_multitexture) {
@@ -733,13 +723,13 @@ void SetupExtensions() {
   CheckReversePackedPixels();
 
   {
-    GLint iMaxTableSize = 0;
-    glGetIntegerv(GL_MAX_PIXEL_MAP_TABLE, &iMaxTableSize);
-    if (iMaxTableSize < 256) {
+    GLint max_table_size = 0;
+    glGetIntegerv(GL_MAX_PIXEL_MAP_TABLE, &max_table_size);
+    if (max_table_size < 256) {
       /* The minimum GL_MAX_PIXEL_MAP_TABLE is 32; if it's not at least 256,
        * we can't fit a palette in it, so we can't send paletted data as input
        * for a non-paletted texture. */
-      LOG->Info("GL_MAX_PIXEL_MAP_TABLE is only %d", int(iMaxTableSize));
+      LOG->Info("GL_MAX_PIXEL_MAP_TABLE is only %d", int(max_table_size));
       g_bColorIndexTableWorks = false;
     } else {
       g_bColorIndexTableWorks = true;
@@ -748,28 +738,28 @@ void SetupExtensions() {
 }
 
 bool RageDisplay_Legacy::UseOffscreenRenderTarget() {
-  if (!GetActualVideoModeParams().renderOffscreen || !TEXTUREMAN) {
+  if (!GetActualVideoModeParams().render_offscreen_ || !TEXTUREMAN) {
     return false;
   }
 
-  if (!offscreenRenderTarget) {
+  if (!offscreen_render_target_) {
     RenderTargetParam param;
-    param.bWithDepthBuffer = true;
-    param.bWithAlpha = true;
-    param.bFloat = false;
-    param.iWidth = GetActualVideoModeParams().width;
-    param.iHeight = GetActualVideoModeParams().height;
+    param.with_depth_buffer_ = true;
+    param.with_alpha_ = true;
+    param.float_ = false;
+    param.width_ = GetActualVideoModeParams().width_;
+    param.height_ = GetActualVideoModeParams().height_;
     RageTextureID id(
-        ssprintf("FullscreenTexture%dx%d", param.iWidth, param.iHeight));
+        ssprintf("FullscreenTexture%dx%d", param.width_, param.height_));
     // See if we have this texture loaded already
     // (not GC'd yet). If it exists and we try to recreate
     // it, we'll get an error
     if (TEXTUREMAN->IsTextureRegistered(id)) {
-      offscreenRenderTarget =
+      offscreen_render_target_ =
           static_cast<RageTextureRenderTarget*>(TEXTUREMAN->LoadTexture(id));
     } else {
-      offscreenRenderTarget = new RageTextureRenderTarget(id, param);
-      TEXTUREMAN->RegisterTexture(id, offscreenRenderTarget);
+      offscreen_render_target_ = new RageTextureRenderTarget(id, param);
+      TEXTUREMAN->RegisterTexture(id, offscreen_render_target_);
     }
   }
   return true;
@@ -785,9 +775,9 @@ void RageDisplay_Legacy::ResolutionChanged() {
 
   RageDisplay::ResolutionChanged();
 
-  if (offscreenRenderTarget && TEXTUREMAN) {
-    TEXTUREMAN->UnloadTexture(offscreenRenderTarget);
-    offscreenRenderTarget = nullptr;
+  if (offscreen_render_target_ && TEXTUREMAN) {
+    TEXTUREMAN->UnloadTexture(offscreen_render_target_);
+    offscreen_render_target_ = nullptr;
   }
 }
 
@@ -795,12 +785,12 @@ void RageDisplay_Legacy::ResolutionChanged() {
 // bNewDeviceOut is set true if a new device was created and textures
 // need to be reloaded.
 std::string RageDisplay_Legacy::TryVideoMode(
-    const VideoModeParams& p, bool& bNewDeviceOut) {
+    const VideoModeParams& p, bool& new_device_out) {
   // LOG->Warn( "RageDisplay_Legacy::TryVideoMode( %d, %d, %d, %d, %d, %d )",
   // p.windowed, p.width, p.height, p.bpp, p.rate, p.vsync );
 
   std::string err;
-  err = g_pWind->TryVideoMode(p, bNewDeviceOut);
+  err = g_pWind->TryVideoMode(p, new_device_out);
   if (err != "") {
     return err;  // failed to set video mode
   }
@@ -809,7 +799,7 @@ std::string RageDisplay_Legacy::TryVideoMode(
    * InvalidateObjects, since AllocateBuffers needs it. */
   SetupExtensions();
 
-  if (bNewDeviceOut) {
+  if (new_device_out) {
     /* We have a new OpenGL context, so we have to tell our textures that
      * their OpenGL texture number is invalid. */
     if (TEXTUREMAN) {
@@ -834,7 +824,7 @@ std::string RageDisplay_Legacy::TryVideoMode(
   /* Set vsync the Windows way, if we can.  (What other extensions are there
    * to do this, for other archs?) */
   if (wglewIsSupported("WGL_EXT_swap_control")) {
-    wglSwapIntervalEXT(p.vsync);
+    wglSwapIntervalEXT(p.vsync_);
   } else {
     return std::string(
         "The WGL_EXT_swap_control extension is not supported on your "
@@ -869,43 +859,44 @@ int RageDisplay_Legacy::GetMaxTextureSize() const {
 bool RageDisplay_Legacy::BeginFrame() {
   /* We do this in here, rather than ResolutionChanged, or we won't update the
    * viewport for the concurrent rendering context. */
-  int fWidth = g_pWind->GetActualVideoModeParams().windowWidth;
-  int fHeight = g_pWind->GetActualVideoModeParams().windowHeight;
+  int width = g_pWind->GetActualVideoModeParams().window_width_;
+  int height = g_pWind->GetActualVideoModeParams().window_height_;
 
-  glViewport(0, 0, fWidth, fHeight);
+  glViewport(0, 0, width, height);
 
   glClearColor(0, 0, 0, 0);
   SetZWrite(true);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-  bool beginFrame = RageDisplay::BeginFrame();
-  if (beginFrame && UseOffscreenRenderTarget()) {
-    offscreenRenderTarget->BeginRenderingTo(false);
+  bool begin_frame = RageDisplay::BeginFrame();
+  if (begin_frame && UseOffscreenRenderTarget()) {
+    offscreen_render_target_->BeginRenderingTo(false);
   }
 
-  return beginFrame;
+  return begin_frame;
 }
 
 void RageDisplay_Legacy::EndFrame() {
   if (UseOffscreenRenderTarget()) {
-    offscreenRenderTarget->FinishRenderingTo();
-    Sprite fullscreenSprite;
+    offscreen_render_target_->FinishRenderingTo();
+    Sprite fullscreen_sprite;
     // We've got a hold of this, don't want sprite deleting it when
     // it's deleted
-    offscreenRenderTarget->m_iRefCount++;
-    fullscreenSprite.SetTexture(offscreenRenderTarget);
-    fullscreenSprite.SetHorizAlign(align_left);
-    fullscreenSprite.SetVertAlign(align_top);
+    offscreen_render_target_->ref_count_++;
+    fullscreen_sprite.SetTexture(offscreen_render_target_);
+    fullscreen_sprite.SetHorizAlign(align_left);
+    fullscreen_sprite.SetVertAlign(align_top);
     CameraPushMatrix();
     LoadMenuPerspective(
-        0, GetActualVideoModeParams().width, GetActualVideoModeParams().height,
-        static_cast<float>(GetActualVideoModeParams().width) / 2.f,
-        static_cast<float>(GetActualVideoModeParams().height) / 2.f);
-    fullscreenSprite.Draw();
+        0, GetActualVideoModeParams().width_,
+        GetActualVideoModeParams().height_,
+        static_cast<float>(GetActualVideoModeParams().width_) / 2.f,
+        static_cast<float>(GetActualVideoModeParams().height_) / 2.f);
+    fullscreen_sprite.Draw();
     CameraPopMatrix();
   }
 
-  FrameLimitBeforeVsync(g_pWind->GetActualVideoModeParams().rate);
+  FrameLimitBeforeVsync();
   g_pWind->SwapBuffers();
   FrameLimitAfterVsync();
 
@@ -926,23 +917,23 @@ void RageDisplay_Legacy::EndFrame() {
 }
 
 RageSurface* RageDisplay_Legacy::CreateScreenshot() {
-  int width = g_pWind->GetActualVideoModeParams().width;
-  int height = g_pWind->GetActualVideoModeParams().height;
+  int width = g_pWind->GetActualVideoModeParams().width_;
+  int height = g_pWind->GetActualVideoModeParams().height_;
 
   RageSurface* image = nullptr;
-  if (offscreenRenderTarget) {
-    RageSurface* raw = GetTexture(offscreenRenderTarget->GetTexHandle());
+  if (offscreen_render_target_) {
+    RageSurface* raw = GetTexture(offscreen_render_target_->GetTexHandle());
     image = CreateSurface(
-        offscreenRenderTarget->GetImageWidth(),
-        offscreenRenderTarget->GetImageHeight(), raw->fmt.BitsPerPixel,
-        raw->fmt.Rmask, raw->fmt.Gmask, raw->fmt.Bmask, raw->fmt.Amask);
+        offscreen_render_target_->GetImageWidth(),
+        offscreen_render_target_->GetImageHeight(), raw->fmt_.bits_per_pixel_,
+        raw->fmt_.rmask_, raw->fmt_.gmask_, raw->fmt_.bmask_, raw->fmt_.amask_);
     RageSurfaceUtils::Blit(raw, image);
     delete raw;
   } else {
     const RagePixelFormatDesc& desc = PIXEL_FORMAT_DESC[RagePixelFormat_RGBA8];
     image = CreateSurface(
-        width, height, desc.bpp, desc.masks[0], desc.masks[1], desc.masks[2],
-        0);
+        width, height, desc.bpp_, desc.masks_[0], desc.masks_[1],
+        desc.masks_[2], 0);
 
     DebugFlushGLErrors();
 
@@ -952,9 +943,9 @@ RageSurface* RageDisplay_Legacy::CreateScreenshot() {
     DebugAssertNoGLError();
 
     glReadPixels(
-        0, 0, g_pWind->GetActualVideoModeParams().width,
-        g_pWind->GetActualVideoModeParams().height, GL_RGBA, GL_UNSIGNED_BYTE,
-        image->pixels);
+        0, 0, g_pWind->GetActualVideoModeParams().width_,
+        g_pWind->GetActualVideoModeParams().height_, GL_RGBA, GL_UNSIGNED_BYTE,
+        image->pixels_);
     DebugAssertNoGLError();
 
     RageSurfaceUtils::FlipVertically(image);
@@ -963,86 +954,113 @@ RageSurface* RageDisplay_Legacy::CreateScreenshot() {
   return image;
 }
 
-RageSurface* RageDisplay_Legacy::GetTexture(uintptr_t iTexture) {
-  if (iTexture == 0) {
+RageSurface* RageDisplay_Legacy::GetTexture(uintptr_t texture) {
+  if (texture == 0) {
     return nullptr;  // XXX
   }
 
   FlushGLErrors();
 
-  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(iTexture));
-  GLint iHeight, iWidth, iAlphaBits;
-  glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &iHeight);
-  glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &iWidth);
+  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
+  GLint height, width, alpha_bits;
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+  glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
   glGetTexLevelParameteriv(
-      GL_TEXTURE_2D, 0, GL_TEXTURE_ALPHA_SIZE, &iAlphaBits);
-  int iFormat = iAlphaBits ? RagePixelFormat_RGBA8 : RagePixelFormat_RGB8;
+      GL_TEXTURE_2D, 0, GL_TEXTURE_ALPHA_SIZE, &alpha_bits);
+  int format = alpha_bits ? RagePixelFormat_RGBA8 : RagePixelFormat_RGB8;
 
-  const RagePixelFormatDesc& desc = PIXEL_FORMAT_DESC[iFormat];
-  RageSurface* pImage = CreateSurface(
-      iWidth, iHeight, desc.bpp, desc.masks[0], desc.masks[1], desc.masks[2],
-      desc.masks[3]);
+  const RagePixelFormatDesc& desc = PIXEL_FORMAT_DESC[format];
+  RageSurface* image = CreateSurface(
+      width, height, desc.bpp_, desc.masks_[0], desc.masks_[1], desc.masks_[2],
+      desc.masks_[3]);
 
   glGetTexImage(
-      GL_TEXTURE_2D, 0, g_GLPixFmtInfo[iFormat].format, GL_UNSIGNED_BYTE,
-      pImage->pixels);
+      GL_TEXTURE_2D, 0, g_GLPixFmtInfo[format].format_, GL_UNSIGNED_BYTE,
+      image->pixels_);
   AssertNoGLError();
 
-  return pImage;
+  return image;
 }
 
 ActualVideoModeParams RageDisplay_Legacy::GetActualVideoModeParams() const {
   return g_pWind->GetActualVideoModeParams();
 }
 
-static void SetupVertices(const RageSpriteVertex v[], int iNumVerts) {
-  static float *Vertex, *Texture, *Normal;
-  static GLubyte* Color;
-  static int Size = 0;
-  if (iNumVerts > Size) {
-    Size = iNumVerts;
-    delete[] Vertex;
-    delete[] Color;
-    delete[] Texture;
-    delete[] Normal;
-    Vertex = new float[Size * 3];
-    Color = new GLubyte[Size * 4];
-    Texture = new float[Size * 2];
-    Normal = new float[Size * 3];
+static void SetupVertices(const RageSpriteVertex v[], int num_verts) {
+  static const bool kInterleaveColor =
+      !!GLEW_ARB_vertex_array_bgra || !!GLEW_EXT_vertex_array_bgra;
+  if (kInterleaveColor) {
+    const GLsizei stride = sizeof(RageSpriteVertex);
+
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glVertexPointer(3, GL_FLOAT, stride, &v[0].p_);
+
+    glEnableClientState(GL_COLOR_ARRAY);
+    glColorPointer(GL_BGRA, GL_UNSIGNED_BYTE, stride, &v[0].c_);
+
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(2, GL_FLOAT, stride, &v[0].t_);
+
+    if (GLEW_ARB_multitexture) {
+      glClientActiveTextureARB(GL_TEXTURE1_ARB);
+      glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+      glTexCoordPointer(2, GL_FLOAT, stride, &v[0].t_);
+      glClientActiveTextureARB(GL_TEXTURE0_ARB);
+    }
+
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glNormalPointer(GL_FLOAT, stride, &v[0].n_);
+    return;
   }
 
-  for (unsigned i = 0; i < unsigned(iNumVerts); ++i) {
-    Vertex[i * 3 + 0] = v[i].p[0];
-    Vertex[i * 3 + 1] = v[i].p[1];
-    Vertex[i * 3 + 2] = v[i].p[2];
-    Color[i * 4 + 0] = v[i].c.r;
-    Color[i * 4 + 1] = v[i].c.g;
-    Color[i * 4 + 2] = v[i].c.b;
-    Color[i * 4 + 3] = v[i].c.a;
-    Texture[i * 2 + 0] = v[i].t[0];
-    Texture[i * 2 + 1] = v[i].t[1];
-    Normal[i * 3 + 0] = v[i].n[0];
-    Normal[i * 3 + 1] = v[i].n[1];
-    Normal[i * 3 + 2] = v[i].n[2];
+  // Convert from BGRA -> RGBA for drivers without GL_BGRA vertex arrays.
+  static float *vertex, *texture, *normal;
+  static GLubyte* color;
+  static int size = 0;
+  if (num_verts > size) {
+    size = num_verts;
+    delete[] vertex;
+    delete[] color;
+    delete[] texture;
+    delete[] normal;
+    vertex = new float[size * 3];
+    color = new GLubyte[size * 4];
+    texture = new float[size * 2];
+    normal = new float[size * 3];
+  }
+
+  for (unsigned i = 0; i < unsigned(num_verts); ++i) {
+    vertex[i * 3 + 0] = v[i].p_[0];
+    vertex[i * 3 + 1] = v[i].p_[1];
+    vertex[i * 3 + 2] = v[i].p_[2];
+    color[i * 4 + 0] = v[i].c_.r_;
+    color[i * 4 + 1] = v[i].c_.g_;
+    color[i * 4 + 2] = v[i].c_.b_;
+    color[i * 4 + 3] = v[i].c_.a_;
+    texture[i * 2 + 0] = v[i].t_[0];
+    texture[i * 2 + 1] = v[i].t_[1];
+    normal[i * 3 + 0] = v[i].n_[0];
+    normal[i * 3 + 1] = v[i].n_[1];
+    normal[i * 3 + 2] = v[i].n_[2];
   }
   glEnableClientState(GL_VERTEX_ARRAY);
-  glVertexPointer(3, GL_FLOAT, 0, Vertex);
+  glVertexPointer(3, GL_FLOAT, 0, vertex);
 
   glEnableClientState(GL_COLOR_ARRAY);
-  glColorPointer(4, GL_UNSIGNED_BYTE, 0, Color);
+  glColorPointer(4, GL_UNSIGNED_BYTE, 0, color);
 
   glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-  glTexCoordPointer(2, GL_FLOAT, 0, Texture);
+  glTexCoordPointer(2, GL_FLOAT, 0, texture);
 
   if (GLEW_ARB_multitexture) {
     glClientActiveTextureARB(GL_TEXTURE1_ARB);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glTexCoordPointer(2, GL_FLOAT, 0, Texture);
+    glTexCoordPointer(2, GL_FLOAT, 0, texture);
     glClientActiveTextureARB(GL_TEXTURE0_ARB);
   }
 
   glEnableClientState(GL_NORMAL_ARRAY);
-  glNormalPointer(GL_FLOAT, 0, Normal);
+  glNormalPointer(GL_FLOAT, 0, normal);
 }
 
 void RageDisplay_Legacy::SendCurrentMatrices() {
@@ -1058,10 +1076,10 @@ void RageDisplay_Legacy::SendCurrentMatrices() {
   glLoadMatrixf((const float*)&projection);
 
   // OpenGL has just "modelView", whereas D3D has "world" and "view"
-  RageMatrix modelView;
-  RageMatrixMultiply(&modelView, GetViewTop(), GetWorldTop());
+  RageMatrix model_view;
+  RageMatrixMultiply(&model_view, GetViewTop(), GetWorldTop());
   glMatrixMode(GL_MODELVIEW);
-  glLoadMatrixf((const float*)&modelView);
+  glLoadMatrixf((const float*)&model_view);
 
   glMatrixMode(GL_TEXTURE);
   glLoadMatrixf((const float*)GetTextureTop());
@@ -1069,61 +1087,61 @@ void RageDisplay_Legacy::SendCurrentMatrices() {
 
 class RageCompiledGeometrySWOGL : public RageCompiledGeometry {
  public:
-  void Allocate(const std::vector<msMesh>& vMeshes) {
+  void Allocate(const std::vector<msMesh>& meshes) {
     /* Always allocate at least 1 entry, so &x[0] is valid. */
-    const unsigned int verticesCount =
+    const unsigned int vertices_count =
         std::max<unsigned int>(1u, GetTotalVertices());
-    const unsigned int trianglesCount =
+    const unsigned int triangles_count =
         std::max<unsigned int>(1u, GetTotalTriangles());
 
-    m_vPosition.resize(verticesCount);
-    m_vTexture.resize(verticesCount);
-    m_vNormal.resize(verticesCount);
-    m_vTexMatrixScale.resize(verticesCount);
-    m_vTriangles.resize(trianglesCount);
+    position_.resize(vertices_count);
+    texture_.resize(vertices_count);
+    normal_.resize(vertices_count);
+    tex_matrix_scale_.resize(vertices_count);
+    triangles_.resize(triangles_count);
   }
-  void Change(const std::vector<msMesh>& vMeshes) {
-    for (unsigned i = 0; i < vMeshes.size(); i++) {
-      const MeshInfo& meshInfo = m_vMeshInfo[i];
-      const msMesh& mesh = vMeshes[i];
-      const std::vector<RageModelVertex>& Vertices = mesh.Vertices;
-      const std::vector<msTriangle>& Triangles = mesh.Triangles;
+  void Change(const std::vector<msMesh>& meshes) {
+    for (unsigned i = 0; i < meshes.size(); i++) {
+      const MeshInfo& mesh_info = mesh_info_[i];
+      const msMesh& mesh = meshes[i];
+      const std::vector<RageModelVertex>& vertices = mesh.vertices_;
+      const std::vector<msTriangle>& triangles = mesh.triangles_;
 
-      for (unsigned j = 0; j < Vertices.size(); j++) {
-        m_vPosition[meshInfo.iVertexStart + j] = Vertices[j].p;
-        m_vTexture[meshInfo.iVertexStart + j] = Vertices[j].t;
-        m_vNormal[meshInfo.iVertexStart + j] = Vertices[j].n;
-        m_vTexMatrixScale[meshInfo.iVertexStart + j] =
-            Vertices[j].TextureMatrixScale;
+      for (unsigned j = 0; j < vertices.size(); j++) {
+        position_[mesh_info.vertex_start_ + j] = vertices[j].p_;
+        texture_[mesh_info.vertex_start_ + j] = vertices[j].t_;
+        normal_[mesh_info.vertex_start_ + j] = vertices[j].n_;
+        tex_matrix_scale_[mesh_info.vertex_start_ + j] =
+            vertices[j].texture_matrix_scale_;
       }
 
-      for (unsigned j = 0; j < Triangles.size(); j++) {
+      for (unsigned j = 0; j < triangles.size(); j++) {
         for (unsigned k = 0; k < 3; k++) {
-          int iVertexIndexInVBO =
-              meshInfo.iVertexStart + Triangles[j].nVertexIndices[k];
-          m_vTriangles[meshInfo.iTriangleStart + j].nVertexIndices[k] =
-              (uint16_t)iVertexIndexInVBO;
+          int vertex_index_in_vbo =
+              mesh_info.vertex_start_ + triangles[j].vertex_indices_[k];
+          triangles_[mesh_info.triangle_start_ + j].vertex_indices_[k] =
+              (uint16_t)vertex_index_in_vbo;
         }
       }
     }
   }
-  void Draw(int iMeshIndex) const {
+  void Draw(int mesh_index) const {
     TurnOffHardwareVBO();
 
-    const MeshInfo& meshInfo = m_vMeshInfo[iMeshIndex];
+    const MeshInfo& mesh_info = mesh_info_[mesh_index];
 
     glEnableClientState(GL_VERTEX_ARRAY);
-    glVertexPointer(3, GL_FLOAT, 0, &m_vPosition[0]);
+    glVertexPointer(3, GL_FLOAT, 0, &position_[0]);
 
     glDisableClientState(GL_COLOR_ARRAY);
 
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glTexCoordPointer(2, GL_FLOAT, 0, &m_vTexture[0]);
+    glTexCoordPointer(2, GL_FLOAT, 0, &texture_[0]);
 
     glEnableClientState(GL_NORMAL_ARRAY);
-    glNormalPointer(GL_FLOAT, 0, &m_vNormal[0]);
+    glNormalPointer(GL_FLOAT, 0, &normal_[0]);
 
-    if (meshInfo.m_bNeedsTextureMatrixScale) {
+    if (mesh_info.needs_texture_matrix_scale_) {
       // Kill the texture translation.
       // XXX: Change me to scale the translation by the TextureTranslationScale
       // of the first vertex.
@@ -1140,25 +1158,25 @@ class RageCompiledGeometrySWOGL : public RageCompiledGeometry {
       }
       */
 
-      mat.m[3][0] = 0;
-      mat.m[3][1] = 0;
-      mat.m[3][2] = 0;
+      mat.m_[3][0] = 0;
+      mat.m_[3][1] = 0;
+      mat.m_[3][2] = 0;
 
       glMatrixMode(GL_TEXTURE);
       glLoadMatrixf((const float*)mat);
     }
 
     glDrawElements(
-        GL_TRIANGLES, meshInfo.iTriangleCount * 3, GL_UNSIGNED_SHORT,
-        &m_vTriangles[0] + meshInfo.iTriangleStart);
+        GL_TRIANGLES, mesh_info.triangle_count_ * 3, GL_UNSIGNED_SHORT,
+        &triangles_[0] + mesh_info.triangle_start_);
   }
 
  protected:
-  std::vector<RageVector3> m_vPosition;
-  std::vector<RageVector2> m_vTexture;
-  std::vector<RageVector3> m_vNormal;
-  std::vector<msTriangle> m_vTriangles;
-  std::vector<RageVector2> m_vTexMatrixScale;
+  std::vector<RageVector3> position_;
+  std::vector<RageVector2> texture_;
+  std::vector<RageVector3> normal_;
+  std::vector<msTriangle> triangles_;
+  std::vector<RageVector2> tex_matrix_scale_;
 };
 
 class InvalidateObject;
@@ -1180,11 +1198,11 @@ class RageCompiledGeometryHWOGL : public RageCompiledGeometrySWOGL,
                                   public InvalidateObject {
  protected:
   // vertex buffer object names
-  GLuint m_nPositions;
-  GLuint m_nTextureCoords;
-  GLuint m_nNormals;
-  GLuint m_nTriangles;
-  GLuint m_nTextureMatrixScale;
+  GLuint positions_;
+  GLuint texture_coords_;
+  GLuint normals_;
+  GLuint n_triangles_;
+  GLuint texture_matrix_scale_;
 
   void AllocateBuffers();
   void UploadData();
@@ -1196,17 +1214,17 @@ class RageCompiledGeometryHWOGL : public RageCompiledGeometrySWOGL,
   /* This is called when our OpenGL context is invalidated. */
   void Invalidate();
 
-  void Allocate(const std::vector<msMesh>& vMeshes);
-  void Change(const std::vector<msMesh>& vMeshes);
-  void Draw(int iMeshIndex) const;
+  void Allocate(const std::vector<msMesh>& meshes);
+  void Change(const std::vector<msMesh>& meshes);
+  void Draw(int mesh_index) const;
 };
 
 RageCompiledGeometryHWOGL::RageCompiledGeometryHWOGL() {
-  m_nPositions = 0;
-  m_nTextureCoords = 0;
-  m_nNormals = 0;
-  m_nTriangles = 0;
-  m_nTextureMatrixScale = 0;
+  positions_ = 0;
+  texture_coords_ = 0;
+  normals_ = 0;
+  n_triangles_ = 0;
+  texture_matrix_scale_ = 0;
 
   AllocateBuffers();
 }
@@ -1214,43 +1232,43 @@ RageCompiledGeometryHWOGL::RageCompiledGeometryHWOGL() {
 RageCompiledGeometryHWOGL::~RageCompiledGeometryHWOGL() {
   DebugFlushGLErrors();
 
-  glDeleteBuffersARB(1, &m_nPositions);
+  glDeleteBuffersARB(1, &positions_);
   DebugAssertNoGLError();
-  glDeleteBuffersARB(1, &m_nTextureCoords);
+  glDeleteBuffersARB(1, &texture_coords_);
   DebugAssertNoGLError();
-  glDeleteBuffersARB(1, &m_nNormals);
+  glDeleteBuffersARB(1, &normals_);
   DebugAssertNoGLError();
-  glDeleteBuffersARB(1, &m_nTriangles);
+  glDeleteBuffersARB(1, &n_triangles_);
   DebugAssertNoGLError();
-  glDeleteBuffersARB(1, &m_nTextureMatrixScale);
+  glDeleteBuffersARB(1, &texture_matrix_scale_);
   DebugAssertNoGLError();
 }
 
 void RageCompiledGeometryHWOGL::AllocateBuffers() {
   DebugFlushGLErrors();
 
-  if (!m_nPositions) {
-    glGenBuffersARB(1, &m_nPositions);
+  if (!positions_) {
+    glGenBuffersARB(1, &positions_);
     DebugAssertNoGLError();
   }
 
-  if (!m_nTextureCoords) {
-    glGenBuffersARB(1, &m_nTextureCoords);
+  if (!texture_coords_) {
+    glGenBuffersARB(1, &texture_coords_);
     DebugAssertNoGLError();
   }
 
-  if (!m_nNormals) {
-    glGenBuffersARB(1, &m_nNormals);
+  if (!normals_) {
+    glGenBuffersARB(1, &normals_);
     DebugAssertNoGLError();
   }
 
-  if (!m_nTriangles) {
-    glGenBuffersARB(1, &m_nTriangles);
+  if (!n_triangles_) {
+    glGenBuffersARB(1, &n_triangles_);
     DebugAssertNoGLError();
   }
 
-  if (!m_nTextureMatrixScale) {
-    glGenBuffersARB(1, &m_nTextureMatrixScale);
+  if (!texture_matrix_scale_) {
+    glGenBuffersARB(1, &texture_matrix_scale_);
     DebugAssertNoGLError();
   }
 }
@@ -1258,111 +1276,111 @@ void RageCompiledGeometryHWOGL::AllocateBuffers() {
 void RageCompiledGeometryHWOGL::UploadData() {
   DebugFlushGLErrors();
 
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nPositions);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, positions_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ARRAY_BUFFER_ARB, GetTotalVertices() * sizeof(RageVector3),
-      &m_vPosition[0], GL_STATIC_DRAW_ARB);
+      &position_[0], GL_STATIC_DRAW_ARB);
   DebugAssertNoGLError();
 
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nTextureCoords);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, texture_coords_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ARRAY_BUFFER_ARB, GetTotalVertices() * sizeof(RageVector2),
-      &m_vTexture[0], GL_STATIC_DRAW_ARB);
+      &texture_[0], GL_STATIC_DRAW_ARB);
   DebugAssertNoGLError();
 
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nNormals);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, normals_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ARRAY_BUFFER_ARB, GetTotalVertices() * sizeof(RageVector3),
-      &m_vNormal[0], GL_STATIC_DRAW_ARB);
+      &normal_[0], GL_STATIC_DRAW_ARB);
   DebugAssertNoGLError();
 
-  glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, m_nTriangles);
+  glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, n_triangles_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ELEMENT_ARRAY_BUFFER_ARB, GetTotalTriangles() * sizeof(msTriangle),
-      &m_vTriangles[0], GL_STATIC_DRAW_ARB);
+      &triangles_[0], GL_STATIC_DRAW_ARB);
   DebugAssertNoGLError();
 
-  if (m_bAnyNeedsTextureMatrixScale) {
-    glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nTextureMatrixScale);
+  if (any_needs_texture_matrix_scale_) {
+    glBindBufferARB(GL_ARRAY_BUFFER_ARB, texture_matrix_scale_);
     DebugAssertNoGLError();
     glBufferDataARB(
         GL_ARRAY_BUFFER_ARB, GetTotalVertices() * sizeof(RageVector2),
-        &m_vTexMatrixScale[0], GL_STATIC_DRAW_ARB);
+        &tex_matrix_scale_[0], GL_STATIC_DRAW_ARB);
     DebugAssertNoGLError();
   }
 }
 
 void RageCompiledGeometryHWOGL::Invalidate() {
   /* Our vertex buffers no longer exist.  Reallocate and reupload. */
-  m_nPositions = 0;
-  m_nTextureCoords = 0;
-  m_nNormals = 0;
-  m_nTriangles = 0;
-  m_nTextureMatrixScale = 0;
+  positions_ = 0;
+  texture_coords_ = 0;
+  normals_ = 0;
+  n_triangles_ = 0;
+  texture_matrix_scale_ = 0;
   AllocateBuffers();
   UploadData();
 }
 
-void RageCompiledGeometryHWOGL::Allocate(const std::vector<msMesh>& vMeshes) {
+void RageCompiledGeometryHWOGL::Allocate(const std::vector<msMesh>& meshes) {
   DebugFlushGLErrors();
 
-  RageCompiledGeometrySWOGL::Allocate(vMeshes);
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nPositions);
+  RageCompiledGeometrySWOGL::Allocate(meshes);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, positions_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ARRAY_BUFFER_ARB, GetTotalVertices() * sizeof(RageVector3), nullptr,
       GL_STATIC_DRAW_ARB);
   DebugAssertNoGLError();
 
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nTextureCoords);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, texture_coords_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ARRAY_BUFFER_ARB, GetTotalVertices() * sizeof(RageVector2), nullptr,
       GL_STATIC_DRAW_ARB);
   DebugAssertNoGLError();
 
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nNormals);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, normals_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ARRAY_BUFFER_ARB, GetTotalVertices() * sizeof(RageVector3), nullptr,
       GL_STATIC_DRAW_ARB);
   DebugAssertNoGLError();
 
-  glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, m_nTriangles);
+  glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, n_triangles_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ELEMENT_ARRAY_BUFFER_ARB, GetTotalTriangles() * sizeof(msTriangle),
       nullptr, GL_STATIC_DRAW_ARB);
   DebugAssertNoGLError();
 
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nTextureMatrixScale);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, texture_matrix_scale_);
   DebugAssertNoGLError();
   glBufferDataARB(
       GL_ARRAY_BUFFER_ARB, GetTotalVertices() * sizeof(RageVector2), nullptr,
       GL_STATIC_DRAW_ARB);
 }
 
-void RageCompiledGeometryHWOGL::Change(const std::vector<msMesh>& vMeshes) {
-  RageCompiledGeometrySWOGL::Change(vMeshes);
+void RageCompiledGeometryHWOGL::Change(const std::vector<msMesh>& meshes) {
+  RageCompiledGeometrySWOGL::Change(meshes);
 
   UploadData();
 }
 
-void RageCompiledGeometryHWOGL::Draw(int iMeshIndex) const {
+void RageCompiledGeometryHWOGL::Draw(int mesh_index) const {
   DebugFlushGLErrors();
 
-  const MeshInfo& meshInfo = m_vMeshInfo[iMeshIndex];
-  if (!meshInfo.iVertexCount || !meshInfo.iTriangleCount) {
+  const MeshInfo& mesh_info = mesh_info_[mesh_index];
+  if (!mesh_info.vertex_count_ || !mesh_info.triangle_count_) {
     return;
   }
 
   glEnableClientState(GL_VERTEX_ARRAY);
   DebugAssertNoGLError();
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nPositions);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, positions_);
   DebugAssertNoGLError();
   glVertexPointer(3, GL_FLOAT, 0, nullptr);
   DebugAssertNoGLError();
@@ -1372,7 +1390,7 @@ void RageCompiledGeometryHWOGL::Draw(int iMeshIndex) const {
 
   glEnableClientState(GL_TEXTURE_COORD_ARRAY);
   DebugAssertNoGLError();
-  glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nTextureCoords);
+  glBindBufferARB(GL_ARRAY_BUFFER_ARB, texture_coords_);
   DebugAssertNoGLError();
   glTexCoordPointer(2, GL_FLOAT, 0, nullptr);
   DebugAssertNoGLError();
@@ -1380,17 +1398,17 @@ void RageCompiledGeometryHWOGL::Draw(int iMeshIndex) const {
   // TRICKY:  Don't bind and send normals if lighting is disabled.  This
   // will save some effort transforming these values.
   // XXX: We should keep track of these ourself and avoid glGet*()
-  GLboolean bLighting;
-  glGetBooleanv(GL_LIGHTING, &bLighting);
-  GLboolean bTextureGenS;
-  glGetBooleanv(GL_TEXTURE_GEN_S, &bTextureGenS);
-  GLboolean bTextureGenT;
-  glGetBooleanv(GL_TEXTURE_GEN_T, &bTextureGenT);
+  GLboolean lighting;
+  glGetBooleanv(GL_LIGHTING, &lighting);
+  GLboolean texture_gen_s;
+  glGetBooleanv(GL_TEXTURE_GEN_S, &texture_gen_s);
+  GLboolean texture_gen_t;
+  glGetBooleanv(GL_TEXTURE_GEN_T, &texture_gen_t);
 
-  if (bLighting || bTextureGenS || bTextureGenT) {
+  if (lighting || texture_gen_s || texture_gen_t) {
     glEnableClientState(GL_NORMAL_ARRAY);
     DebugAssertNoGLError();
-    glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nNormals);
+    glBindBufferARB(GL_ARRAY_BUFFER_ARB, normals_);
     DebugAssertNoGLError();
     glNormalPointer(GL_FLOAT, 0, nullptr);
     DebugAssertNoGLError();
@@ -1399,14 +1417,14 @@ void RageCompiledGeometryHWOGL::Draw(int iMeshIndex) const {
     DebugAssertNoGLError();
   }
 
-  if (meshInfo.m_bNeedsTextureMatrixScale) {
+  if (mesh_info.needs_texture_matrix_scale_) {
     if (g_bTextureMatrixShader != 0) {
       /* If we're using texture matrix scales, set up that buffer, too, and
        * enable the vertex shader.  This shader doesn't support all OpenGL
        * state, so only enable it if we're using it. */
       glEnableVertexAttribArrayARB(g_iAttribTextureMatrixScale);
       DebugAssertNoGLError();
-      glBindBufferARB(GL_ARRAY_BUFFER_ARB, m_nTextureMatrixScale);
+      glBindBufferARB(GL_ARRAY_BUFFER_ARB, texture_matrix_scale_);
       DebugAssertNoGLError();
       glVertexAttribPointerARB(
           g_iAttribTextureMatrixScale, 2, GL_FLOAT, false, 0, nullptr);
@@ -1431,9 +1449,9 @@ void RageCompiledGeometryHWOGL::Draw(int iMeshIndex) const {
       }
       */
 
-      mat.m[3][0] = 0;
-      mat.m[3][1] = 0;
-      mat.m[3][2] = 0;
+      mat.m_[3][0] = 0;
+      mat.m_[3][1] = 0;
+      mat.m_[3][2] = 0;
 
       glMatrixMode(GL_TEXTURE);
       glLoadMatrixf((const float*)mat);
@@ -1441,7 +1459,7 @@ void RageCompiledGeometryHWOGL::Draw(int iMeshIndex) const {
     }
   }
 
-  glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, m_nTriangles);
+  glBindBufferARB(GL_ELEMENT_ARRAY_BUFFER_ARB, n_triangles_);
   DebugAssertNoGLError();
 
 #define BUFFER_OFFSET(o) ((char*)(o))
@@ -1449,15 +1467,15 @@ void RageCompiledGeometryHWOGL::Draw(int iMeshIndex) const {
   ASSERT(glDrawRangeElements != nullptr);
   glDrawRangeElements(
       GL_TRIANGLES,
-      meshInfo.iVertexStart,  // minimum array index contained in indices
-      meshInfo.iVertexStart + meshInfo.iVertexCount - 1,
+      mesh_info.vertex_start_,  // minimum array index contained in indices
+      mesh_info.vertex_start_ + mesh_info.vertex_count_ - 1,
       // maximum array index contained in indices
-      meshInfo.iTriangleCount * 3,  // number of elements to be rendered
+      mesh_info.triangle_count_ * 3,  // number of elements to be rendered
       GL_UNSIGNED_SHORT,
-      BUFFER_OFFSET(meshInfo.iTriangleStart * sizeof(msTriangle)));
+      BUFFER_OFFSET(mesh_info.triangle_start_ * sizeof(msTriangle)));
   DebugAssertNoGLError();
 
-  if (meshInfo.m_bNeedsTextureMatrixScale && g_bTextureMatrixShader != 0) {
+  if (mesh_info.needs_texture_matrix_scale_ && g_bTextureMatrixShader != 0) {
     glDisableVertexAttribArrayARB(g_iAttribTextureMatrixScale);
     glUseProgramObjectARB(0);
   }
@@ -1476,99 +1494,99 @@ void RageDisplay_Legacy::DeleteCompiledGeometry(RageCompiledGeometry* p) {
 }
 
 void RageDisplay_Legacy::DrawQuadsInternal(
-    const RageSpriteVertex v[], int iNumVerts) {
+    const RageSpriteVertex v[], int num_verts) {
   TurnOffHardwareVBO();
   SendCurrentMatrices();
 
-  SetupVertices(v, iNumVerts);
-  glDrawArrays(GL_QUADS, 0, iNumVerts);
+  SetupVertices(v, num_verts);
+  glDrawArrays(GL_QUADS, 0, num_verts);
 }
 
 void RageDisplay_Legacy::DrawQuadStripInternal(
-    const RageSpriteVertex v[], int iNumVerts) {
+    const RageSpriteVertex v[], int num_verts) {
   TurnOffHardwareVBO();
   SendCurrentMatrices();
 
-  SetupVertices(v, iNumVerts);
-  glDrawArrays(GL_QUAD_STRIP, 0, iNumVerts);
+  SetupVertices(v, num_verts);
+  glDrawArrays(GL_QUAD_STRIP, 0, num_verts);
 }
 
 void RageDisplay_Legacy::DrawSymmetricQuadStripInternal(
-    const RageSpriteVertex v[], int iNumVerts) {
-  int iNumPieces = (iNumVerts - 3) / 3;
-  int iNumTriangles = iNumPieces * 4;
-  int iNumIndices = iNumTriangles * 3;
+    const RageSpriteVertex v[], int num_verts) {
+  int num_pieces = (num_verts - 3) / 3;
+  int num_triangles = num_pieces * 4;
+  int num_indices = num_triangles * 3;
 
   // make a temporary index buffer
-  static std::vector<uint16_t> vIndices;
-  unsigned uOldSize = vIndices.size();
-  unsigned uNewSize = std::max(uOldSize, (unsigned)iNumIndices);
-  vIndices.resize(uNewSize);
-  for (uint16_t i = (uint16_t)uOldSize / 12; i < (uint16_t)iNumPieces; i++) {
+  static std::vector<uint16_t> indices;
+  unsigned old_size = indices.size();
+  unsigned new_size = std::max(old_size, (unsigned)num_indices);
+  indices.resize(new_size);
+  for (uint16_t i = (uint16_t)old_size / 12; i < (uint16_t)num_pieces; i++) {
     // { 1, 3, 0 } { 1, 4, 3 } { 1, 5, 4 } { 1, 2, 5 }
-    vIndices[i * 12 + 0] = i * 3 + 1;
-    vIndices[i * 12 + 1] = i * 3 + 3;
-    vIndices[i * 12 + 2] = i * 3 + 0;
-    vIndices[i * 12 + 3] = i * 3 + 1;
-    vIndices[i * 12 + 4] = i * 3 + 4;
-    vIndices[i * 12 + 5] = i * 3 + 3;
-    vIndices[i * 12 + 6] = i * 3 + 1;
-    vIndices[i * 12 + 7] = i * 3 + 5;
-    vIndices[i * 12 + 8] = i * 3 + 4;
-    vIndices[i * 12 + 9] = i * 3 + 1;
-    vIndices[i * 12 + 10] = i * 3 + 2;
-    vIndices[i * 12 + 11] = i * 3 + 5;
+    indices[i * 12 + 0] = i * 3 + 1;
+    indices[i * 12 + 1] = i * 3 + 3;
+    indices[i * 12 + 2] = i * 3 + 0;
+    indices[i * 12 + 3] = i * 3 + 1;
+    indices[i * 12 + 4] = i * 3 + 4;
+    indices[i * 12 + 5] = i * 3 + 3;
+    indices[i * 12 + 6] = i * 3 + 1;
+    indices[i * 12 + 7] = i * 3 + 5;
+    indices[i * 12 + 8] = i * 3 + 4;
+    indices[i * 12 + 9] = i * 3 + 1;
+    indices[i * 12 + 10] = i * 3 + 2;
+    indices[i * 12 + 11] = i * 3 + 5;
   }
 
   TurnOffHardwareVBO();
   SendCurrentMatrices();
 
-  SetupVertices(v, iNumVerts);
-  glDrawElements(GL_TRIANGLES, iNumIndices, GL_UNSIGNED_SHORT, &vIndices[0]);
+  SetupVertices(v, num_verts);
+  glDrawElements(GL_TRIANGLES, num_indices, GL_UNSIGNED_SHORT, &indices[0]);
 }
 
 void RageDisplay_Legacy::DrawFanInternal(
-    const RageSpriteVertex v[], int iNumVerts) {
+    const RageSpriteVertex v[], int num_verts) {
   TurnOffHardwareVBO();
   SendCurrentMatrices();
 
-  SetupVertices(v, iNumVerts);
-  glDrawArrays(GL_TRIANGLE_FAN, 0, iNumVerts);
+  SetupVertices(v, num_verts);
+  glDrawArrays(GL_TRIANGLE_FAN, 0, num_verts);
 }
 
 void RageDisplay_Legacy::DrawStripInternal(
-    const RageSpriteVertex v[], int iNumVerts) {
+    const RageSpriteVertex v[], int num_verts) {
   TurnOffHardwareVBO();
   SendCurrentMatrices();
 
-  SetupVertices(v, iNumVerts);
-  glDrawArrays(GL_TRIANGLE_STRIP, 0, iNumVerts);
+  SetupVertices(v, num_verts);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, num_verts);
 }
 
 void RageDisplay_Legacy::DrawTrianglesInternal(
-    const RageSpriteVertex v[], int iNumVerts) {
+    const RageSpriteVertex v[], int num_verts) {
   TurnOffHardwareVBO();
   SendCurrentMatrices();
 
-  SetupVertices(v, iNumVerts);
-  glDrawArrays(GL_TRIANGLES, 0, iNumVerts);
+  SetupVertices(v, num_verts);
+  glDrawArrays(GL_TRIANGLES, 0, num_verts);
 }
 
 void RageDisplay_Legacy::DrawCompiledGeometryInternal(
-    const RageCompiledGeometry* p, int iMeshIndex) {
+    const RageCompiledGeometry* p, int mesh_index) {
   TurnOffHardwareVBO();
   SendCurrentMatrices();
 
-  p->Draw(iMeshIndex);
+  p->Draw(mesh_index);
 }
 
 void RageDisplay_Legacy::DrawLineStripInternal(
-    const RageSpriteVertex v[], int iNumVerts, float fLineWidth) {
+    const RageSpriteVertex v[], int num_verts, float line_width) {
   TurnOffHardwareVBO();
 
-  if (!GetActualVideoModeParams().bSmoothLines) {
+  if (!GetActualVideoModeParams().smooth_lines_) {
     /* Fall back on the generic polygon-based line strip. */
-    RageDisplay::DrawLineStripInternal(v, iNumVerts, fLineWidth);
+    RageDisplay::DrawLineStripInternal(v, num_verts, line_width);
     return;
   }
 
@@ -1584,36 +1602,36 @@ void RageDisplay_Legacy::DrawLineStripInternal(
    * average ratio; if object space is 640x480, and we have a 1280x960 window,
    * we'll double the width. */
   {
-    const RageMatrix* pMat = GetProjectionTop();
-    float fW = 2 / pMat->m[0][0];
-    float fH = -2 / pMat->m[1][1];
-    float fWidthVal = float(g_pWind->GetActualVideoModeParams().width) / fW;
-    float fHeightVal = float(g_pWind->GetActualVideoModeParams().height) / fH;
-    fLineWidth *= (fWidthVal + fHeightVal) / 2;
+    const RageMatrix* p_mat = GetProjectionTop();
+    float w = 2 / p_mat->m_[0][0];
+    float h = -2 / p_mat->m_[1][1];
+    float width_val = float(g_pWind->GetActualVideoModeParams().width_) / w;
+    float height_val = float(g_pWind->GetActualVideoModeParams().height_) / h;
+    line_width *= (width_val + height_val) / 2;
   }
 
   /* Clamp the width to the hardware max for both lines and points (whichever
    * is more restrictive). */
-  fLineWidth = std::clamp(fLineWidth, g_line_range[0], g_line_range[1]);
-  fLineWidth = std::clamp(fLineWidth, g_point_range[0], g_point_range[1]);
+  line_width = std::clamp(line_width, g_line_range[0], g_line_range[1]);
+  line_width = std::clamp(line_width, g_point_range[0], g_point_range[1]);
 
   /* Hmm.  The granularity of lines and points might be different; for example,
    * if lines are .5 and points are .25, we might want to snap the width to the
    * nearest .5, so the hardware doesn't snap them to different sizes.  Does it
    * matter? */
-  glLineWidth(fLineWidth);
+  glLineWidth(line_width);
 
   /* Draw the line loop: */
-  SetupVertices(v, iNumVerts);
-  glDrawArrays(GL_LINE_STRIP, 0, iNumVerts);
-  StatsAddVerts(iNumVerts);
+  SetupVertices(v, num_verts);
+  glDrawArrays(GL_LINE_STRIP, 0, num_verts);
+  StatsAddVerts(num_verts);
 
   glDisable(GL_LINE_SMOOTH);
 
   /* Round off the corners.  This isn't perfect; the point is sometimes a little
    * larger than the line, causing a small bump on the edge.  Not sure how to
    * fix that. */
-  glPointSize(fLineWidth);
+  glPointSize(line_width);
 
   /* Hack: if the points will all be the same, we don't want to draw
    * any points at all, since there's nothing to connect.  That'll happen
@@ -1625,15 +1643,15 @@ void RageDisplay_Legacy::DrawLineStripInternal(
   RageMatrix mat;
   glGetFloatv(GL_MODELVIEW_MATRIX, (float*)mat);
 
-  if (mat.m[0][0] < 1e-5 && mat.m[1][1] < 1e-5) {
+  if (mat.m_[0][0] < 1e-5 && mat.m_[1][1] < 1e-5) {
     return;
   }
 
   glEnable(GL_POINT_SMOOTH);
 
-  SetupVertices(v, iNumVerts);
-  glDrawArrays(GL_POINTS, 0, iNumVerts);
-  StatsAddVerts(iNumVerts);
+  SetupVertices(v, num_verts);
+  glDrawArrays(GL_POINTS, 0, num_verts);
+  StatsAddVerts(num_verts);
 
   glDisable(GL_POINT_SMOOTH);
 }
@@ -1670,14 +1688,14 @@ int RageDisplay_Legacy::GetNumTextureUnits() {
   }
 }
 
-void RageDisplay_Legacy::SetTexture(TextureUnit tu, uintptr_t iTexture) {
+void RageDisplay_Legacy::SetTexture(TextureUnit tu, uintptr_t texture) {
   if (!SetTextureUnit(tu)) {
     return;
   }
 
-  if (iTexture) {
+  if (texture) {
     glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(iTexture));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
   } else {
     glDisable(GL_TEXTURE_2D);
   }
@@ -1728,27 +1746,27 @@ void RageDisplay_Legacy::SetTextureFiltering(TextureUnit tu, bool b) {
   glTexParameteri(
       GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, b ? GL_LINEAR : GL_NEAREST);
 
-  GLint iMinFilter;
+  GLint min_filter;
   if (b) {
-    GLint iWidth1 = -1;
-    GLint iWidth2 = -1;
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &iWidth1);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &iWidth2);
-    if (iWidth1 > 1 && iWidth2 != 0) {
+    GLint width1 = -1;
+    GLint width2 = -1;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width1);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &width2);
+    if (width1 > 1 && width2 != 0) {
       /* Mipmaps are enabled. */
-      if (g_pWind->GetActualVideoModeParams().bTrilinearFiltering) {
-        iMinFilter = GL_LINEAR_MIPMAP_LINEAR;
+      if (g_pWind->GetActualVideoModeParams().trilinear_filtering_) {
+        min_filter = GL_LINEAR_MIPMAP_LINEAR;
       } else {
-        iMinFilter = GL_LINEAR_MIPMAP_NEAREST;
+        min_filter = GL_LINEAR_MIPMAP_NEAREST;
       }
     } else {
-      iMinFilter = GL_LINEAR;
+      min_filter = GL_LINEAR;
     }
   } else {
-    iMinFilter = GL_NEAREST;
+    min_filter = GL_NEAREST;
   }
 
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, iMinFilter);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter);
 }
 
 void RageDisplay_Legacy::SetEffectMode(EffectMode effect) {
@@ -1757,57 +1775,57 @@ void RageDisplay_Legacy::SetEffectMode(EffectMode effect) {
     return;
   }
 
-  GLhandleARB hShader = 0;
+  GLhandleARB shader = 0;
   switch (effect) {
     case EffectMode_Normal:
-      hShader = 0;
+      shader = 0;
       break;
     case EffectMode_Unpremultiply:
-      hShader = g_bUnpremultiplyShader;
+      shader = g_bUnpremultiplyShader;
       break;
     case EffectMode_ColorBurn:
-      hShader = g_bColorBurnShader;
+      shader = g_bColorBurnShader;
       break;
     case EffectMode_ColorDodge:
-      hShader = g_bColorDodgeShader;
+      shader = g_bColorDodgeShader;
       break;
     case EffectMode_VividLight:
-      hShader = g_bVividLightShader;
+      shader = g_bVividLightShader;
       break;
     case EffectMode_HardMix:
-      hShader = g_hHardMixShader;
+      shader = g_hHardMixShader;
       break;
     case EffectMode_Overlay:
-      hShader = g_hOverlayShader;
+      shader = g_hOverlayShader;
       break;
     case EffectMode_Screen:
-      hShader = g_hScreenShader;
+      shader = g_hScreenShader;
       break;
     case EffectMode_YUYV422:
-      hShader = g_hYUYV422Shader;
+      shader = g_hYUYV422Shader;
       break;
     case EffectMode_DistanceField:
-      hShader = g_gDistanceFieldShader;
+      shader = g_gDistanceFieldShader;
     default:
       break;
   }
 
   DebugFlushGLErrors();
-  glUseProgramObjectARB(hShader);
-  if (hShader == 0) {
+  glUseProgramObjectARB(shader);
+  if (shader == 0) {
     return;
   }
-  GLint iTexture1 = glGetUniformLocationARB(hShader, "Texture1");
-  GLint iTexture2 = glGetUniformLocationARB(hShader, "Texture2");
-  glUniform1iARB(iTexture1, 0);
-  glUniform1iARB(iTexture2, 1);
+  GLint texture1 = glGetUniformLocationARB(shader, "Texture1");
+  GLint texture2 = glGetUniformLocationARB(shader, "Texture2");
+  glUniform1iARB(texture1, 0);
+  glUniform1iARB(texture2, 1);
 
   if (effect == EffectMode_YUYV422) {
-    GLint iTextureWidthUniform =
-        glGetUniformLocationARB(hShader, "TextureWidth");
-    GLint iWidth;
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &iWidth);
-    glUniform1iARB(iTextureWidthUniform, iWidth);
+    GLint texture_width_uniform =
+        glGetUniformLocationARB(shader, "TextureWidth");
+    GLint width;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+    glUniform1iARB(texture_width_uniform, width);
   }
 
   DebugAssertNoGLError();
@@ -1853,72 +1871,72 @@ void RageDisplay_Legacy::SetBlendMode(BlendMode mode) {
     }
   }
 
-  int iSourceRGB, iDestRGB;
-  int iSourceAlpha = GL_ONE, iDestAlpha = GL_ONE_MINUS_SRC_ALPHA;
+  int source_rgb, dest_rgb;
+  int source_alpha = GL_ONE, dest_alpha = GL_ONE_MINUS_SRC_ALPHA;
   switch (mode) {
     case BLEND_NORMAL:
-      iSourceRGB = GL_SRC_ALPHA;
-      iDestRGB = GL_ONE_MINUS_SRC_ALPHA;
+      source_rgb = GL_SRC_ALPHA;
+      dest_rgb = GL_ONE_MINUS_SRC_ALPHA;
       break;
     case BLEND_ADD:
-      iSourceRGB = GL_SRC_ALPHA;
-      iDestRGB = GL_ONE;
+      source_rgb = GL_SRC_ALPHA;
+      dest_rgb = GL_ONE;
       break;
     case BLEND_SUBTRACT:
-      iSourceRGB = GL_SRC_ALPHA;
-      iDestRGB = GL_ONE_MINUS_SRC_ALPHA;
+      source_rgb = GL_SRC_ALPHA;
+      dest_rgb = GL_ONE_MINUS_SRC_ALPHA;
       break;
     case BLEND_MODULATE:
-      iSourceRGB = GL_ZERO;
-      iDestRGB = GL_SRC_COLOR;
+      source_rgb = GL_ZERO;
+      dest_rgb = GL_SRC_COLOR;
       break;
     case BLEND_COPY_SRC:
-      iSourceRGB = GL_ONE;
-      iDestRGB = GL_ZERO;
-      iSourceAlpha = GL_ONE;
-      iDestAlpha = GL_ZERO;
+      source_rgb = GL_ONE;
+      dest_rgb = GL_ZERO;
+      source_alpha = GL_ONE;
+      dest_alpha = GL_ZERO;
       break;
     case BLEND_ALPHA_MASK:
-      iSourceRGB = GL_ZERO;
-      iDestRGB = GL_ONE;
-      iSourceAlpha = GL_ZERO;
-      iDestAlpha = GL_SRC_ALPHA;
+      source_rgb = GL_ZERO;
+      dest_rgb = GL_ONE;
+      source_alpha = GL_ZERO;
+      dest_alpha = GL_SRC_ALPHA;
       break;
     case BLEND_ALPHA_KNOCK_OUT:
-      iSourceRGB = GL_ZERO;
-      iDestRGB = GL_ONE;
-      iSourceAlpha = GL_ZERO;
-      iDestAlpha = GL_ONE_MINUS_SRC_ALPHA;
+      source_rgb = GL_ZERO;
+      dest_rgb = GL_ONE;
+      source_alpha = GL_ZERO;
+      dest_alpha = GL_ONE_MINUS_SRC_ALPHA;
       break;
     case BLEND_ALPHA_MULTIPLY:
-      iSourceRGB = GL_SRC_ALPHA;
-      iDestRGB = GL_ZERO;
+      source_rgb = GL_SRC_ALPHA;
+      dest_rgb = GL_ZERO;
       break;
     case BLEND_WEIGHTED_MULTIPLY:
       /* output = 2*(dst*src).  0.5,0.5,0.5 is identity; darker colors darken
        * the image, and brighter colors lighten the image. */
-      iSourceRGB = GL_DST_COLOR;
-      iDestRGB = GL_SRC_COLOR;
+      source_rgb = GL_DST_COLOR;
+      dest_rgb = GL_SRC_COLOR;
       break;
     case BLEND_INVERT_DEST:
       /* out = src - dst.  The source color should almost always be #FFFFFF, to
        * make it "1 - dst". */
-      iSourceRGB = GL_ONE;
-      iDestRGB = GL_ONE;
+      source_rgb = GL_ONE;
+      dest_rgb = GL_ONE;
       break;
     case BLEND_NO_EFFECT:
-      iSourceRGB = GL_ZERO;
-      iDestRGB = GL_ONE;
-      iSourceAlpha = GL_ZERO;
-      iDestAlpha = GL_ONE;
+      source_rgb = GL_ZERO;
+      dest_rgb = GL_ONE;
+      source_alpha = GL_ZERO;
+      dest_alpha = GL_ONE;
       break;
       DEFAULT_FAIL(mode);
   }
 
   if (GLEW_EXT_blend_equation_separate) {
-    glBlendFuncSeparateEXT(iSourceRGB, iDestRGB, iSourceAlpha, iDestAlpha);
+    glBlendFuncSeparateEXT(source_rgb, dest_rgb, source_alpha, dest_alpha);
   } else {
-    glBlendFunc(iSourceRGB, iDestRGB);
+    glBlendFunc(source_rgb, dest_rgb);
   }
 }
 
@@ -1926,12 +1944,6 @@ bool RageDisplay_Legacy::IsZWriteEnabled() const {
   bool a;
   glGetBooleanv(GL_DEPTH_WRITEMASK, (unsigned char*)&a);
   return a;
-}
-
-bool RageDisplay_Legacy::IsZTestEnabled() const {
-  GLenum a;
-  glGetIntegerv(GL_DEPTH_FUNC, (GLint*)&a);
-  return a != GL_ALWAYS;
 }
 
 void RageDisplay_Legacy::ClearZBuffer() {
@@ -1944,10 +1956,10 @@ void RageDisplay_Legacy::ClearZBuffer() {
 void RageDisplay_Legacy::SetZWrite(bool b) { glDepthMask(b); }
 
 void RageDisplay_Legacy::SetZBias(float f) {
-  float fNear = SCALE(f, 0.0f, 1.0f, 0.05f, 0.0f);
-  float fFar = SCALE(f, 0.0f, 1.0f, 1.0f, 0.95f);
+  float near_val = SCALE(f, 0.0f, 1.0f, 0.05f, 0.0f);
+  float far_val = SCALE(f, 0.0f, 1.0f, 1.0f, 0.95f);
 
-  glDepthRange(fNear, fFar);
+  glDepthRange(near_val, far_val);
 }
 
 void RageDisplay_Legacy::SetZTestMode(ZTestMode mode) {
@@ -1986,10 +1998,10 @@ void RageDisplay_Legacy::SetMaterial(
   // want Models to have basic color and transparency.
   // We can do this fake lighting by setting the vertex color.
   // XXX: unintended: SetLighting must be called before SetMaterial
-  GLboolean bLighting;
-  glGetBooleanv(GL_LIGHTING, &bLighting);
+  GLboolean lighting;
+  glGetBooleanv(GL_LIGHTING, &lighting);
 
-  if (bLighting) {
+  if (lighting) {
     glMaterialfv(GL_FRONT, GL_EMISSION, emissive);
     glMaterialfv(GL_FRONT, GL_AMBIENT, ambient);
     glMaterialfv(GL_FRONT, GL_DIFFUSE, diffuse);
@@ -1997,9 +2009,9 @@ void RageDisplay_Legacy::SetMaterial(
     glMaterialf(GL_FRONT, GL_SHININESS, shininess);
   } else {
     RageColor c = diffuse;
-    c.r += emissive.r + ambient.r;
-    c.g += emissive.g + ambient.g;
-    c.b += emissive.b + ambient.b;
+    c.r_ += emissive.r_ + ambient.r_;
+    c.g_ += emissive.g_ + ambient.g_;
+    c.b_ += emissive.b_ + ambient.b_;
     glColor4fv(c);
   }
 }
@@ -2028,7 +2040,7 @@ void RageDisplay_Legacy::SetLightDirectional(
   glLightfv(GL_LIGHT0 + index, GL_AMBIENT, ambient);
   glLightfv(GL_LIGHT0 + index, GL_DIFFUSE, diffuse);
   glLightfv(GL_LIGHT0 + index, GL_SPECULAR, specular);
-  float position[4] = {dir.x, dir.y, dir.z, 0};
+  float position[4] = {dir.x_, dir.y_, dir.z_, 0};
   glLightfv(GL_LIGHT0 + index, GL_POSITION, position);
 
   glPopMatrix();
@@ -2059,63 +2071,42 @@ const RageDisplay::RagePixelFormatDesc* RageDisplay_Legacy::GetPixelFormatDesc(
   return &PIXEL_FORMAT_DESC[pf];
 }
 
-bool RageDisplay_Legacy::SupportsThreadedRendering() {
-  return g_pWind->SupportsThreadedRendering();
-}
-
-void RageDisplay_Legacy::BeginConcurrentRenderingMainThread() {
-  g_pWind->BeginConcurrentRenderingMainThread();
-}
-
-void RageDisplay_Legacy::EndConcurrentRenderingMainThread() {
-  g_pWind->EndConcurrentRenderingMainThread();
-}
-
-void RageDisplay_Legacy::BeginConcurrentRendering() {
-  g_pWind->BeginConcurrentRendering();
-  RageDisplay::BeginConcurrentRendering();
-}
-
-void RageDisplay_Legacy::EndConcurrentRendering() {
-  g_pWind->EndConcurrentRendering();
-}
-
-void RageDisplay_Legacy::DeleteTexture(uintptr_t iTexture) {
-  if (iTexture == 0) {
+void RageDisplay_Legacy::DeleteTexture(uintptr_t texture) {
+  if (texture == 0) {
     return;
   }
 
-  if (g_mapRenderTargets.find(iTexture) != g_mapRenderTargets.end()) {
-    delete g_mapRenderTargets[iTexture];
-    g_mapRenderTargets.erase(iTexture);
+  if (g_mapRenderTargets.find(texture) != g_mapRenderTargets.end()) {
+    delete g_mapRenderTargets[texture];
+    g_mapRenderTargets.erase(texture);
     return;
   }
 
   DebugFlushGLErrors();
-  glDeleteTextures(1, reinterpret_cast<GLuint*>(&iTexture));
+  glDeleteTextures(1, reinterpret_cast<GLuint*>(&texture));
   DebugAssertNoGLError();
 }
 
 RagePixelFormat RageDisplay_Legacy::GetImgPixelFormat(
-    RageSurface*& img, bool& bFreeImg, int width, int height,
-    bool bPalettedTexture) {
+    RageSurface*& img, bool& free_img, int width, int height,
+    bool paletted_texture) {
   RagePixelFormat pixfmt = FindPixelFormat(
-      img->format->BitsPerPixel, img->format->Rmask, img->format->Gmask,
-      img->format->Bmask, img->format->Amask);
+      img->format_->bits_per_pixel_, img->format_->rmask_, img->format_->gmask_,
+      img->format_->bmask_, img->format_->amask_);
 
   /* If img is paletted, we're setting up a non-paletted texture, and color
    * indexes are too small, depalettize. */
-  bool bSupported = true;
-  if (!bPalettedTexture && img->fmt.BytesPerPixel == 1 &&
+  bool supported = true;
+  if (!paletted_texture && img->fmt_.bytes_per_pixel_ == 1 &&
       !g_bColorIndexTableWorks) {
-    bSupported = false;
+    supported = false;
   }
 
   if (pixfmt == RagePixelFormat_Invalid || !SupportsSurfaceFormat(pixfmt)) {
-    bSupported = false;
+    supported = false;
   }
 
-  if (!bSupported) {
+  if (!supported) {
     /* The source isn't in a supported, known pixel format.  We need to convert
      * it ourself.  Just convert it to RGBA8, and let OpenGL convert it back
      * down to whatever the actual pixel format is.  This is a very slow code
@@ -2126,13 +2117,13 @@ RagePixelFormat RageDisplay_Legacy::GetImgPixelFormat(
     const RagePixelFormatDesc* pfd = DISPLAY->GetPixelFormatDesc(pixfmt);
 
     RageSurface* imgconv = CreateSurface(
-        img->w, img->h, pfd->bpp, pfd->masks[0], pfd->masks[1], pfd->masks[2],
-        pfd->masks[3]);
+        img->w_, img->h_, pfd->bpp_, pfd->masks_[0], pfd->masks_[1],
+        pfd->masks_[2], pfd->masks_[3]);
     RageSurfaceUtils::Blit(img, imgconv, width, height);
     img = imgconv;
-    bFreeImg = true;
+    free_img = true;
   } else {
-    bFreeImg = false;
+    free_img = false;
   }
 
   return pixfmt;
@@ -2141,8 +2132,9 @@ RagePixelFormat RageDisplay_Legacy::GetImgPixelFormat(
 /* If we're sending a paletted surface to a non-paletted texture, set the
  * palette. */
 void SetPixelMapForSurface(
-    int glImageFormat, int glTexFormat, const RageSurfacePalette* palette) {
-  if (glImageFormat != GL_COLOR_INDEX || glTexFormat == GL_COLOR_INDEX8_EXT) {
+    int gl_image_format, int gl_tex_format, const RageSurfacePalette* palette) {
+  if (gl_image_format != GL_COLOR_INDEX ||
+      gl_tex_format == GL_COLOR_INDEX8_EXT) {
     glPixelTransferi(GL_MAP_COLOR, false);
     return;
   }
@@ -2150,11 +2142,11 @@ void SetPixelMapForSurface(
   GLushort buf[4][256];
   memset(buf, 0, sizeof(buf));
 
-  for (int i = 0; i < palette->ncolors; ++i) {
-    buf[0][i] = SCALE(palette->colors[i].r, 0, 255, 0, 65535);
-    buf[1][i] = SCALE(palette->colors[i].g, 0, 255, 0, 65535);
-    buf[2][i] = SCALE(palette->colors[i].b, 0, 255, 0, 65535);
-    buf[3][i] = SCALE(palette->colors[i].a, 0, 255, 0, 65535);
+  for (int i = 0; i < palette->ncolors_; ++i) {
+    buf[0][i] = SCALE(palette->colors_[i].r_, 0, 255, 0, 65535);
+    buf[1][i] = SCALE(palette->colors_[i].g_, 0, 255, 0, 65535);
+    buf[2][i] = SCALE(palette->colors_[i].b_, 0, 255, 0, 65535);
+    buf[3][i] = SCALE(palette->colors_[i].a_, 0, 255, 0, 65535);
   }
 
   DebugFlushGLErrors();
@@ -2167,28 +2159,28 @@ void SetPixelMapForSurface(
 }
 
 uintptr_t RageDisplay_Legacy::CreateTexture(
-    RagePixelFormat pixfmt, RageSurface* pImg, bool bGenerateMipMaps) {
+    RagePixelFormat pixfmt, RageSurface* img, bool generate_mip_maps) {
   ASSERT(pixfmt < NUM_RagePixelFormat);
 
   /* Find the pixel format of the surface we've been given. */
-  bool bFreeImg;
-  RagePixelFormat SurfacePixFmt = GetImgPixelFormat(
-      pImg, bFreeImg, pImg->w, pImg->h, pixfmt == RagePixelFormat_PAL);
-  ASSERT(SurfacePixFmt != RagePixelFormat_Invalid);
+  bool free_img;
+  RagePixelFormat surface_pix_fmt = GetImgPixelFormat(
+      img, free_img, img->w_, img->h_, pixfmt == RagePixelFormat_PAL);
+  ASSERT(surface_pix_fmt != RagePixelFormat_Invalid);
 
-  GLenum glTexFormat = g_GLPixFmtInfo[pixfmt].internalfmt;
-  GLenum glImageFormat = g_GLPixFmtInfo[SurfacePixFmt].format;
-  GLenum glImageType = g_GLPixFmtInfo[SurfacePixFmt].type;
+  GLenum gl_tex_format = g_GLPixFmtInfo[pixfmt].internalfmt_;
+  GLenum gl_image_format = g_GLPixFmtInfo[surface_pix_fmt].format_;
+  GLenum gl_image_type = g_GLPixFmtInfo[surface_pix_fmt].type_;
 
   /* If the image is paletted, but we're not sending it to a paletted image,
    * set up glPixelMap. */
   SetPixelMapForSurface(
-      glImageFormat, glTexFormat, pImg->format->palette.get());
+      gl_image_format, gl_tex_format, img->format_->palette_.get());
 
   // HACK:  OpenGL 1.2 types aren't available in GLU 1.3.  Don't call GLU for
   // mip mapping if we're using an OGL 1.2 type and don't have >= GLU 1.3.
   // http://pyopengl.sourceforge.net/documentation/manual/gluBuild2DMipmaps.3G.html
-  if (bGenerateMipMaps && g_gluVersion < 13) {
+  if (generate_mip_maps && g_gluVersion < 13) {
     switch (pixfmt) {
       // OpenGL 1.1 types
       case RagePixelFormat_RGBA8:
@@ -2201,8 +2193,8 @@ uintptr_t RageDisplay_Legacy::CreateTexture(
         LOG->Trace(
             "Can't generate mipmaps for type %s because GLU version %.1f is "
             "too old.",
-            GLToString(glImageType).c_str(), g_gluVersion / 10.f);
-        bGenerateMipMaps = false;
+            GLToString(gl_image_type).c_str(), g_gluVersion / 10.f);
+        generate_mip_maps = false;
         break;
     }
   }
@@ -2210,27 +2202,27 @@ uintptr_t RageDisplay_Legacy::CreateTexture(
   SetTextureUnit(TextureUnit_1);
 
   // allocate OpenGL texture resource
-  uintptr_t iTexHandle;
-  glGenTextures(1, reinterpret_cast<GLuint*>(&iTexHandle));
-  ASSERT(iTexHandle != 0);
+  uintptr_t tex_handle;
+  glGenTextures(1, reinterpret_cast<GLuint*>(&tex_handle));
+  ASSERT(tex_handle != 0);
 
-  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(iTexHandle));
+  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(tex_handle));
 
-  if (g_pWind->GetActualVideoModeParams().bAnisotropicFiltering &&
+  if (g_pWind->GetActualVideoModeParams().anisotropic_filtering_ &&
       GLEW_EXT_texture_filter_anisotropic) {
-    GLfloat fLargestSupportedAnisotropy;
+    GLfloat largest_supported_anisotropy;
     glGetFloatv(
-        GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &fLargestSupportedAnisotropy);
+        GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &largest_supported_anisotropy);
     glTexParameterf(
         GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT,
-        fLargestSupportedAnisotropy);
+        largest_supported_anisotropy);
   }
 
   SetTextureFiltering(TextureUnit_1, true);
   SetTextureWrapping(TextureUnit_1, false);
 
   glPixelStorei(
-      GL_UNPACK_ROW_LENGTH, pImg->pitch / pImg->format->BytesPerPixel);
+      GL_UNPACK_ROW_LENGTH, img->pitch_ / img->format_->bytes_per_pixel_);
 
   if (pixfmt == RagePixelFormat_PAL) {
     /* The texture is paletted; set the texture palette. */
@@ -2238,41 +2230,41 @@ uintptr_t RageDisplay_Legacy::CreateTexture(
     memset(palette, 0, sizeof(palette));
     int p = 0;
     /* Copy the palette to the format OpenGL expects. */
-    for (int i = 0; i < pImg->format->palette->ncolors; ++i) {
-      palette[p++] = pImg->format->palette->colors[i].r;
-      palette[p++] = pImg->format->palette->colors[i].g;
-      palette[p++] = pImg->format->palette->colors[i].b;
-      palette[p++] = pImg->format->palette->colors[i].a;
+    for (int i = 0; i < img->format_->palette_->ncolors_; ++i) {
+      palette[p++] = img->format_->palette_->colors_[i].r_;
+      palette[p++] = img->format_->palette_->colors_[i].g_;
+      palette[p++] = img->format_->palette_->colors_[i].b_;
+      palette[p++] = img->format_->palette_->colors_[i].a_;
     }
 
     /* Set the palette. */
     glColorTableEXT(
         GL_TEXTURE_2D, GL_RGBA8, 256, GL_RGBA, GL_UNSIGNED_BYTE, palette);
 
-    GLint iRealFormat = 0;
+    GLint real_format = 0;
     glGetColorTableParameterivEXT(
-        GL_TEXTURE_2D, GL_COLOR_TABLE_FORMAT, &iRealFormat);
-    ASSERT(iRealFormat == GL_RGBA8);
+        GL_TEXTURE_2D, GL_COLOR_TABLE_FORMAT, &real_format);
+    ASSERT(real_format == GL_RGBA8);
   }
 
   LOG->Trace(
       "%s (format %s, %ix%i, format %s, type %s, pixfmt %i, imgpixfmt %i)",
-      "glTexImage2D", GLToString(glTexFormat).c_str(), pImg->w, pImg->h,
-      GLToString(glImageFormat).c_str(), GLToString(glImageType).c_str(),
-      pixfmt, SurfacePixFmt);
+      "glTexImage2D", GLToString(gl_tex_format).c_str(), img->w_, img->h_,
+      GLToString(gl_image_format).c_str(), GLToString(gl_image_type).c_str(),
+      pixfmt, surface_pix_fmt);
 
   DebugFlushGLErrors();
 
   glTexImage2D(
-      GL_TEXTURE_2D, 0, glTexFormat, power_of_two(pImg->w),
-      power_of_two(pImg->h), 0, glImageFormat, glImageType, nullptr);
-  if (pImg->pixels) {
+      GL_TEXTURE_2D, 0, gl_tex_format, power_of_two(img->w_),
+      power_of_two(img->h_), 0, gl_image_format, gl_image_type, nullptr);
+  if (img->pixels_) {
     glTexSubImage2D(
-        GL_TEXTURE_2D, 0, 0, 0, pImg->w, pImg->h, glImageFormat, glImageType,
-        pImg->pixels);
+        GL_TEXTURE_2D, 0, 0, 0, img->w_, img->h_, gl_image_format,
+        gl_image_type, img->pixels_);
   }
 
-  if (bGenerateMipMaps) {
+  if (generate_mip_maps) {
     glGenerateMipmap(GL_TEXTURE_2D);
   }
 
@@ -2280,10 +2272,10 @@ uintptr_t RageDisplay_Legacy::CreateTexture(
 
   /* Sanity check: */
   if (pixfmt == RagePixelFormat_PAL) {
-    GLint iSize = 0;
+    GLint size = 0;
     glGetTexLevelParameteriv(
-        GL_TEXTURE_2D, 0, GLenum(GL_TEXTURE_INDEX_SIZE_EXT), &iSize);
-    if (iSize != 8) {
+        GL_TEXTURE_2D, 0, GLenum(GL_TEXTURE_INDEX_SIZE_EXT), &size);
+    if (size != 8) {
       RageException::Throw("Thought paletted textures worked, but they don't.");
     }
   }
@@ -2291,77 +2283,77 @@ uintptr_t RageDisplay_Legacy::CreateTexture(
   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
   glFlush();
 
-  if (bFreeImg) {
-    delete pImg;
+  if (free_img) {
+    delete img;
   }
-  return iTexHandle;
+  return tex_handle;
 }
 
 struct RageTextureLock_OGL : public RageTextureLock, public InvalidateObject {
  public:
   RageTextureLock_OGL() {
-    m_iTexHandle = 0;
-    m_iBuffer = 0;
+    tex_handle_ = 0;
+    buffer_ = 0;
 
     CreateObject();
   }
 
   ~RageTextureLock_OGL() {
-    ASSERT(m_iTexHandle == 0);  // locked!
-    glDeleteBuffersARB(1, &m_iBuffer);
+    ASSERT(tex_handle_ == 0);  // locked!
+    glDeleteBuffersARB(1, &buffer_);
   }
 
   /* This is called when our OpenGL context is invalidated. */
-  void Invalidate() { m_iTexHandle = 0; }
+  void Invalidate() { tex_handle_ = 0; }
 
-  void Lock(uintptr_t iTexHandle, RageSurface* pSurface) {
-    ASSERT(m_iTexHandle == 0);
-    ASSERT(pSurface->pixels == nullptr);
+  void Lock(uintptr_t tex_handle, RageSurface* surface) {
+    ASSERT(tex_handle_ == 0);
+    ASSERT(surface->pixels_ == nullptr);
 
     CreateObject();
 
-    m_iTexHandle = iTexHandle;
-    glBindBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, m_iBuffer);
+    tex_handle_ = tex_handle;
+    glBindBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, buffer_);
 
-    int iSize = pSurface->h * pSurface->pitch;
-    glBufferDataARB(GL_PIXEL_UNPACK_BUFFER_ARB, iSize, nullptr, GL_STREAM_DRAW);
+    int size = surface->h_ * surface->pitch_;
+    glBufferDataARB(GL_PIXEL_UNPACK_BUFFER_ARB, size, nullptr, GL_STREAM_DRAW);
 
-    void* pSurfaceMemory =
+    void* surface_memory =
         glMapBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, GL_WRITE_ONLY);
-    pSurface->pixels = (uint8_t*)pSurfaceMemory;
-    pSurface->pixels_owned = false;
+    surface->pixels_ = (uint8_t*)surface_memory;
+    surface->pixels_owned_ = false;
   }
 
-  void Unlock(RageSurface* pSurface, bool bChanged) {
+  void Unlock(RageSurface* surface, bool changed) {
     glUnmapBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB);
 
-    pSurface->pixels = (uint8_t*)BUFFER_OFFSET(0);
+    surface->pixels_ = (uint8_t*)BUFFER_OFFSET(0);
 
-    if (bChanged) {
+    if (changed) {
       DISPLAY->UpdateTexture(
-          m_iTexHandle, pSurface, 0, 0, pSurface->w, pSurface->h);
+          tex_handle_, surface, 0, 0, surface->w_, surface->h_);
     }
 
-    pSurface->pixels = nullptr;
+    surface->pixels_ = nullptr;
 
-    m_iTexHandle = 0;
+    tex_handle_ = 0;
     glBindBufferARB(GL_PIXEL_UNPACK_BUFFER_ARB, 0);
   }
 
  private:
   void CreateObject() {
-    if (m_iBuffer != 0) {
+    if (buffer_ != 0) {
       return;
     }
 
     DebugFlushGLErrors();
-    glGenBuffersARB(1, &m_iBuffer);
+    glGenBuffersARB(1, &buffer_);
     DebugAssertNoGLError();
   }
 
-  GLuint m_iBuffer;
+  GLuint buffer_;
 
-  uintptr_t m_iTexHandle;
+  uintptr_t tex_handle_;
 };
 
 RageTextureLock* RageDisplay_Legacy::CreateTextureLock() {
@@ -2373,41 +2365,41 @@ RageTextureLock* RageDisplay_Legacy::CreateTextureLock() {
 }
 
 void RageDisplay_Legacy::UpdateTexture(
-    uintptr_t iTexHandle, RageSurface* pImg, int iXOffset, int iYOffset,
-    int iWidth, int iHeight) {
-  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(iTexHandle));
+    uintptr_t tex_handle, RageSurface* img, int x_offset, int y_offset,
+    int width, int height) {
+  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(tex_handle));
 
-  bool bFreeImg;
-  RagePixelFormat SurfacePixFmt =
-      GetImgPixelFormat(pImg, bFreeImg, iWidth, iHeight, false);
+  bool free_img;
+  RagePixelFormat surface_pix_fmt =
+      GetImgPixelFormat(img, free_img, width, height, false);
 
   glPixelStorei(
-      GL_UNPACK_ROW_LENGTH, pImg->pitch / pImg->format->BytesPerPixel);
+      GL_UNPACK_ROW_LENGTH, img->pitch_ / img->format_->bytes_per_pixel_);
 
-  GLenum glImageFormat = g_GLPixFmtInfo[SurfacePixFmt].format;
-  GLenum glImageType = g_GLPixFmtInfo[SurfacePixFmt].type;
+  GLenum gl_image_format = g_GLPixFmtInfo[surface_pix_fmt].format_;
+  GLenum gl_image_type = g_GLPixFmtInfo[surface_pix_fmt].type_;
 
   /* If the image is paletted, but we're not sending it to a paletted image,
    * set up glPixelMap. */
-  if (pImg->format->palette) {
-    GLenum glTexFormat = 0;
+  if (img->format_->palette_) {
+    GLenum gl_tex_format = 0;
     glGetTexLevelParameteriv(
         GL_PROXY_TEXTURE_2D, 0, GLenum(GL_TEXTURE_INTERNAL_FORMAT),
-        (GLint*)&glTexFormat);
+        (GLint*)&gl_tex_format);
     SetPixelMapForSurface(
-        glImageFormat, glTexFormat, pImg->format->palette.get());
+        gl_image_format, gl_tex_format, img->format_->palette_.get());
   }
 
   glTexSubImage2D(
-      GL_TEXTURE_2D, 0, iXOffset, iYOffset, iWidth, iHeight, glImageFormat,
-      glImageType, pImg->pixels);
+      GL_TEXTURE_2D, 0, x_offset, y_offset, width, height, gl_image_format,
+      gl_image_type, img->pixels_);
 
   /* Must unset PixelStore when we're done! */
   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
   glFlush();
 
-  if (bFreeImg) {
-    delete pImg;
+  if (free_img) {
+    delete img;
   }
 }
 
@@ -2416,68 +2408,68 @@ class RenderTarget_FramebufferObject : public RenderTarget {
   RenderTarget_FramebufferObject();
   ~RenderTarget_FramebufferObject();
   void Create(
-      const RenderTargetParam& param, int& iTextureWidthOut,
-      int& iTextureHeightOut);
-  uintptr_t GetTexture() const { return m_iTexHandle; }
+      const RenderTargetParam& param, int& texture_width_out,
+      int& texture_height_out);
+  uintptr_t GetTexture() const { return tex_handle_; }
   void StartRenderingTo();
   void FinishRenderingTo();
 
   virtual bool InvertY() const { return true; }
 
  private:
-  uintptr_t m_iFrameBufferHandle;
-  uintptr_t m_iTexHandle;
-  uintptr_t m_iDepthBufferHandle;
+  uintptr_t frame_buffer_handle_;
+  uintptr_t tex_handle_;
+  uintptr_t depth_buffer_handle_;
 };
 
 RenderTarget_FramebufferObject::RenderTarget_FramebufferObject() {
-  m_iFrameBufferHandle = 0;
-  m_iTexHandle = 0;
-  m_iDepthBufferHandle = 0;
+  frame_buffer_handle_ = 0;
+  tex_handle_ = 0;
+  depth_buffer_handle_ = 0;
 }
 
 RenderTarget_FramebufferObject::~RenderTarget_FramebufferObject() {
-  if (m_iDepthBufferHandle) {
+  if (depth_buffer_handle_) {
     glDeleteRenderbuffersEXT(
-        1, reinterpret_cast<GLuint*>(&m_iDepthBufferHandle));
+        1, reinterpret_cast<GLuint*>(&depth_buffer_handle_));
   }
-  if (m_iFrameBufferHandle) {
+  if (frame_buffer_handle_) {
     glDeleteFramebuffersEXT(
-        1, reinterpret_cast<GLuint*>(&m_iFrameBufferHandle));
+        1, reinterpret_cast<GLuint*>(&frame_buffer_handle_));
   }
-  if (m_iTexHandle) {
-    glDeleteTextures(1, reinterpret_cast<GLuint*>(&m_iTexHandle));
+  if (tex_handle_) {
+    glDeleteTextures(1, reinterpret_cast<GLuint*>(&tex_handle_));
   }
 }
 
 void RenderTarget_FramebufferObject::Create(
-    const RenderTargetParam& param, int& iTextureWidthOut,
-    int& iTextureHeightOut) {
-  m_Param = param;
+    const RenderTargetParam& param, int& texture_width_out,
+    int& texture_height_out) {
+  param_ = param;
 
   DebugFlushGLErrors();
 
   // Allocate OpenGL texture resource
-  glGenTextures(1, reinterpret_cast<GLuint*>(&m_iTexHandle));
-  ASSERT(m_iTexHandle != 0);
+  glGenTextures(1, reinterpret_cast<GLuint*>(&tex_handle_));
+  ASSERT(tex_handle_ != 0);
 
-  int iTextureWidth = power_of_two(param.iWidth);
-  int iTextureHeight = power_of_two(param.iHeight);
+  int texture_width = power_of_two(param.width_);
+  int texture_height = power_of_two(param.height_);
 
-  iTextureWidthOut = iTextureWidth;
-  iTextureHeightOut = iTextureHeight;
+  texture_width_out = texture_width;
+  texture_height_out = texture_height;
 
-  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(m_iTexHandle));
+  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(tex_handle_));
   GLenum internalformat;
-  GLenum type = param.bWithAlpha ? GL_RGBA : GL_RGB;
-  if (param.bFloat && GLEW_ARB_texture_float) {
-    internalformat = param.bWithAlpha ? GL_RGBA16F_ARB : GL_RGB16F_ARB;
+  GLenum type = param.with_alpha_ ? GL_RGBA : GL_RGB;
+  if (param.float_ && GLEW_ARB_texture_float) {
+    internalformat = param.with_alpha_ ? GL_RGBA16F_ARB : GL_RGB16F_ARB;
   } else {
-    internalformat = param.bWithAlpha ? GL_RGBA8 : GL_RGB8;
+    internalformat = param.with_alpha_ ? GL_RGBA8 : GL_RGB8;
   }
 
   glTexImage2D(
-      GL_TEXTURE_2D, 0, internalformat, iTextureWidth, iTextureHeight, 0, type,
+      GL_TEXTURE_2D, 0, internalformat, texture_width, texture_height, 0, type,
       GL_UNSIGNED_BYTE, nullptr);
   DebugAssertNoGLError();
 
@@ -2487,30 +2479,30 @@ void RenderTarget_FramebufferObject::Create(
   glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
   /* Create the framebuffer object. */
-  glGenFramebuffersEXT(1, reinterpret_cast<GLuint*>(&m_iFrameBufferHandle));
-  ASSERT(m_iFrameBufferHandle != 0);
+  glGenFramebuffersEXT(1, reinterpret_cast<GLuint*>(&frame_buffer_handle_));
+  ASSERT(frame_buffer_handle_ != 0);
 
   /* Attach the texture to it. */
   glBindFramebufferEXT(
-      GL_FRAMEBUFFER_EXT, static_cast<GLuint>(m_iFrameBufferHandle));
+      GL_FRAMEBUFFER_EXT, static_cast<GLuint>(frame_buffer_handle_));
   glFramebufferTexture2DEXT(
       GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D,
-      static_cast<GLuint>(m_iTexHandle), 0);
+      static_cast<GLuint>(tex_handle_), 0);
   DebugAssertNoGLError();
 
   /* Attach a depth buffer, if requested. */
-  if (param.bWithDepthBuffer) {
-    glGenRenderbuffersEXT(1, reinterpret_cast<GLuint*>(&m_iDepthBufferHandle));
-    ASSERT(m_iDepthBufferHandle != 0);
+  if (param.with_depth_buffer_) {
+    glGenRenderbuffersEXT(1, reinterpret_cast<GLuint*>(&depth_buffer_handle_));
+    ASSERT(depth_buffer_handle_ != 0);
 
     glBindRenderbufferEXT(
-        GL_RENDERBUFFER, static_cast<GLuint>(m_iDepthBufferHandle));
+        GL_RENDERBUFFER, static_cast<GLuint>(depth_buffer_handle_));
     glRenderbufferStorageEXT(
-        GL_RENDERBUFFER_EXT, GL_DEPTH_COMPONENT16, iTextureWidth,
-        iTextureHeight);
+        GL_RENDERBUFFER_EXT, GL_DEPTH_COMPONENT16, texture_width,
+        texture_height);
     glFramebufferRenderbufferEXT(
         GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, GL_RENDERBUFFER_EXT,
-        static_cast<GLuint>(m_iDepthBufferHandle));
+        static_cast<GLuint>(depth_buffer_handle_));
   }
 
   GLenum status = glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT);
@@ -2547,7 +2539,7 @@ void RenderTarget_FramebufferObject::Create(
 
 void RenderTarget_FramebufferObject::StartRenderingTo() {
   glBindFramebufferEXT(
-      GL_FRAMEBUFFER_EXT, static_cast<GLuint>(m_iFrameBufferHandle));
+      GL_FRAMEBUFFER_EXT, static_cast<GLuint>(frame_buffer_handle_));
 }
 
 void RenderTarget_FramebufferObject::FinishRenderingTo() {
@@ -2575,22 +2567,22 @@ bool RageDisplay_Legacy::SupportsFullscreenBorderlessWindow() const {
  */
 
 uintptr_t RageDisplay_Legacy::CreateRenderTarget(
-    const RenderTargetParam& param, int& iTextureWidthOut,
-    int& iTextureHeightOut) {
-  RenderTarget* pTarget;
+    const RenderTargetParam& param, int& texture_width_out,
+    int& texture_height_out) {
+  RenderTarget* target;
   if (GLEW_EXT_framebuffer_object) {
-    pTarget = new RenderTarget_FramebufferObject;
+    target = new RenderTarget_FramebufferObject;
   } else {
-    pTarget = g_pWind->CreateRenderTarget();
+    target = g_pWind->CreateRenderTarget();
   }
 
-  pTarget->Create(param, iTextureWidthOut, iTextureHeightOut);
+  target->Create(param, texture_width_out, texture_height_out);
 
-  uintptr_t iTexture = pTarget->GetTexture();
+  uintptr_t texture = target->GetTexture();
 
-  ASSERT(g_mapRenderTargets.find(iTexture) == g_mapRenderTargets.end());
-  g_mapRenderTargets[iTexture] = pTarget;
-  return iTexture;
+  ASSERT(g_mapRenderTargets.find(texture) == g_mapRenderTargets.end());
+  g_mapRenderTargets[texture] = target;
+  return texture;
 }
 
 uintptr_t RageDisplay_Legacy::GetRenderTarget() {
@@ -2605,8 +2597,8 @@ uintptr_t RageDisplay_Legacy::GetRenderTarget() {
 }
 
 void RageDisplay_Legacy::SetRenderTarget(
-    uintptr_t iTexture, bool bPreserveTexture) {
-  if (iTexture == 0) {
+    uintptr_t texture, bool preserve_texture) {
+  if (texture == 0) {
     g_bInvertY = false;
     glFrontFace(GL_CCW);
 
@@ -2614,9 +2606,9 @@ void RageDisplay_Legacy::SetRenderTarget(
     DISPLAY->CameraPopMatrix();
 
     /* Reset the viewport. */
-    int fWidth = g_pWind->GetActualVideoModeParams().windowWidth;
-    int fHeight = g_pWind->GetActualVideoModeParams().windowHeight;
-    glViewport(0, 0, fWidth, fHeight);
+    int width = g_pWind->GetActualVideoModeParams().window_width_;
+    int height = g_pWind->GetActualVideoModeParams().window_height_;
+    glViewport(0, 0, width, height);
 
     if (g_pCurrentRenderTarget) {
       g_pCurrentRenderTarget->FinishRenderingTo();
@@ -2631,17 +2623,17 @@ void RageDisplay_Legacy::SetRenderTarget(
   }
 
   /* Enable the new render target. */
-  ASSERT(g_mapRenderTargets.find(iTexture) != g_mapRenderTargets.end());
-  RenderTarget* pTarget = g_mapRenderTargets[iTexture];
-  pTarget->StartRenderingTo();
-  g_pCurrentRenderTarget = pTarget;
+  ASSERT(g_mapRenderTargets.find(texture) != g_mapRenderTargets.end());
+  RenderTarget* target = g_mapRenderTargets[texture];
+  target->StartRenderingTo();
+  g_pCurrentRenderTarget = target;
 
   /* Set the viewport to the size of the render target. */
-  glViewport(0, 0, pTarget->GetParam().iWidth, pTarget->GetParam().iHeight);
+  glViewport(0, 0, target->GetParam().width_, target->GetParam().height_);
 
   /* If this render target implementation flips Y, compensate.   Inverting will
    * switch the winding order. */
-  g_bInvertY = pTarget->InvertY();
+  g_bInvertY = target->InvertY();
   if (g_bInvertY) {
     glFrontFace(GL_CW);
   }
@@ -2659,64 +2651,16 @@ void RageDisplay_Legacy::SetRenderTarget(
   /* If bPreserveTexture is false, clear the render target.  Only clear the
    * depth buffer if the target has one; otherwise we're clearing the real depth
    * buffer. */
-  if (!bPreserveTexture) {
-    int iBit = GL_COLOR_BUFFER_BIT;
-    if (pTarget->GetParam().bWithDepthBuffer) {
-      iBit |= GL_DEPTH_BUFFER_BIT;
+  if (!preserve_texture) {
+    int bit = GL_COLOR_BUFFER_BIT;
+    if (target->GetParam().with_depth_buffer_) {
+      bit |= GL_DEPTH_BUFFER_BIT;
     }
-    glClear(iBit);
+    glClear(bit);
   }
 }
 
-void RageDisplay_Legacy::SetPolygonMode(PolygonMode pm) {
-  GLenum m;
-  switch (pm) {
-    case POLYGON_FILL:
-      m = GL_FILL;
-      break;
-    case POLYGON_LINE:
-      m = GL_LINE;
-      break;
-    default:
-      FAIL_M(ssprintf("Invalid PolygonMode: %i", pm));
-  }
-  glPolygonMode(GL_FRONT_AND_BACK, m);
-}
-
-void RageDisplay_Legacy::SetLineWidth(float fWidth) { glLineWidth(fWidth); }
-
-std::string RageDisplay_Legacy::GetTextureDiagnostics(
-    uintptr_t iTexture) const {
-  /*
-          s << (bGenerateMipMaps? "gluBuild2DMipmaps":"glTexImage2D");
-          s << "(format " << GLToString(glTexFormat) <<
-                          ", " << pImg->w << "x" <<  pImg->h <<
-                          ", format " << GLToString(iFormat) <<
-                          ", type " << GLToString(glImageType) <<
-                          ", pixfmt " << pixfmt <<
-                          ", imgpixfmt " << SurfacePixFmt <<
-                          ")";
-          LOG->Trace( "%s", s.str().c_str() );
-
-  glBindTexture( GL_TEXTURE_2D, iTexture );
-
-          GLint iWidth;
-          glGetTexLevelParameteriv( GL_TEXTURE_2D, 0, GLenum(GL_TEXTURE_WIDTH),
-  (GLint *) &iWidth ); GLint iHeight; glGetTexLevelParameteriv( GL_TEXTURE_2D,
-  0, GLenum(GL_TEXTURE_HEIGHT), (GLint *) &iHeight ); GLint iFormat;
-          glGetTexLevelParameteriv( GL_TEXTURE_2D, 0,
-  GLenum(GL_TEXTURE_INTERNAL_FORMAT), (GLint *) &iFormat );
-
-          GL_CHECK_ERROR( "glGetTexLevelParameteriv(GL_TEXTURE_INTERNAL_FORMAT)"
-  ); if (iFormat != glTexFormat)
-          {
-                  sError = ssprintf( "Expected format %s, got %s instead",
-                                  GLToString(glTexFormat).c_str(),
-  GLToString(iFormat).c_str() ); break;
-          }
-*/
-  return std::string();
-}
+void RageDisplay_Legacy::SetLineWidth(float width) { glLineWidth(width); }
 
 /*
  * XXX: Things like this only have to be set once per context - making
@@ -2747,7 +2691,7 @@ void RageDisplay_Legacy::SetAlphaTest(bool b) {
  * implementations neglect GL_UNSIGNED_SHORT_*_REV.
  */
 bool RageDisplay_Legacy::SupportsSurfaceFormat(RagePixelFormat pixfmt) {
-  switch (g_GLPixFmtInfo[pixfmt].type) {
+  switch (g_GLPixFmtInfo[pixfmt].type_) {
     case GL_UNSIGNED_SHORT_1_5_5_5_REV:
       return GLEW_EXT_bgra && g_bReversePackedPixelsWorks;
     default:
@@ -2756,15 +2700,15 @@ bool RageDisplay_Legacy::SupportsSurfaceFormat(RagePixelFormat pixfmt) {
 }
 
 bool RageDisplay_Legacy::SupportsTextureFormat(
-    RagePixelFormat pixfmt, bool bRealtime) {
+    RagePixelFormat pixfmt, bool realtime) {
   /* If we support a pixfmt for texture formats but not for surface formats,
    * then we'll have to convert the texture to a supported surface format before
    * uploading. This is too slow for dynamic textures. */
-  if (bRealtime && !SupportsSurfaceFormat(pixfmt)) {
+  if (realtime && !SupportsSurfaceFormat(pixfmt)) {
     return false;
   }
 
-  switch (g_GLPixFmtInfo[pixfmt].format) {
+  switch (g_GLPixFmtInfo[pixfmt].format_) {
     case GL_COLOR_INDEX:
       return glColorTableEXT && glGetColorTableParameterivEXT;
     case GL_BGR:
@@ -2796,8 +2740,6 @@ void RageDisplay_Legacy::SetSphereEnvironmentMapping(TextureUnit tu, bool b) {
     glDisable(GL_TEXTURE_GEN_T);
   }
 }
-
-GLint iCelTexture1, iCelTexture2 = 0;
 
 void RageDisplay_Legacy::SetCelShaded(int stage) {
   if (!GLEW_ARB_fragment_program && !GL_ARB_shading_language_100) {

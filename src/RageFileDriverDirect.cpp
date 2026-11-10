@@ -1,5 +1,7 @@
 #include "RageFileDriverDirect.h"
 
+#include <fcntl.h>
+
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
@@ -15,10 +17,6 @@
 #include "RageUtil_FileDB.h"
 #include "global.h"
 
-#if defined(HAVE_FCNTL_H)
-#include <fcntl.h>
-#endif
-
 #if defined(_WIN32)
 // clang-format off
 #include <windows.h>
@@ -32,157 +30,158 @@
 /* Direct filesystem access: */
 static struct FileDriverEntry_DIR : public FileDriverEntry {
   FileDriverEntry_DIR() : FileDriverEntry("DIR") {}
-  RageFileDriver* Create(const std::string& sRoot) const {
-    return new RageFileDriverDirect(sRoot);
+  RageFileDriver* Create(const std::string& root) const {
+    return new RageFileDriverDirect(root);
   }
 } const g_RegisterDriver;
 
 /* Direct read-only filesystem access: */
 static struct FileDriverEntry_DIRRO : public FileDriverEntry {
   FileDriverEntry_DIRRO() : FileDriverEntry("DIRRO") {}
-  RageFileDriver* Create(const std::string& sRoot) const {
-    return new RageFileDriverDirectReadOnly(sRoot);
+  RageFileDriver* Create(const std::string& root) const {
+    return new RageFileDriverDirectReadOnly(root);
   }
 } const g_RegisterDriver2;
 
-RageFileDriverDirect::RageFileDriverDirect(const std::string& sRoot)
-    : RageFileDriver(new DirectFilenameDB(sRoot)) {
-  Remount(sRoot);
+RageFileDriverDirect::RageFileDriverDirect(const std::string& root)
+    : RageFileDriver(new DirectFilenameDB(root)) {
+  Remount(root);
 }
 
-static std::string MakeTempFilename(const std::string& sPath) {
+static std::string MakeTempFilename(const std::string& path) {
   /* "Foo/bar/baz" -> "Foo/bar/new.baz.new".  Both prepend and append: we don't
    * want a wildcard search for the filename to match (foo.txt.new matches
    * foo.txt*), and we don't want to have the same extension (so "new.foo.sm"
    * doesn't show up in *.sm). */
-  return Dirname(sPath) + "new." + Basename(sPath) + ".new";
+  return Dirname(path) + "new." + Basename(path) + ".new";
 }
 
 static RageFileObjDirect* MakeFileObjDirect(
-    std::string sPath, int iMode, int& iError) {
-  int iFD;
-  if (iMode & RageFile::READ) {
-    iFD = DoOpen(sPath.c_str(), O_BINARY | O_RDONLY, 0666);
+    std::string path, int mode, int& error) {
+  int fd;
+  if (mode & RageFile::READ) {
+    fd = DoOpen(path.c_str(), O_BINARY | O_RDONLY, 0666);
 
     /* XXX: Windows returns EACCES if we try to open a file on a CDROM that
      * isn't ready, instead of something like ENODEV.  We want to return that
      * case as ENOENT, but we can't distinguish it from file permission errors.
      */
   } else {
-    std::string sOut;
-    if (iMode & RageFile::STREAMED) {
-      sOut = sPath;
+    std::string out;
+    if (mode & RageFile::STREAMED) {
+      out = path;
     } else {
-      sOut = MakeTempFilename(sPath);
+      out = MakeTempFilename(path);
     }
 
     /* Open a temporary file for writing. */
-    iFD = DoOpen(sOut.c_str(), O_BINARY | O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    fd = DoOpen(out.c_str(), O_BINARY | O_WRONLY | O_CREAT | O_TRUNC, 0666);
   }
 
-  if (iFD == -1) {
-    iError = errno;
+  if (fd == -1) {
+    error = errno;
     return nullptr;
   }
 
 #if defined(UNIX)
   struct stat st;
-  if (fstat(iFD, &st) != -1 && (st.st_mode & S_IFDIR)) {
-    iError = EISDIR;
-    close(iFD);
+  if (fstat(fd, &st) != -1 && (st.st_mode & S_IFDIR)) {
+    error = EISDIR;
+    close(fd);
     return nullptr;
   }
 #endif
 
-  return new RageFileObjDirect(sPath, iFD, iMode);
+  return new RageFileObjDirect(path, fd, mode);
 }
 
 RageFileBasic* RageFileDriverDirect::Open(
-    const std::string& sPath_, int iMode, int& iError) {
-  if (m_sRoot == "(empty)") {
-    iError = (iMode & RageFile::WRITE) ? EROFS : ENOENT;
+    const std::string& raw_path, int mode, int& error) {
+  if (root_ == "(empty)") {
+    error = (mode & RageFile::WRITE) ? EROFS : ENOENT;
     return nullptr;
   }
 
-  std::string sPath = sPath_;
-  ASSERT(sPath.size() && sPath[0] == '/');
+  std::string path = raw_path;
+  ASSERT(path.size() && path[0] == '/');
 
   /* This partially resolves.  For example, if "abc/def" exists, and we're
    * opening "ABC/DEF/GHI/jkl/mno", this will resolve it to
    * "abc/def/GHI/jkl/mno"; we'll create the missing parts below. */
-  FDB->ResolvePath(sPath);
+  fdb_->ResolvePath(path);
 
-  if (iMode & RageFile::WRITE) {
-    const std::string dir = Dirname(sPath);
+  if (mode & RageFile::WRITE) {
+    const std::string dir = Dirname(path);
     if (this->GetFileType(dir) != RageFileManager::TYPE_DIR) {
-      CreateDirectories(m_sRoot + dir);
+      if (CreateDirectories(root_ + dir)) {
+        fdb_->AddFile(dir, 0, 0);
+      }
     }
   }
 
-  return MakeFileObjDirect(m_sRoot + sPath, iMode, iError);
+  return MakeFileObjDirect(root_ + path, mode, error);
 }
 
 bool RageFileDriverDirect::Move(
-    const std::string& sOldPath_, const std::string& sNewPath_) {
-  if (m_sRoot == "(empty)") {
+    const std::string& raw_old_path, const std::string& raw_new_path) {
+  if (root_ == "(empty)") {
     return false;
   }
 
-  std::string sOldPath = sOldPath_;
-  std::string sNewPath = sNewPath_;
-  FDB->ResolvePath(sOldPath);
-  FDB->ResolvePath(sNewPath);
+  std::string old_path = raw_old_path;
+  std::string new_path = raw_new_path;
+  fdb_->ResolvePath(old_path);
+  fdb_->ResolvePath(new_path);
 
-  if (this->GetFileType(sOldPath) == RageFileManager::TYPE_NONE) {
+  if (this->GetFileType(old_path) == RageFileManager::TYPE_NONE) {
     return false;
   }
 
   {
-    const std::string sDir = Dirname(sNewPath);
-    CreateDirectories(m_sRoot + sDir);
+    const std::string dir = Dirname(new_path);
+    CreateDirectories(root_ + dir);
   }
-  int size = FDB->GetFileSize(sOldPath);
-  int hash = FDB->GetFileHash(sOldPath);
+  int size = fdb_->GetFileSize(old_path);
+  int hash = fdb_->GetFileHash(old_path);
   TRACE(ssprintf(
-      "rename \"%s\" -> \"%s\"", (m_sRoot + sOldPath).c_str(),
-      (m_sRoot + sNewPath).c_str()));
-  if (DoRename((m_sRoot + sOldPath).c_str(), (m_sRoot + sNewPath).c_str()) ==
-      -1) {
+      "rename \"%s\" -> \"%s\"", (root_ + old_path).c_str(),
+      (root_ + new_path).c_str()));
+  if (DoRename((root_ + old_path).c_str(), (root_ + new_path).c_str()) == -1) {
     WARN(ssprintf(
-        "rename(%s,%s) failed: %s", (m_sRoot + sOldPath).c_str(),
-        (m_sRoot + sNewPath).c_str(), strerror(errno)));
+        "rename(%s,%s) failed: %s", (root_ + old_path).c_str(),
+        (root_ + new_path).c_str(), strerror(errno)));
     return false;
   }
 
-  FDB->DelFile(sOldPath);
-  FDB->AddFile(sNewPath, size, hash, nullptr);
+  fdb_->DelFile(old_path);
+  fdb_->AddFile(new_path, size, hash, nullptr);
   return true;
 }
 
-bool RageFileDriverDirect::Remove(const std::string& sPath_) {
-  if (m_sRoot == "(empty)") {
+bool RageFileDriverDirect::Remove(const std::string& raw_path) {
+  if (root_ == "(empty)") {
     return false;
   }
 
-  std::string sPath = sPath_;
-  FDB->ResolvePath(sPath);
+  std::string path = raw_path;
+  fdb_->ResolvePath(path);
 
-  RageFileManager::FileType type = this->GetFileType(sPath);
+  RageFileManager::FileType type = this->GetFileType(path);
   switch (type) {
     case RageFileManager::TYPE_FILE:
-      if (DoRemove((m_sRoot + sPath).c_str()) == -1) {
-        WARN("remove failed: " + sPath);
+      if (DoRemove((root_ + path).c_str()) == -1) {
+        WARN("remove failed: " + path);
         return false;
       }
-      FDB->DelFile(sPath);
+      fdb_->DelFile(path);
       return true;
 
     case RageFileManager::TYPE_DIR:
-      if (DoRmdir((m_sRoot + sPath).c_str()) == -1) {
-        WARN("rmdir failed: " + sPath);
+      if (DoRmdir((root_ + path).c_str()) == -1) {
+        WARN("rmdir failed: " + path);
         return false;
       }
-      FDB->DelFile(sPath);
+      fdb_->DelFile(path);
       return true;
 
     case RageFileManager::TYPE_NONE:
@@ -195,26 +194,26 @@ bool RageFileDriverDirect::Remove(const std::string& sPath_) {
 }
 
 RageFileObjDirect* RageFileObjDirect::Copy() const {
-  int iErr;
-  RageFileObjDirect* ret = MakeFileObjDirect(m_sPath, m_iMode, iErr);
+  int err;
+  RageFileObjDirect* ret = MakeFileObjDirect(path_, mode_, err);
 
   if (ret == nullptr) {
     RageException::Throw(
-        "Couldn't reopen \"%s\": %s", m_sPath.c_str(), strerror(iErr));
+        "Couldn't reopen \"%s\": %s", path_.c_str(), strerror(err));
   }
 
-  ret->Seek((int)DoLseek(m_iFD, 0, SEEK_CUR));
+  ret->Seek((int)DoLseek(fd_, 0, SEEK_CUR));
 
   return ret;
 }
 
-bool RageFileDriverDirect::Remount(const std::string& sPath) {
-  m_sRoot = sPath;
-  ((DirectFilenameDB*)FDB)->SetRoot(sPath);
+bool RageFileDriverDirect::Remount(const std::string& path) {
+  root_ = path;
+  ((DirectFilenameDB*)fdb_)->SetRoot(path);
 
   /* If the root path doesn't exist, create it. */
-  if (m_sRoot != "(empty)") {
-    CreateDirectories(m_sRoot);
+  if (root_ != "(empty)") {
+    CreateDirectories(root_);
   }
 
   return true;
@@ -222,16 +221,16 @@ bool RageFileDriverDirect::Remount(const std::string& sPath) {
 
 /* The DIRRO driver is just like DIR, except writes are disallowed. */
 RageFileDriverDirectReadOnly::RageFileDriverDirectReadOnly(
-    const std::string& sRoot)
-    : RageFileDriverDirect(sRoot) {}
+    const std::string& root)
+    : RageFileDriverDirect(root) {}
 RageFileBasic* RageFileDriverDirectReadOnly::Open(
-    const std::string& sPath, int iMode, int& iError) {
-  if (iMode & RageFile::WRITE) {
-    iError = ERROR_WRITING_NOT_SUPPORTED;
+    const std::string& path, int mode, int& error) {
+  if (mode & RageFile::WRITE) {
+    error = ERROR_WRITING_NOT_SUPPORTED;
     return nullptr;
   }
 
-  return RageFileDriverDirect::Open(sPath, iMode, iError);
+  return RageFileDriverDirect::Open(path, mode, error);
 }
 bool RageFileDriverDirectReadOnly::Move(
     const std::string& /* sOldPath */, const std::string& /* sNewPath */) {
@@ -243,30 +242,30 @@ bool RageFileDriverDirectReadOnly::Remove(const std::string& /* sPath */) {
 
 static const unsigned int BUFSIZE = 1024 * 64;
 RageFileObjDirect::RageFileObjDirect(
-    const std::string& sPath, int iFD, int iMode) {
-  m_sPath = sPath;
-  m_iFD = iFD;
-  m_bWriteFailed = false;
-  m_iMode = iMode;
-  ASSERT(m_iFD != -1);
+    const std::string& path, int fd, int mode) {
+  path_ = path;
+  fd_ = fd;
+  write_failed_ = false;
+  mode_ = mode;
+  ASSERT(fd_ != -1);
 
-  if (m_iMode & RageFile::WRITE) {
+  if (mode_ & RageFile::WRITE) {
     this->EnableWriteBuffering(BUFSIZE);
   }
 }
 
 namespace {
 #if !defined(_WIN32)
-bool FlushDir(std::string sPath, std::string& sError) {
+bool FlushDir(std::string path, std::string& error) {
   /* Wait for the directory to be flushed. */
-  int dirfd = open(sPath.c_str(), O_RDONLY);
+  int dirfd = open(path.c_str(), O_RDONLY);
   if (dirfd == -1) {
-    sError = strerror(errno);
+    error = strerror(errno);
     return false;
   }
 
   if (fsync(dirfd) == -1) {
-    sError = strerror(errno);
+    error = strerror(errno);
     close(dirfd);
     return false;
   }
@@ -282,7 +281,7 @@ bool FlushDir(std::string /* sPath */, std::string& /* sError */) {
 }  // namespace
 
 bool RageFileObjDirect::FinalFlush() {
-  if (!(m_iMode & RageFile::WRITE)) {
+  if (!(mode_ & RageFile::WRITE)) {
     return true;
   }
 
@@ -292,24 +291,24 @@ bool RageFileObjDirect::FinalFlush() {
   }
 
   /* Only do the rest of the flushes if SLOW_FLUSH is enabled. */
-  if (!(m_iMode & RageFile::SLOW_FLUSH)) {
+  if (!(mode_ & RageFile::SLOW_FLUSH)) {
     return true;
   }
 
   /* Force a kernel buffer flush. */
-  if (fsync(m_iFD) == -1) {
+  if (fsync(fd_) == -1) {
     WARN(ssprintf(
-        "Error synchronizing %s: %s", this->m_sPath.c_str(), strerror(errno)));
+        "Error synchronizing %s: %s", this->path_.c_str(), strerror(errno)));
     SetError(strerror(errno));
     return false;
   }
 
-  std::string sError;
-  if (!FlushDir(Dirname(m_sPath), sError)) {
+  std::string error;
+  if (!FlushDir(Dirname(path_), error)) {
     WARN(ssprintf(
-        "Error synchronizing fsync(%s dir): %s", this->m_sPath.c_str(),
-        sError.c_str()));
-    SetError(sError);
+        "Error synchronizing fsync(%s dir): %s", this->path_.c_str(),
+        error.c_str()));
+    SetError(error);
     return false;
   }
 
@@ -317,18 +316,18 @@ bool RageFileObjDirect::FinalFlush() {
 }
 
 RageFileObjDirect::~RageFileObjDirect() {
-  bool bFailed = !FinalFlush();
+  bool failed = !FinalFlush();
 
-  if (m_iFD != -1) {
-    if (DoClose(m_iFD) == -1) {
+  if (fd_ != -1) {
+    if (DoClose(fd_) == -1) {
       WARN(ssprintf(
-          "Error closing %s: %s", this->m_sPath.c_str(), strerror(errno)));
+          "Error closing %s: %s", this->path_.c_str(), strerror(errno)));
       SetError(strerror(errno));
-      bFailed = true;
+      failed = true;
     }
   }
 
-  if (!(m_iMode & RageFile::WRITE) || (m_iMode & RageFile::STREAMED)) {
+  if (!(mode_ & RageFile::WRITE) || (mode_ & RageFile::STREAMED)) {
     return;
   }
 
@@ -336,7 +335,7 @@ RageFileObjDirect::~RageFileObjDirect() {
    * Rename the temporary file over the real path. */
 
   do {
-    if (bFailed || WriteFailed()) {
+    if (failed || WriteFailed()) {
       break;
     }
 
@@ -346,38 +345,38 @@ RageFileObjDirect::~RageFileObjDirect() {
      * intermediate state a JFS might restore the file we're writing (in the
      * case of a crash/powerdown) to an empty or partial file. */
 
-    std::string sOldPath = MakeTempFilename(m_sPath);
-    std::string sNewPath = m_sPath;
+    std::string old_path = MakeTempFilename(path_);
+    std::string new_path = path_;
 
 #if defined(_WIN32)
-    if (WinMoveFile(DoPathReplace(sOldPath), DoPathReplace(sNewPath))) {
+    if (WinMoveFile(DoPathReplace(old_path), DoPathReplace(new_path))) {
       return;
     }
 
     /* We failed. */
     int err = GetLastError();
     const std::string error = werr_ssprintf(
-        err, "Error renaming \"%s\" to \"%s\"", sOldPath.c_str(),
-        sNewPath.c_str());
+        err, "Error renaming \"%s\" to \"%s\"", old_path.c_str(),
+        new_path.c_str());
     WARN(ssprintf("%s", error.c_str()));
     SetError(error);
     break;
 #else
-    if (rename(sOldPath.c_str(), sNewPath.c_str()) == -1) {
+    if (rename(old_path.c_str(), new_path.c_str()) == -1) {
       WARN(ssprintf(
-          "Error renaming \"%s\" to \"%s\": %s", sOldPath.c_str(),
-          sNewPath.c_str(), strerror(errno)));
+          "Error renaming \"%s\" to \"%s\": %s", old_path.c_str(),
+          new_path.c_str(), strerror(errno)));
       SetError(strerror(errno));
       break;
     }
 
-    if (m_iMode & RageFile::SLOW_FLUSH) {
-      std::string sError;
-      if (!FlushDir(Dirname(m_sPath), sError)) {
+    if (mode_ & RageFile::SLOW_FLUSH) {
+      std::string error;
+      if (!FlushDir(Dirname(path_), error)) {
         WARN(ssprintf(
-            "Error synchronizing fsync(%s dir): %s", this->m_sPath.c_str(),
-            sError.c_str()));
-        SetError(sError);
+            "Error synchronizing fsync(%s dir): %s", this->path_.c_str(),
+            error.c_str()));
+        SetError(error);
       }
     }
 
@@ -387,27 +386,27 @@ RageFileObjDirect::~RageFileObjDirect() {
   } while (0);
 
   // The write or the rename failed. Delete the incomplete temporary file.
-  DoRemove(MakeTempFilename(m_sPath).c_str());
+  DoRemove(MakeTempFilename(path_).c_str());
 }
 
-int RageFileObjDirect::ReadInternal(void* pBuf, size_t iBytes) {
-  int iRet = DoRead(m_iFD, pBuf, iBytes);
-  if (iRet == -1) {
+int RageFileObjDirect::ReadInternal(void* buf, size_t bytes) {
+  int ret = DoRead(fd_, buf, bytes);
+  if (ret == -1) {
     SetError(strerror(errno));
     return -1;
   }
 
-  return iRet;
+  return ret;
 }
 
 // write(), but retry a couple times on EINTR.
-static int RetriedWrite(int iFD, const void* pBuf, size_t iCount) {
-  int iTries = 3, iRet;
+static int RetriedWrite(int fd, const void* buf, size_t count) {
+  int tries = 3, ret;
   do {
-    iRet = DoWrite(iFD, pBuf, iCount);
-  } while (iRet == -1 && errno == EINTR && iTries--);
+    ret = DoWrite(fd, buf, count);
+  } while (ret == -1 && errno == EINTR && tries--);
 
-  return iRet;
+  return ret;
 }
 
 int RageFileObjDirect::FlushInternal() {
@@ -419,7 +418,7 @@ int RageFileObjDirect::FlushInternal() {
   return 0;
 }
 
-int RageFileObjDirect::WriteInternal(const void* pBuf, size_t iBytes) {
+int RageFileObjDirect::WriteInternal(const void* buf, size_t bytes) {
   if (WriteFailed()) {
     SetError("previous write failed");
     return -1;
@@ -427,31 +426,30 @@ int RageFileObjDirect::WriteInternal(const void* pBuf, size_t iBytes) {
 
   /* The buffer is cleared. If we still don't have space, it's bigger than
    * the buffer size, so just write it directly. */
-  int iRet = RetriedWrite(m_iFD, pBuf, iBytes);
-  if (iRet == -1) {
+  int ret = RetriedWrite(fd_, buf, bytes);
+  if (ret == -1) {
     SetError(strerror(errno));
-    m_bWriteFailed = true;
+    write_failed_ = true;
     return -1;
   }
-  return iBytes;
+  return bytes;
 }
 
-int RageFileObjDirect::SeekInternal(int iOffset) {
-  return (int)DoLseek(m_iFD, iOffset, SEEK_SET);
+int RageFileObjDirect::SeekInternal(int offset) {
+  return (int)DoLseek(fd_, offset, SEEK_SET);
 }
 
 int RageFileObjDirect::GetFileSize() const {
-  const int iOldPos = (int)DoLseek(m_iFD, 0, SEEK_CUR);
+  const int old_pos = (int)DoLseek(fd_, 0, SEEK_CUR);
   ASSERT_M(
-      iOldPos != -1, ssprintf("\"%s\": %s", m_sPath.c_str(), strerror(errno)));
-  const int iRet = (int)DoLseek(m_iFD, 0, SEEK_END);
-  ASSERT_M(
-      iRet != -1, ssprintf("\"%s\": %s", m_sPath.c_str(), strerror(errno)));
-  DoLseek(m_iFD, iOldPos, SEEK_SET);
-  return iRet;
+      old_pos != -1, ssprintf("\"%s\": %s", path_.c_str(), strerror(errno)));
+  const int ret = (int)DoLseek(fd_, 0, SEEK_END);
+  ASSERT_M(ret != -1, ssprintf("\"%s\": %s", path_.c_str(), strerror(errno)));
+  DoLseek(fd_, old_pos, SEEK_SET);
+  return ret;
 }
 
-int RageFileObjDirect::GetFD() { return m_iFD; }
+int RageFileObjDirect::GetFD() { return fd_; }
 
 /*
  * Copyright (c) 2003-2004 Glenn Maynard, Chris Danford

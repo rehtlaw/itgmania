@@ -17,18 +17,18 @@ class RageModelGeometry {
   virtual ~RageModelGeometry();
 
   void LoadMilkshapeAscii(
-      const std::string& sMilkshapeAsciiFile, bool bNeedsNormals);
+      const std::string& milkshape_ascii_file, bool needs_normals);
   void OptimizeBones();
-  void MergeMeshes(int iFromIndex, int iToIndex);
+  void MergeMeshes(int from_index, int to_index);
   bool HasAnyPerVertexBones() const;
 
-  int m_iRefCount;
+  int ref_count_;
 
-  std::vector<msMesh> m_Meshes;
-  RageCompiledGeometry* m_pCompiledGeometry;  // video memory copy of geometry
-                                              // shared by all meshes
+  std::vector<msMesh> meshes_;
+  RageCompiledGeometry* compiled_geometry_;  // video memory copy of geometry
+                                             // shared by all meshes
 
-  RageVector3 m_vMins, m_vMaxs;
+  RageVector3 mins_, maxs_;
 };
 
 #endif

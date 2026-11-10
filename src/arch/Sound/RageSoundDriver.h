@@ -2,6 +2,7 @@
 #define RAGE_SOUND_DRIVER
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -19,8 +20,8 @@ static const int samples_per_block = 512;
 class RageSoundDriver : public RageDriver {
  public:
   /* Pass an empty string to get the default sound driver list. */
-  static RageSoundDriver* Create(const std::string& sDrivers);
-  static DriverList m_pDriverList;
+  static RageSoundDriver* Create(const std::string& drivers);
+  static DriverList driver_list_;
   static std::vector<std::string> GetSoundDriverList();
 
   friend class RageSoundManager;
@@ -34,24 +35,27 @@ class RageSoundDriver : public RageDriver {
   /* A RageSound calls this to request to be played.
    * XXX: define what we should do when it can't be played (eg. out of
    * channels) */
-  void StartMixing(RageSoundBase* pSound);
+  void StartMixing(RageSoundBase* sound);
 
   /* A RageSound calls this to request it not be played.  When this function
    * returns, snd is no longer valid; ensure no running threads are still
    * accessing it before returning.  This must handle gracefully the case where
    * snd was not actually being played, though it may print a warning. */
-  void StopMixing(RageSoundBase* pSound);
+  void StopMixing(RageSoundBase* sound);
 
   /* Pause or unpause the given sound.  If the sound was stopped (not paused),
    * return false and do nothing; otherwise return true and pause or unpause
    * the sound.  Unlike StopMixing, pausing and unpause a sound will not lose
    * any buffered sound (but will not release any resources associated with
    * playing the sound, either). */
-  bool PauseMixing(RageSoundBase* pSound, bool bStop);
+  bool PauseMixing(RageSoundBase* sound, bool stop);
 
-  /* Get the current hardware frame position, in the same time base as passed to
-   * RageSound::CommitPlayingPosition. */
-  int64_t GetHardwareFrame(RageTimer* pTimer) const;
+  /* Return the current source frame that is audible for the given sound. */
+  bool GetPlayingPosition(
+      const RageSoundBase* sound, int& source_frame,
+      RageTimer* timer = nullptr);
+
+  int64_t GetHardwareFrame(RageTimer* timer) const;
   virtual int64_t GetPosition() const = 0;
 
   /* When a sound is finished playing (GetDataToPlay returns 0) and the sound
@@ -97,23 +101,34 @@ class RageSoundDriver : public RageDriver {
    * access, and is safe to call from a realtime thread.
    */
   void Mix(
-      int16_t* pBuf, int iFrames, int64_t iFrameNumber, int64_t iCurrentFrame);
-  void Mix(
-      float* pBuf, int iFrames, int64_t iFrameNumber, int64_t iCurrentFrame);
+      int16_t* buf, int frames, int64_t frame_number, int64_t current_frame);
+  void Mix(float* buf, int frames, int64_t frame_number, int64_t current_frame);
 
   void MixDeinterlaced(
-      float** pBufs, int iChannels, int iFrames, int64_t iFrameNumber,
-      int64_t iCurrentFrame);
+      float** bufs, int num_channels, int frames, int64_t frame_number,
+      int64_t current_frame);
 
  private:
+  struct MixingPositionInfo {
+    int64_t source_frame_;
+    int frames_;
+    float source_to_stream_ratio_;
+    int frames_consumed_;
+    MixingPositionInfo()
+        : source_frame_(0),
+          frames_(0),
+          source_to_stream_ratio_(1.0f),
+          frames_consumed_(0) {}
+  };
+
   /* This mutex is used for serializing with the decoder thread.  Locking this
    * mutex can take a while. */
-  RageMutex m_Mutex;
+  RageMutex mutex_;
 
   /* This mutex locks all sounds[] which are "available".  (Other sound may
    * safely be accessed, and sounds may be set to available, without locking
    * this.) */
-  RageMutex m_SoundListMutex;
+  RageMutex sound_list_mutex_;
 
   /*
    * Thread safety and state transitions:
@@ -148,7 +163,7 @@ class RageSoundDriver : public RageDriver {
    * next iteration.
    *
    * The only state change made by the decoding thread is on EOF: the state is
-   * changed from PLAYING to STOPPING.  This is done while m_Mutex is held, to
+   * changed from PLAYING to STOPPING.  This is done while mutex_ is held, to
    * prevent races with other threads.
    *
    * The only state change made by the mixing thread is from HALTING to STOPPED.
@@ -160,32 +175,42 @@ class RageSoundDriver : public RageDriver {
    * thread.
    */
   struct sound_block {
-    float m_Buffer[samples_per_block];
-    float* m_BufferNext;   // beginning of the unread data
-    int m_FramesInBuffer;  // total number of frames at m_BufferNext
-    int64_t m_iPosition;   // stream frame of m_BufferNext
+    float buffer_[samples_per_block];
+    float* buffer_next_;    // beginning of the unread data
+    int frames_in_buffer_;  // total number of frames at buffer_next_
+    // A span is one contiguous decoded segment with a known source-frame
+    // range. The mixer uses these spans to map hardware playback time back to
+    // the original sound position, even when one buffer contains several cuts.
+    MixingPositionInfo position_spans_[samples_per_block];
+    int position_span_count_;
+    int current_position_span_;
     sound_block()
-        : m_BufferNext(m_Buffer), m_FramesInBuffer(0), m_iPosition(0) {}
+        : buffer_next_(buffer_),
+          frames_in_buffer_(0),
+          position_span_count_(0),
+          current_position_span_(0) {}
   };
 
   struct Sound {
     Sound();
-    void Allocate(int iFrames);
+    void Allocate(int frames);
     void Deallocate();
 
-    RageSoundBase* m_pSound;
-    RageTimer m_StartTime;
-    CircBuf<sound_block> m_Buffer;
+    RageSoundBase* sound_;
+    RageTimer start_time_;
+    CircBuf<sound_block> buffer_;
 
-    bool m_bPaused;
+    bool paused_;
 
-    struct QueuedPosMap {
-      int iFrames;
-      int64_t iStreamFrame;
-      int64_t iHardwareFrame;
+    struct PlaybackPositionInfo {
+      int frames_;
+      int64_t hardware_frame_;
+      int64_t source_frame_;
+      float source_to_stream_ratio_;
     };
 
-    CircBuf<QueuedPosMap> m_PosMapQueue;
+    CircBuf<PlaybackPositionInfo> mixed_position_queue_;
+    std::deque<PlaybackPositionInfo> playback_history_;
 
     enum {
       AVAILABLE,
@@ -199,34 +224,37 @@ class RageSoundDriver : public RageDriver {
 
       HALTING, /* stop immediately */
       PLAYING
-    } m_State;
+    } state_;
   };
 
   /* List of currently playing sounds: XXX no vector */
-  Sound m_Sounds[32];
+  Sound sounds_[32];
 
-  int64_t ClampHardwareFrame(int64_t iHardwareFrame) const;
-  mutable int64_t m_iMaxHardwareFrame;
-  mutable int64_t m_iVMaxHardwareFrame;
+  int64_t ClampHardwareFrame(int64_t hardware_frame) const;
+  mutable int64_t max_hardware_frame_;
 
-  bool m_bShutdownDecodeThread;
+  bool shutdown_decode_thread_;
 
   static int DecodeThread_start(void* p);
   void DecodeThread();
   RageSoundMixBuffer& MixIntoBuffer(
-      int iFrames, int64_t iFrameNumber, int64_t iCurrentFrame);
-  RageThread m_DecodeThread;
+      int frames, int64_t frame_number, int64_t current_frame);
+  RageThread decode_thread_;
 
+  void PlaybackQueueDrain(Sound& s);
+  void PlaybackHistoryCleanup(Sound& s, int64_t current_hardware_frame);
+  bool GetSourceFrameForHardwareFrame(
+      const Sound& s, int64_t hardware_frame, int& source_frame) const;
   int GetDataForSound(Sound& s);
 };
 
 // Can't use Create##name because many of these have -sw suffixes.
 #define REGISTER_SOUND_DRIVER_CLASS2(name, x) \
   static RegisterRageDriver register_##x(     \
-      &RageSoundDriver::m_pDriverList, #name, \
+      &RageSoundDriver::driver_list_, name,   \
       CreateClass<RageSoundDriver_##x, RageDriver>)
 #define REGISTER_SOUND_DRIVER_CLASS(name) \
-  REGISTER_SOUND_DRIVER_CLASS2(name, name)
+  REGISTER_SOUND_DRIVER_CLASS2(#name, name)
 
 /*
  * (c) 2002-2004 Glenn Maynard

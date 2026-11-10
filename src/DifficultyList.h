@@ -21,15 +21,11 @@ class StepsDisplayList : public ActorFrame {
   StepsDisplayList();
   virtual ~StepsDisplayList();
   virtual StepsDisplayList* Copy() const;
-  virtual void LoadFromNode(const XNode* pNode);
+  virtual void LoadFromNode(const XNode* node);
 
   void HandleMessage(const Message& msg);
 
   void SetFromGameState();
-  void TweenOnScreen();
-  void TweenOffScreen();
-  void Hide();
-  void Show();
 
   // Lua
   void PushSelf(lua_State* L);
@@ -38,40 +34,37 @@ class StepsDisplayList : public ActorFrame {
   void UpdatePositions();
   void PositionItems();
   int GetCurrentRowIndex(PlayerNumber pn) const;
-  void HideRows();
 
   ThemeMetric<float> ITEMS_SPACING_Y;
   ThemeMetric<int> NUM_SHOWN_ITEMS;
-  ThemeMetric<bool> CAPITALIZE_DIFFICULTY_NAMES;
   ThemeMetric<apActorCommands> MOVE_COMMAND;
 
-  AutoActor m_Cursors[NUM_PLAYERS];
-  ActorFrame m_CursorFrames[NUM_PLAYERS];  // contains Cursor so that color can
+  AutoActor cursors_[NUM_PLAYERS];
+  ActorFrame cursor_frames_[NUM_PLAYERS];  // contains Cursor so that color can
                                            // fade independent of other tweens
 
   struct Line {
-    StepsDisplay m_Meter;
+    StepsDisplay meter_;
   };
-  std::vector<Line> m_Lines;
+  std::vector<Line> lines_;
 
-  const Song* m_CurSong;
-  bool m_bShown;
+  bool shown_;
 
   struct Row {
     Row() {
-      m_Steps = nullptr;
-      m_dc = Difficulty_Invalid;
-      m_fY = 0;
-      m_bHidden = false;
+      steps_ = nullptr;
+      dc_ = Difficulty_Invalid;
+      y_ = 0;
+      hidden_ = false;
     }
 
-    const Steps* m_Steps;
-    Difficulty m_dc;
-    float m_fY;
-    bool m_bHidden;  // currently off screen
+    const Steps* steps_;
+    Difficulty dc_;
+    float y_;
+    bool hidden_;  // currently off screen
   };
 
-  std::vector<Row> m_Rows;
+  std::vector<Row> rows_;
 };
 
 #endif

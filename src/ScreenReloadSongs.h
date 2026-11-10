@@ -12,12 +12,12 @@ class ScreenReloadSongs : public Screen {
   ~ScreenReloadSongs();
 
   virtual void Init();
-  void Update(float fDeltaTime);
+  void Update(float delta_time);
 
  private:
-  int m_iUpdates;
-  LoadingWindow* m_pLoadingWindow;
-  BitmapText m_Loading;
+  int updates_;
+  LoadingWindow* loading_window_;
+  BitmapText loading_;
 };
 
 #endif

@@ -31,13 +31,13 @@
 const std::string NEXT_ROW_NAME = "NextRow";
 const std::string EXIT_NAME = "Exit";
 
-std::string OptionRow::GetThemedItemText(int iChoice) const {
-  std::string s = m_pHand->GetThemedItemText(iChoice);
+std::string OptionRow::GetThemedItemText(int choice) const {
+  std::string s = hand_->GetThemedItemText(choice);
 
   // HACK: Always theme the NEXT_ROW and EXIT items.
-  if (m_bFirstItemGoesDown && iChoice == 0) {
+  if (first_item_goes_down_ && choice == 0) {
     s = CommonMetrics::LocalizeOptionItem(NEXT_ROW_NAME, false);
-  } else if (m_RowType == OptionRow::RowType_Exit) {
+  } else if (row_type_ == OptionRow::RowType_Exit) {
     s = CommonMetrics::LocalizeOptionItem(EXIT_NAME, false);
   }
 
@@ -51,17 +51,15 @@ std::string MOD_ICON_X_NAME(size_t p) {
   return ssprintf("ModIconP%dX", int(p + 1));
 }
 
-OptionRow::OptionRow(const OptionRowType* pSource) {
-  m_pParentType = pSource;
-  m_pHand = nullptr;
+OptionRow::OptionRow(const OptionRowType* source) {
+  parent_type_ = source;
+  hand_ = nullptr;
 
-  m_textTitle = nullptr;
-  ZERO(m_ModIcons);
+  text_title_ = nullptr;
+  ZERO(mod_icons_);
 
   Clear();
-  this->AddChild(&m_Frame);
-
-  m_tsDestination.Init();
+  this->AddChild(&frame_);
 }
 
 OptionRow::~OptionRow() { Clear(); }
@@ -69,78 +67,78 @@ OptionRow::~OptionRow() { Clear(); }
 void OptionRow::Clear() {
   ActorFrame::RemoveAllChildren();
 
-  FOREACH_PlayerNumber(p) m_vbSelected[p].clear();
+  FOREACH_PlayerNumber(p) selected_[p].clear();
 
-  m_Frame.DeleteAllChildren();
-  m_textItems.clear();
-  FOREACH_PlayerNumber(p) m_Underline[p].clear();
+  frame_.DeleteAllChildren();
+  text_items_.clear();
+  FOREACH_PlayerNumber(p) underline_[p].clear();
 
-  if (m_pHand != nullptr) {
-    for (const std::string& m : m_pHand->m_vsReloadRowMessages) {
+  if (hand_ != nullptr) {
+    for (const std::string& m : hand_->reload_row_messages_) {
       MESSAGEMAN->Unsubscribe(this, m);
     }
   }
-  RageUtil::SafeDelete(m_pHand);
+  RageUtil::SafeDelete(hand_);
 
-  m_bFirstItemGoesDown = false;
-  ZERO(m_bRowHasFocus);
-  ZERO(m_iChoiceInRowWithFocus);
+  first_item_goes_down_ = false;
+  ZERO(row_has_focus_);
+  ZERO(choice_in_row_with_focus_);
 }
 
-void OptionRowType::Load(const std::string& sMetricsGroup, Actor* pParent) {
-  m_sMetricsGroup = sMetricsGroup;
+void OptionRowType::Load(const std::string& metrics_group, Actor* parent) {
+  metrics_group_ = metrics_group;
 
-  ITEMS_START_X.Load(sMetricsGroup, "ItemsStartX");
-  ITEMS_END_X.Load(sMetricsGroup, "ItemsEndX");
-  ITEMS_GAP_X.Load(sMetricsGroup, "ItemsGapX");
-  ITEMS_MIN_BASE_ZOOM.Load(sMetricsGroup, "ItemsMinBaseZoom");
-  ITEMS_LONG_ROW_X.Load(sMetricsGroup, ITEMS_LONG_ROW_X_NAME, NUM_PLAYERS);
-  ITEMS_LONG_ROW_SHARED_X.Load(sMetricsGroup, "ItemsLongRowSharedX");
-  MOD_ICON_X.Load(sMetricsGroup, MOD_ICON_X_NAME, NUM_PLAYERS);
-  COLOR_SELECTED.Load(sMetricsGroup, "ColorSelected");
-  COLOR_NOT_SELECTED.Load(sMetricsGroup, "ColorNotSelected");
-  COLOR_DISABLED.Load(sMetricsGroup, "ColorDisabled");
-  TWEEN_SECONDS.Load(sMetricsGroup, "TweenSeconds");
-  SHOW_BPM_IN_SPEED_TITLE.Load(sMetricsGroup, "ShowBpmInSpeedTitle");
-  SHOW_MOD_ICONS.Load(sMetricsGroup, "ShowModIcons");
-  SHOW_UNDERLINES.Load(sMetricsGroup, "ShowUnderlines");
-  MOD_ICON_METRICS_GROUP.Load(sMetricsGroup, "ModIconMetricsGroup");
+  ITEMS_START_X.Load(metrics_group, "ItemsStartX");
+  ITEMS_END_X.Load(metrics_group, "ItemsEndX");
+  ITEMS_GAP_X.Load(metrics_group, "ItemsGapX");
+  ITEMS_MIN_BASE_ZOOM.Load(metrics_group, "ItemsMinBaseZoom");
+  ITEMS_LONG_ROW_X.Load(metrics_group, ITEMS_LONG_ROW_X_NAME, NUM_PLAYERS);
+  ITEMS_LONG_ROW_SHARED_X.Load(metrics_group, "ItemsLongRowSharedX");
+  MOD_ICON_X.Load(metrics_group, MOD_ICON_X_NAME, NUM_PLAYERS);
+  COLOR_SELECTED.Load(metrics_group, "ColorSelected");
+  COLOR_NOT_SELECTED.Load(metrics_group, "ColorNotSelected");
+  COLOR_DISABLED.Load(metrics_group, "ColorDisabled");
+  TWEEN_SECONDS.Load(metrics_group, "TweenSeconds");
+  SHOW_BPM_IN_SPEED_TITLE.Load(metrics_group, "ShowBpmInSpeedTitle");
+  SHOW_MOD_ICONS.Load(metrics_group, "ShowModIcons");
+  SHOW_UNDERLINES.Load(metrics_group, "ShowUnderlines");
+  MOD_ICON_METRICS_GROUP.Load(metrics_group, "ModIconMetricsGroup");
 
-  m_textItem.LoadFromFont(THEME->GetPathF(sMetricsGroup, "Item"));
-  m_textItem.SetName("Item");
-  ActorUtil::LoadAllCommands(m_textItem, sMetricsGroup);
+  text_item_.LoadFromFont(THEME->GetPathF(metrics_group, "Item"));
+  text_item_.SetName("Item");
+  ActorUtil::LoadAllCommands(text_item_, metrics_group);
 
   if (SHOW_UNDERLINES) {
-    FOREACH_PlayerNumber(p) m_Underline[p].Load(
+    FOREACH_PlayerNumber(p) underline_[p].Load(
         "OptionsUnderline" + PlayerNumberToString(p), false);
   }
 
-  m_textTitle.LoadFromFont(THEME->GetPathF(sMetricsGroup, "title"));
-  m_textTitle.SetName("Title");
-  ActorUtil::LoadAllCommandsAndSetXY(m_textTitle, sMetricsGroup);
+  text_title_.LoadFromFont(THEME->GetPathF(metrics_group, "title"));
+  text_title_.SetName("Title");
+  ActorUtil::LoadAllCommandsAndSetXY(text_title_, metrics_group);
 
-  Actor* pActor =
-      ActorUtil::MakeActor(THEME->GetPathG(sMetricsGroup, "Frame"), pParent);
-  if (pActor == nullptr) {
-    pActor = new Actor;
+  Actor* actor =
+      ActorUtil::MakeActor(THEME->GetPathG(metrics_group, "Frame"), parent);
+  if (actor == nullptr) {
+    actor = new Actor;
   }
-  m_sprFrame.Load(pActor);
-  m_sprFrame->SetName("Frame");
-  ActorUtil::LoadAllCommandsAndSetXY(m_sprFrame, sMetricsGroup);
+  spr_frame_.Load(actor);
+  spr_frame_->SetName("Frame");
+  ActorUtil::LoadAllCommandsAndSetXY(spr_frame_, metrics_group);
 
   if (SHOW_MOD_ICONS) {
-    m_ModIcon.Load(MOD_ICON_METRICS_GROUP);
-    m_ModIcon.SetName("ModIcon");
-    ActorUtil::LoadAllCommands(m_ModIcon, sMetricsGroup);
+    mod_icon_.Load(MOD_ICON_METRICS_GROUP);
+    mod_icon_.SetName("ModIcon");
+    ActorUtil::LoadAllCommands(mod_icon_, metrics_group);
   }
 }
 
-void OptionRow::LoadNormal(OptionRowHandler* pHand, bool bFirstItemGoesDown) {
-  m_RowType = OptionRow::RowType_Normal;
-  m_pHand = pHand;
-  m_bFirstItemGoesDown = bFirstItemGoesDown;
+void OptionRow::LoadNormal(OptionRowHandler* hand, bool first_item_goes_down) {
+  row_type_ = OptionRow::RowType_Normal;
+  hand_ = hand;
+  first_item_goes_down_ = first_item_goes_down;
 
-  for (const std::string& m : m_pHand->m_vsReloadRowMessages) {
+  for (const std::string& m : hand_->reload_row_messages_) {
     MESSAGEMAN->Subscribe(this, m);
   }
 
@@ -148,46 +146,43 @@ void OptionRow::LoadNormal(OptionRowHandler* pHand, bool bFirstItemGoesDown) {
 }
 
 void OptionRow::LoadExit() {
-  m_RowType = OptionRow::RowType_Exit;
-  OptionRowHandler* pHand = OptionRowHandlerUtil::MakeNull();
-  pHand->m_Def.m_selectType = SELECT_NONE;
-  pHand->m_Def.m_sName = EXIT_NAME;
-  pHand->m_Def.m_vsChoices.push_back(EXIT_NAME);
-  pHand->m_Def.m_layoutType = LAYOUT_SHOW_ONE_IN_ROW;
-  pHand->m_Def.m_bOneChoiceForAllPlayers = true;
-  m_pHand = pHand;
+  row_type_ = OptionRow::RowType_Exit;
+  OptionRowHandler* hand = OptionRowHandlerUtil::MakeNull();
+  hand->def_.select_type_ = SELECT_NONE;
+  hand->def_.name_ = EXIT_NAME;
+  hand->def_.choices_.push_back(EXIT_NAME);
+  hand->def_.layout_type_ = LAYOUT_SHOW_ONE_IN_ROW;
+  hand->def_.one_choice_for_all_players_ = true;
+  hand_ = hand;
 
   ChoicesChanged(RowType_Exit);
 }
 
 void OptionRow::ChoicesChanged(RowType type, bool reset_focus) {
   ASSERT_M(
-      !m_pHand->m_Def.m_vsChoices.empty(),
-      m_pHand->m_Def.m_sName + " has no choices");
+      !hand_->def_.choices_.empty(), hand_->def_.name_ + " has no choices");
 
   // Remove the NextRow marker before reloading choices
-  if (m_pHand->m_Def.m_vsChoices[0] == NEXT_ROW_NAME) {
-    m_pHand->m_Def.m_vsChoices.erase(m_pHand->m_Def.m_vsChoices.begin());
-    FOREACH_PlayerNumber(p) m_vbSelected[p].erase(m_vbSelected[p].begin());
+  if (hand_->def_.choices_[0] == NEXT_ROW_NAME) {
+    hand_->def_.choices_.erase(hand_->def_.choices_.begin());
+    FOREACH_PlayerNumber(p) selected_[p].erase(selected_[p].begin());
   }
 
   FOREACH_PlayerNumber(p) {
-    std::vector<bool>& vbSelected = m_vbSelected[p];
-    vbSelected.resize(0);
-    vbSelected.resize(m_pHand->m_Def.m_vsChoices.size(), false);
+    std::vector<bool>& selected = selected_[p];
+    selected.resize(0);
+    selected.resize(hand_->def_.choices_.size(), false);
 
     // set select the first item if a SELECT_ONE row
-    if (vbSelected.size() && m_pHand->m_Def.m_selectType == SELECT_ONE) {
-      vbSelected[0] = true;
+    if (selected.size() && hand_->def_.select_type_ == SELECT_ONE) {
+      selected[0] = true;
     }
   }
 
   // TRICKY: Insert a down arrow as the first choice in the row.
-  if (m_bFirstItemGoesDown) {
-    m_pHand->m_Def.m_vsChoices.insert(
-        m_pHand->m_Def.m_vsChoices.begin(), NEXT_ROW_NAME);
-    FOREACH_PlayerNumber(p) m_vbSelected[p].insert(
-        m_vbSelected[p].begin(), false);
+  if (first_item_goes_down_) {
+    hand_->def_.choices_.insert(hand_->def_.choices_.begin(), NEXT_ROW_NAME);
+    FOREACH_PlayerNumber(p) selected_[p].insert(selected_[p].begin(), false);
   }
 
   InitText(type);
@@ -199,55 +194,55 @@ void OptionRow::ChoicesChanged(RowType type, bool reset_focus) {
     FOREACH_PlayerNumber(p) SetChoiceInRowWithFocus(p, 0);
   }
 
-  m_textTitle->SetText(GetRowTitle());
+  text_title_->SetText(GetRowTitle());
 }
 
 std::string OptionRow::GetRowTitle() const {
-  std::string sTitle = m_pHand->OptionTitle();
+  std::string title = hand_->OptionTitle();
 
   // HACK: tack the BPM onto the name of the speed line
-  if (CompareNoCase(m_pHand->m_Def.m_sName, "speed") == 0) {
-    bool bShowBpmInSpeedTitle = m_pParentType->SHOW_BPM_IN_SPEED_TITLE;
+  if (CompareNoCase(hand_->def_.name_, "speed") == 0) {
+    bool show_bpm_in_speed_title = parent_type_->SHOW_BPM_IN_SPEED_TITLE;
 
-    if (GAMESTATE->m_pCurCourse) {
-      const Trail* pTrail =
-          GAMESTATE->m_pCurTrail[GAMESTATE->GetMasterPlayerNumber()];
-      ASSERT(pTrail != nullptr);
-      const int iNumCourseEntries = pTrail->m_vEntries.size();
-      if (iNumCourseEntries >
+    if (GAMESTATE->cur_course_) {
+      const Trail* trail =
+          GAMESTATE->cur_trail_[GAMESTATE->GetMasterPlayerNumber()];
+      ASSERT(trail != nullptr);
+      const int num_course_entries = trail->entries_.size();
+      if (num_course_entries >
           CommonMetrics::MAX_COURSE_ENTRIES_BEFORE_VARIOUS) {
-        bShowBpmInSpeedTitle = false;
+        show_bpm_in_speed_title = false;
       }
     }
 
-    if (bShowBpmInSpeedTitle) {
+    if (show_bpm_in_speed_title) {
       DisplayBpms bpms;
-      if (GAMESTATE->m_pCurSong) {
-        const Song* pSong = GAMESTATE->m_pCurSong;
-        pSong->GetDisplayBpms(bpms);
-      } else if (GAMESTATE->m_pCurCourse) {
-        const Course* pCourse = GAMESTATE->m_pCurCourse;
+      if (GAMESTATE->cur_song_) {
+        const Song* song = GAMESTATE->cur_song_;
+        song->GetDisplayBpms(bpms);
+      } else if (GAMESTATE->cur_course_) {
+        const Course* course = GAMESTATE->cur_course_;
         StepsType st =
             GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-                ->m_StepsType;
-        const Trail* pTrail = pCourse->GetTrail(st);
-        ASSERT(pTrail != nullptr);
-        pTrail->GetDisplayBpms(bpms);
+                ->steps_type_;
+        const Trail* trail = course->GetTrail(st);
+        ASSERT(trail != nullptr);
+        trail->GetDisplayBpms(bpms);
       }
 
       if (bpms.IsSecret()) {
-        sTitle += ssprintf(
+        title += ssprintf(
             " (??"
             "?)");  // split so gcc doesn't think this is a trigraph
       } else if (bpms.BpmIsConstant()) {
-        sTitle += ssprintf(" (%.0f)", bpms.GetMin());
+        title += ssprintf(" (%.0f)", bpms.GetMin());
       } else {
-        sTitle += ssprintf(" (%.0f-%.0f)", bpms.GetMin(), bpms.GetMax());
+        title += ssprintf(" (%.0f-%.0f)", bpms.GetMin(), bpms.GetMax());
       }
     }
   }
 
-  return sTitle;
+  return title;
 }
 
 /* Set up text, underlines and titles for options. This can be called as soon as
@@ -255,26 +250,26 @@ std::string OptionRow::GetRowTitle() const {
 void OptionRow::InitText(RowType type) {
   /* If we have elements already, we're being updated from a new set of options.
    * Delete the old ones. */
-  m_Frame.DeleteAllChildren();
-  m_textItems.clear();
-  FOREACH_PlayerNumber(p) m_Underline[p].clear();
+  frame_.DeleteAllChildren();
+  text_items_.clear();
+  FOREACH_PlayerNumber(p) underline_[p].clear();
 
-  m_textTitle = new BitmapText(m_pParentType->m_textTitle);
-  m_Frame.AddChild(m_textTitle);
+  text_title_ = new BitmapText(parent_type_->text_title_);
+  frame_.AddChild(text_title_);
 
-  m_sprFrame = m_pParentType->m_sprFrame->Copy();
-  m_sprFrame->SetDrawOrder(-1);  // under title
-  m_Frame.AddChild(m_sprFrame);
+  spr_frame_ = parent_type_->spr_frame_->Copy();
+  spr_frame_->SetDrawOrder(-1);  // under title
+  frame_.AddChild(spr_frame_);
 
-  if (m_pParentType->SHOW_MOD_ICONS) {
-    switch (m_RowType) {
+  if (parent_type_->SHOW_MOD_ICONS) {
+    switch (row_type_) {
       case RowType_Normal:
         FOREACH_PlayerNumber(p) {
-          m_ModIcons[p] = new ModIcon(m_pParentType->m_ModIcon);
-          m_ModIcons[p]->SetDrawOrder(-1);  // under title
-          m_ModIcons[p]->PlayCommand("On");
+          mod_icons_[p] = new ModIcon(parent_type_->mod_icon_);
+          mod_icons_[p]->SetDrawOrder(-1);  // under title
+          mod_icons_[p]->PlayCommand("On");
 
-          m_Frame.AddChild(m_ModIcons[p]);
+          frame_.AddChild(mod_icons_[p]);
 
           GameCommand gc;
           SetModIcon(p, "", gc);
@@ -287,123 +282,131 @@ void OptionRow::InitText(RowType type) {
 
   // If the items will go off the edge of the screen, then force
   // LAYOUT_SHOW_ONE_IN_ROW.
-  float fBaseZoom = 1.0f;
+  float base_zoom = 1.0f;
   {
-    BitmapText bt(m_pParentType->m_textItem);
+    BitmapText bt(parent_type_->text_item_);
     bt.PlayCommand("On");
 
     // Figure out the width of the row.
-    float fWidth = 0;
-    for (unsigned c = 0; c < m_pHand->m_Def.m_vsChoices.size(); c++) {
-      std::string sText = GetThemedItemText(c);
-      bt.SetText(sText);
+    float f_width = 0;
+    for (unsigned c = 0; c < hand_->def_.choices_.size(); c++) {
+      std::string s_text = GetThemedItemText(c);
+      bt.SetText(s_text);
 
-      fWidth += bt.GetZoomedWidth();
+      f_width += bt.GetZoomedWidth();
 
-      if (c != m_pHand->m_Def.m_vsChoices.size() - 1) {
-        fWidth += m_pParentType->ITEMS_GAP_X;
+      if (c != hand_->def_.choices_.size() - 1) {
+        f_width += parent_type_->ITEMS_GAP_X;
       }
     }
 
     // Try to fit everything on one line.
-    float fTotalWidth =
-        m_pParentType->ITEMS_END_X - m_pParentType->ITEMS_START_X;
-    if (fWidth > fTotalWidth) {
-      float fPossibleBaseZoom = fTotalWidth / fWidth;
-      if (fPossibleBaseZoom >= m_pParentType->ITEMS_MIN_BASE_ZOOM) {
-        fBaseZoom = fPossibleBaseZoom;
+    float total_width = parent_type_->ITEMS_END_X - parent_type_->ITEMS_START_X;
+    if (f_width > total_width) {
+      float possible_base_zoom = total_width / f_width;
+      if (possible_base_zoom >= parent_type_->ITEMS_MIN_BASE_ZOOM) {
+        base_zoom = possible_base_zoom;
       } else {
-        m_pHand->m_Def.m_layoutType = LAYOUT_SHOW_ONE_IN_ROW;
+        hand_->def_.layout_type_ = LAYOUT_SHOW_ONE_IN_ROW;
       }
     }
   }
 
   // load m_textItems
-  switch (m_pHand->m_Def.m_layoutType) {
-    case LAYOUT_SHOW_ONE_IN_ROW:
+  switch (hand_->def_.layout_type_) {
+    case LAYOUT_SHOW_ONE_IN_ROW: {
+      if (IsShowOneValueWithGoDown()) {
+        // Show a persistent ▼.
+        BitmapText* arrow = new BitmapText(parent_type_->text_item_);
+        text_items_.push_back(arrow);
+        arrow->PlayCommand("On");
+        arrow->SetText(GetThemedItemText(0));
+        arrow->SetX(parent_type_->ITEMS_START_X + arrow->GetZoomedWidth() / 2);
+      }
+
       // init text
       FOREACH_PlayerNumber(p) {
-        BitmapText* pText = new BitmapText(m_pParentType->m_textItem);
-        m_textItems.push_back(pText);
+        BitmapText* p_text = new BitmapText(parent_type_->text_item_);
+        text_items_.push_back(p_text);
 
-        pText->PlayCommand("On");
+        p_text->PlayCommand("On");
 
-        if (m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
-          pText->SetX(m_pParentType->ITEMS_LONG_ROW_SHARED_X);
+        if (hand_->def_.one_choice_for_all_players_) {
+          p_text->SetX(parent_type_->ITEMS_LONG_ROW_SHARED_X);
           break;  // only initialize one item since it's shared
         } else {
-          pText->SetX(m_pParentType->ITEMS_LONG_ROW_X.GetValue(p));
+          p_text->SetX(parent_type_->ITEMS_LONG_ROW_X.GetValue(p));
         }
 
         // Set the text now, so SetWidthXY below is correct.
         UpdateText(p);
 
         // init underlines
-        if (m_pParentType->SHOW_UNDERLINES &&
+        if (parent_type_->SHOW_UNDERLINES &&
             GetRowType() != OptionRow::RowType_Exit) {
-          OptionsCursor* pCursor =
-              new OptionsCursor(m_pParentType->m_Underline[p]);
-          m_Underline[p].push_back(pCursor);
+          OptionsCursor* cursor =
+              new OptionsCursor(parent_type_->underline_[p]);
+          underline_[p].push_back(cursor);
 
-          int iWidth, iX, iY;
-          GetWidthXY(p, 0, iWidth, iX, iY);
-          pCursor->SetX(float(iX));
-          pCursor->SetBarWidth(iWidth);
+          int i_width, i_x, y;
+          GetWidthXY(p, 0, i_width, i_x, y);
+          cursor->SetX(float(i_x));
+          cursor->SetBarWidth(i_width);
         }
       }
       break;
+    }
 
     case LAYOUT_SHOW_ALL_IN_ROW: {
-      float fX = m_pParentType->ITEMS_START_X;
-      for (unsigned c = 0; c < m_pHand->m_Def.m_vsChoices.size(); c++) {
+      float f_x = parent_type_->ITEMS_START_X;
+      for (unsigned c = 0; c < hand_->def_.choices_.size(); c++) {
         // init text
-        BitmapText* bt = new BitmapText(m_pParentType->m_textItem);
-        m_textItems.push_back(bt);
-        bt->SetBaseZoomX(fBaseZoom);
+        BitmapText* bt = new BitmapText(parent_type_->text_item_);
+        text_items_.push_back(bt);
+        bt->SetBaseZoomX(base_zoom);
         bt->PlayCommand("On");
         // Set text after running OnCommand so e.g. uppercase,true works -aj
-        std::string sText = GetThemedItemText(c);
-        bt->SetText(sText);
+        std::string s_text = GetThemedItemText(c);
+        bt->SetText(s_text);
 
         // set the X position of each item in the line
-        float fItemWidth = bt->GetZoomedWidth();
-        fX += fItemWidth / 2;
-        bt->SetX(fX);
+        float item_width = bt->GetZoomedWidth();
+        f_x += item_width / 2;
+        bt->SetX(f_x);
 
         // init underlines
-        if (m_pParentType->SHOW_UNDERLINES) {
+        if (parent_type_->SHOW_UNDERLINES) {
           FOREACH_PlayerNumber(p) {
-            OptionsCursor* ul =
-                new OptionsCursor(m_pParentType->m_Underline[p]);
-            m_Underline[p].push_back(ul);
-            ul->SetX(fX);
-            ul->SetBarWidth(int(fItemWidth));
+            OptionsCursor* ul = new OptionsCursor(parent_type_->underline_[p]);
+            underline_[p].push_back(ul);
+            ul->SetX(f_x);
+            ul->SetBarWidth(int(item_width));
           }
         }
 
-        fX += fItemWidth / 2 + m_pParentType->ITEMS_GAP_X * fBaseZoom;
+        f_x += item_width / 2 + parent_type_->ITEMS_GAP_X * base_zoom;
       }
     } break;
 
     default:
-      FAIL_M(ssprintf(
-          "Invalid option row layout: %i", m_pHand->m_Def.m_layoutType));
+      FAIL_M(
+          ssprintf("Invalid option row layout: %i", hand_->def_.layout_type_));
   }
 
-  for (unsigned c = 0; c < m_textItems.size(); c++) {
-    m_Frame.AddChild(m_textItems[c]);
+  for (unsigned c = 0; c < text_items_.size(); c++) {
+    frame_.AddChild(text_items_[c]);
   }
-  FOREACH_PlayerNumber(p) for (unsigned c = 0; c < m_Underline[p].size(); c++)
-      m_Frame.AddChild(m_Underline[p][c]);
+  FOREACH_PlayerNumber(p) for (unsigned c = 0; c < underline_[p].size(); c++)
+      frame_.AddChild(underline_[p][c]);
 
   // This is set in OptionRow::AfterImportOptions, so if we're reused with a
   // different song selected, SHOW_BPM_IN_SPEED_TITLE will show the new BPM.
   // m_textTitle->SetText( GetRowTitle() );
-  m_textTitle->PlayCommand("On");
+  text_title_->PlayCommand("On");
 
-  m_sprFrame->PlayCommand("On");
+  spr_frame_->PlayCommand("On");
 
-  m_Frame.SortByDrawOrder();
+  frame_.SortByDrawOrder();
   this->SortByDrawOrder();
 }
 
@@ -411,38 +414,39 @@ void OptionRow::InitText(RowType type) {
 void OptionRow::AfterImportOptions(PlayerNumber pn) {
   /* We load items for both players on start, since we don't know which players
    * will be joined when we're displayed. Hide items for inactive players. */
-  if (m_pHand->m_Def.m_layoutType == LAYOUT_SHOW_ONE_IN_ROW &&
-      !m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
-    m_textItems[pn]->SetVisible(GAMESTATE->IsHumanPlayer(pn));
+  if (hand_->def_.layout_type_ == LAYOUT_SHOW_ONE_IN_ROW &&
+      !hand_->def_.one_choice_for_all_players_) {
+    unsigned item_no = pn + (IsShowOneValueWithGoDown() ? 1 : 0);
+    text_items_[item_no]->SetVisible(GAMESTATE->IsHumanPlayer(pn));
   }
 
   // Hide underlines for disabled players or disabled options.
   if (!GAMESTATE->IsHumanPlayer(pn) ||
-      m_pHand->m_Def.m_vEnabledForPlayers.find(pn) ==
-          m_pHand->m_Def.m_vEnabledForPlayers.end()) {
-    for (unsigned c = 0; c < m_Underline[pn].size(); c++) {
-      m_Underline[pn][c]->SetVisible(false);
+      hand_->def_.enabled_for_players_.find(pn) ==
+          hand_->def_.enabled_for_players_.end()) {
+    for (unsigned c = 0; c < underline_[pn].size(); c++) {
+      underline_[pn][c]->SetVisible(false);
     }
   }
 
   // Make all selections the same if bOneChoiceForAllPlayers.
   // Hack: we only import active players, so if only player 2 is imported,
   // we need to copy p2 to p1, not p1 to p2.
-  if (m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
-    PlayerNumber pnCopyFrom = GAMESTATE->GetMasterPlayerNumber();
+  if (hand_->def_.one_choice_for_all_players_) {
+    PlayerNumber copy_from = GAMESTATE->GetMasterPlayerNumber();
     if (GAMESTATE->GetMasterPlayerNumber() == PLAYER_INVALID) {
-      pnCopyFrom = PLAYER_1;
+      copy_from = PLAYER_1;
     }
-    FOREACH_PlayerNumber(p) m_vbSelected[p] = m_vbSelected[pnCopyFrom];
+    FOREACH_PlayerNumber(p) selected_[p] = selected_[copy_from];
   }
 
-  switch (m_pHand->m_Def.m_selectType) {
+  switch (hand_->def_.select_type_) {
     case SELECT_ONE: {
       // Make sure the row actually has a selection.
-      int iSelection = GetOneSelection(pn, true);
-      if (iSelection == -1) {
-        ASSERT(!m_vbSelected[pn].empty());
-        m_vbSelected[pn][0] = true;
+      int selection = GetOneSelection(pn, true);
+      if (selection == -1) {
+        ASSERT(!selected_[pn].empty());
+        selected_[pn][0] = true;
       }
     }
     default:
@@ -455,34 +459,38 @@ void OptionRow::AfterImportOptions(PlayerNumber pn) {
 }
 
 void OptionRow::PositionUnderlines(PlayerNumber pn) {
-  std::vector<OptionsCursor*>& vpUnderlines = m_Underline[pn];
-  if (vpUnderlines.empty()) {
+  std::vector<OptionsCursor*>& underlines = underline_[pn];
+  if (underlines.empty()) {
     return;
   }
 
-  PlayerNumber pnTakeSelectedFrom =
-      m_pHand->m_Def.m_bOneChoiceForAllPlayers ? PLAYER_1 : pn;
+  PlayerNumber take_selected_from =
+      hand_->def_.one_choice_for_all_players_ ? PLAYER_1 : pn;
 
-  for (int i = 0; i < (int)vpUnderlines.size(); i++) {
-    OptionsCursor& ul = *vpUnderlines[i];
+  for (int i = 0; i < (int)underlines.size(); i++) {
+    OptionsCursor& ul = *underlines[i];
 
-    int iChoiceWithFocus =
-        (m_pHand->m_Def.m_layoutType == LAYOUT_SHOW_ONE_IN_ROW)
-            ? GetChoiceInRowWithFocus(pn)
-            : i;
+    int choice_with_focus = (hand_->def_.layout_type_ == LAYOUT_SHOW_ONE_IN_ROW)
+                                ? GetChoiceInRowWithFocus(pn)
+                                : i;
 
-    float fAlpha = 1.0f;
-    if (m_pHand->m_Def.m_layoutType == LAYOUT_SHOW_ONE_IN_ROW) {
-      bool bRowEnabled = m_pHand->m_Def.m_vEnabledForPlayers.find(pn) !=
-                         m_pHand->m_Def.m_vEnabledForPlayers.end();
+    if (IsShowOneValueWithGoDown() && choice_with_focus == 0) {
+      int i_selected = GetOneSelection(pn, true);
+      choice_with_focus = (i_selected >= 1) ? i_selected : 1;
+    }
 
-      if (!m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
-        if (m_bRowHasFocus[pn]) {
-          fAlpha = m_pParentType->COLOR_SELECTED.GetValue().a;
-        } else if (bRowEnabled) {
-          fAlpha = m_pParentType->COLOR_NOT_SELECTED.GetValue().a;
+    float alpha = 1.0f;
+    if (hand_->def_.layout_type_ == LAYOUT_SHOW_ONE_IN_ROW) {
+      bool row_enabled = hand_->def_.enabled_for_players_.find(pn) !=
+                         hand_->def_.enabled_for_players_.end();
+
+      if (!hand_->def_.one_choice_for_all_players_) {
+        if (row_has_focus_[pn]) {
+          alpha = parent_type_->COLOR_SELECTED.GetValue().a_;
+        } else if (row_enabled) {
+          alpha = parent_type_->COLOR_NOT_SELECTED.GetValue().a_;
         } else {
-          fAlpha = m_pParentType->COLOR_DISABLED.GetValue().a;
+          alpha = parent_type_->COLOR_DISABLED.GetValue().a_;
         }
       }
     }
@@ -490,253 +498,285 @@ void OptionRow::PositionUnderlines(PlayerNumber pn) {
     // Don't tween X movement and color changes.
     ul.StopTweening();
 
-    int iWidth, iX, iY;
-    GetWidthXY(pn, iChoiceWithFocus, iWidth, iX, iY);
-    ul.SetX((float)iX);
+    int width, x, y;
+    GetWidthXY(pn, choice_with_focus, width, x, y);
+    ul.SetX((float)x);
     // only set alpha, in case a theme tries to color underlines. -aj
-    ul.SetDiffuseAlpha(fAlpha);
+    ul.SetDiffuseAlpha(alpha);
 
-    ASSERT(
-        m_vbSelected[pnTakeSelectedFrom].size() ==
-        m_pHand->m_Def.m_vsChoices.size());
+    ASSERT(selected_[take_selected_from].size() == hand_->def_.choices_.size());
 
-    bool bSelected = (iChoiceWithFocus == -1)
-                         ? false
-                         : m_vbSelected[pnTakeSelectedFrom][iChoiceWithFocus];
-    bool bVisible = bSelected && GAMESTATE->IsHumanPlayer(pn);
+    bool b_selected = (choice_with_focus == -1)
+                          ? false
+                          : selected_[take_selected_from][choice_with_focus];
+    bool visible = b_selected && GAMESTATE->IsHumanPlayer(pn);
 
-    ul.BeginTweening(m_pParentType->TWEEN_SECONDS);
-    ul.SetVisible(bVisible);
-    ul.SetBarWidth(iWidth);
+    ul.BeginTweening(parent_type_->TWEEN_SECONDS);
+    ul.SetVisible(visible);
+    ul.SetBarWidth(width);
   }
 }
 
 void OptionRow::PositionIcons(PlayerNumber pn) {
-  ModIcon* pIcon = m_ModIcons[pn];
-  if (pIcon == nullptr) {
+  ModIcon* icon = mod_icons_[pn];
+  if (icon == nullptr) {
     return;
   }
 
-  pIcon->SetX(m_pParentType->MOD_ICON_X.GetValue(pn));
+  icon->SetX(parent_type_->MOD_ICON_X.GetValue(pn));
 }
 
 // This is called when the focus changes, to update "long row" text.
 void OptionRow::UpdateText(PlayerNumber p) {
-  switch (m_pHand->m_Def.m_layoutType) {
-    case LAYOUT_SHOW_ONE_IN_ROW: {
-      unsigned pn = m_pHand->m_Def.m_bOneChoiceForAllPlayers ? 0 : p;
-      int iChoiceWithFocus = m_iChoiceInRowWithFocus[pn];
-      if (iChoiceWithFocus == -1) {
-        break;
-      }
-
-      std::string sText = GetThemedItemText(iChoiceWithFocus);
-
-      // If player_no is 2 and there is no player 1:
-      int index = std::min(
-          static_cast<int>(pn), static_cast<int>(m_textItems.size()) - 1);
-
-      // TODO: Always have one textItem for each player
-
-      m_textItems[index]->SetText(sText);
+  if (hand_->def_.layout_type_ == LAYOUT_SHOW_ONE_IN_ROW) {
+    unsigned pn = hand_->def_.one_choice_for_all_players_ ? 0 : p;
+    int choice_with_focus = choice_in_row_with_focus_[pn];
+    if (choice_with_focus == -1) {
+      return;
     }
-    default:
-      break;
+
+    bool value_arrow = IsShowOneValueWithGoDown();
+    int display_choice = choice_with_focus;
+
+    if (value_arrow) {
+      // Always display the ▼.
+      text_items_[0]->SetText(GetThemedItemText(0));
+
+      if (choice_with_focus == 0) {
+        // Focus is on the ▼; show the actively-selected value instead.
+        int selected = GetOneSelection(p, true);
+        display_choice = (selected >= 1) ? selected : 1;
+      }
+    }
+
+    std::string text = GetThemedItemText(display_choice);
+
+    int index = std::min(
+        static_cast<int>(pn) + (value_arrow ? 1 : 0),
+        static_cast<int>(text_items_.size()) - 1);
+
+    text_items_[index]->SetText(text);
   }
 }
 
-void OptionRow::SetRowHasFocus(PlayerNumber pn, bool bRowHasFocus) {
-  m_bRowHasFocus[pn] = bRowHasFocus;
+void OptionRow::SetRowHasFocus(PlayerNumber pn, bool row_has_focus) {
+  row_has_focus_[pn] = row_has_focus;
 }
 
-void OptionRow::SetDestination(Actor::TweenState& ts, bool bTween) {
-  if (m_Frame.DestTweenState() != ts) {
-    m_Frame.StopTweening();
-    if (bTween && m_pParentType->TWEEN_SECONDS != 0.0f) {
-      m_Frame.BeginTweening(m_pParentType->TWEEN_SECONDS);
+void OptionRow::SetDestination(Actor::TweenState& ts, bool tween) {
+  if (frame_.DestTweenState() != ts) {
+    frame_.StopTweening();
+    if (tween && parent_type_->TWEEN_SECONDS != 0.0f) {
+      frame_.BeginTweening(parent_type_->TWEEN_SECONDS);
     }
-    m_Frame.DestTweenState() = ts;
+    frame_.DestTweenState() = ts;
   }
 }
 
 void OptionRow::UpdateEnabledDisabled() {
-  bool bThisRowHasFocusByAny = false;
-  FOREACH_HumanPlayer(p) bThisRowHasFocusByAny |= m_bRowHasFocus[p];
+  bool this_row_has_focus_by_any = false;
+  FOREACH_HumanPlayer(p) this_row_has_focus_by_any |= row_has_focus_[p];
 
-  bool bThisRowHasFocusByAll = true;
-  FOREACH_HumanPlayer(p) bThisRowHasFocusByAll &= m_bRowHasFocus[p];
+  bool this_row_has_focus_by_all = true;
+  FOREACH_HumanPlayer(p) this_row_has_focus_by_all &= row_has_focus_[p];
 
-  bool bRowEnabled = !m_pHand->m_Def.m_vEnabledForPlayers.empty();
+  bool row_enabled = !hand_->def_.enabled_for_players_.empty();
 
   // Don't tween selection colors at all.
-  std::string sCmdName;
-  if (bThisRowHasFocusByAny) {
-    sCmdName = "GainFocus";
-  } else if (bRowEnabled) {
-    sCmdName = "LoseFocus";
+  std::string cmd_name;
+  if (this_row_has_focus_by_any) {
+    cmd_name = "GainFocus";
+  } else if (row_enabled) {
+    cmd_name = "LoseFocus";
   } else {
-    sCmdName = "Disabled";
+    cmd_name = "Disabled";
   }
 
   RageColor color;
-  if (bThisRowHasFocusByAny) {
-    color = m_pParentType->COLOR_SELECTED;
-  } else if (bRowEnabled) {
-    color = m_pParentType->COLOR_NOT_SELECTED;
+  if (this_row_has_focus_by_any) {
+    color = parent_type_->COLOR_SELECTED;
+  } else if (row_enabled) {
+    color = parent_type_->COLOR_NOT_SELECTED;
   } else {
-    color = m_pParentType->COLOR_DISABLED;
+    color = parent_type_->COLOR_DISABLED;
   }
 
-  m_sprFrame->PlayCommand(sCmdName);
-  m_textTitle->PlayCommand(sCmdName);
+  spr_frame_->PlayCommand(cmd_name);
+  text_title_->PlayCommand(cmd_name);
 
-  for (unsigned j = 0; j < m_textItems.size(); j++) {
-    bool bThisItemHasFocusByAny = false;
+  for (unsigned j = 0; j < text_items_.size(); j++) {
+    bool this_item_has_focus_by_any = false;
     FOREACH_HumanPlayer(p) {
-      if (m_bRowHasFocus[p]) {
+      if (row_has_focus_[p]) {
         if ((int)j == GetChoiceInRowWithFocus(p)) {
-          bThisItemHasFocusByAny = true;
+          this_item_has_focus_by_any = true;
           break;
         }
       }
     }
 
-    if (bThisItemHasFocusByAny) {
-      m_textItems[j]->PlayCommand("GainFocus");
+    if (this_item_has_focus_by_any) {
+      text_items_[j]->PlayCommand("GainFocus");
     } else {
-      m_textItems[j]->PlayCommand("LoseFocus");
+      text_items_[j]->PlayCommand("LoseFocus");
     }
   }
 
-  switch (m_pHand->m_Def.m_layoutType) {
+  switch (hand_->def_.layout_type_) {
     case LAYOUT_SHOW_ALL_IN_ROW:
-      for (unsigned j = 0; j < m_textItems.size(); j++) {
-        if (m_textItems[j]->DestTweenState().diffuse[0] == color) {
+      for (unsigned j = 0; j < text_items_.size(); j++) {
+        if (text_items_[j]->DestTweenState().diffuse_[0] == color) {
           continue;
         }
 
-        m_textItems[j]->StopTweening();
-        m_textItems[j]->BeginTweening(m_pParentType->TWEEN_SECONDS);
-        m_textItems[j]->SetDiffuse(color);
+        text_items_[j]->StopTweening();
+        text_items_[j]->BeginTweening(parent_type_->TWEEN_SECONDS);
+        text_items_[j]->SetDiffuse(color);
       }
 
       break;
-    case LAYOUT_SHOW_ONE_IN_ROW:
-      FOREACH_HumanPlayer(pn) {
-        bRowEnabled = m_pHand->m_Def.m_vEnabledForPlayers.find(pn) !=
-                      m_pHand->m_Def.m_vEnabledForPlayers.end();
+    case LAYOUT_SHOW_ONE_IN_ROW: {
+      bool value_arrow = IsShowOneValueWithGoDown();
 
-        if (!m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
-          if (m_bRowHasFocus[pn]) {
-            color = m_pParentType->COLOR_SELECTED;
-          } else if (bRowEnabled) {
-            color = m_pParentType->COLOR_NOT_SELECTED;
+      if (value_arrow) {
+        // Color the ▼ with the row-level color.
+        BitmapText& arrow = *text_items_[0];
+        if (arrow.DestTweenState().diffuse_[0] != color) {
+          arrow.StopTweening();
+          arrow.BeginTweening(parent_type_->TWEEN_SECONDS);
+          arrow.SetDiffuse(color);
+        }
+      }
+
+      FOREACH_HumanPlayer(pn) {
+        row_enabled = hand_->def_.enabled_for_players_.find(pn) !=
+                      hand_->def_.enabled_for_players_.end();
+
+        if (!hand_->def_.one_choice_for_all_players_) {
+          bool value_focused =
+              row_has_focus_[pn] &&
+              (!value_arrow || GetChoiceInRowWithFocus(pn) >= 1);
+          if (value_focused) {
+            color = parent_type_->COLOR_SELECTED;
+          } else if (row_enabled) {
+            color = parent_type_->COLOR_NOT_SELECTED;
           } else {
-            color = m_pParentType->COLOR_DISABLED;
+            color = parent_type_->COLOR_DISABLED;
           }
         }
 
-        unsigned item_no = m_pHand->m_Def.m_bOneChoiceForAllPlayers ? 0 : pn;
+        unsigned item_no = hand_->def_.one_choice_for_all_players_ ? 0 : pn;
+        if (value_arrow) {
+          item_no += 1;
+        }
 
         // If player_no is 2 and there is no player 1:
-        item_no = std::min<unsigned int>(item_no, m_textItems.size() - 1);
+        item_no = std::min<unsigned int>(item_no, text_items_.size() - 1);
 
-        BitmapText& bt = *m_textItems[item_no];
+        BitmapText& bt = *text_items_[item_no];
 
-        if (bt.DestTweenState().diffuse[0] != color) {
+        if (bt.DestTweenState().diffuse_[0] != color) {
           bt.StopTweening();
-          bt.BeginTweening(m_pParentType->TWEEN_SECONDS);
+          bt.BeginTweening(parent_type_->TWEEN_SECONDS);
           bt.SetDiffuse(color);
         }
       }
       break;
+    }
     default:
-      FAIL_M(ssprintf(
-          "Invalid option row layout: %i", m_pHand->m_Def.m_layoutType));
+      FAIL_M(
+          ssprintf("Invalid option row layout: %i", hand_->def_.layout_type_));
   }
 }
 
 void OptionRow::SetModIcon(
-    PlayerNumber pn, const std::string& sText, GameCommand& gc) {
+    PlayerNumber pn, const std::string& text, GameCommand& gc) {
   // update row frame
   Message msg("Refresh");
   msg.SetParam("GameCommand", &gc);
-  msg.SetParam("Text", sText);
-  m_sprFrame->HandleMessage(msg);
-  if (m_ModIcons[pn] != nullptr) {
-    m_ModIcons[pn]->Set(sText);
+  msg.SetParam("Text", text);
+  spr_frame_->HandleMessage(msg);
+  if (mod_icons_[pn] != nullptr) {
+    mod_icons_[pn]->Set(text);
   }
 }
 
 const BitmapText& OptionRow::GetTextItemForRow(
-    PlayerNumber pn, int iChoiceOnRow) const {
-  bool bOneChoice = m_pHand->m_Def.m_bOneChoiceForAllPlayers;
+    PlayerNumber pn, int choice_on_row) const {
+  bool one_choice = hand_->def_.one_choice_for_all_players_;
   int index = -1;
-  switch (m_pHand->m_Def.m_layoutType) {
+  switch (hand_->def_.layout_type_) {
     case LAYOUT_SHOW_ONE_IN_ROW:
-      index = bOneChoice ? 0 : pn;
-      // If only P2 is enabled, his selections will be in index 0.
-      if (m_textItems.size() == 1) {
-        index = 0;
+      if (IsShowOneValueWithGoDown()) {
+        if (choice_on_row == 0) {
+          index = 0;
+        } else {
+          index = one_choice ? 1 : pn + 1;
+        }
+      } else {
+        index = one_choice ? 0 : pn;
+        if (text_items_.size() == 1) {
+          index = 0;
+        }
       }
       break;
     case LAYOUT_SHOW_ALL_IN_ROW:
-      index = iChoiceOnRow;
+      index = choice_on_row;
       break;
     default:
-      FAIL_M(ssprintf(
-          "Invalid option row layout: %i", m_pHand->m_Def.m_layoutType));
+      FAIL_M(
+          ssprintf("Invalid option row layout: %i", hand_->def_.layout_type_));
   }
 
   ASSERT_M(
-      index < (int)m_textItems.size(),
-      ssprintf("%i < %i", index, (int)m_textItems.size()));
-  return *m_textItems[index];
+      index < (int)text_items_.size(),
+      ssprintf("%i < %i", index, (int)text_items_.size()));
+  return *text_items_[index];
 }
 
 void OptionRow::GetWidthXY(
-    PlayerNumber pn, int iChoiceOnRow, int& iWidthOut, int& iXOut,
-    int& iYOut) const {
-  const BitmapText& text = GetTextItemForRow(pn, iChoiceOnRow);
+    PlayerNumber pn, int choice_on_row, int& width_out, int& x_out,
+    int& y_out) const {
+  const BitmapText& text = GetTextItemForRow(pn, choice_on_row);
 
-  iWidthOut = std::lrint(text.GetZoomedWidth());
-  iXOut = std::lrint(text.GetDestX());
-  iYOut = std::lrint(m_Frame.GetDestY());
+  width_out = std::lrint(text.GetZoomedWidth());
+  x_out = std::lrint(text.GetDestX());
+  y_out = std::lrint(frame_.GetDestY());
 }
 
-int OptionRow::GetOneSelection(PlayerNumber pn, bool bAllowFail) const {
-  for (unsigned i = 0; i < m_vbSelected[pn].size(); i++) {
-    if (m_vbSelected[pn][i]) {
+int OptionRow::GetOneSelection(PlayerNumber pn, bool allow_fail) const {
+  for (unsigned i = 0; i < selected_[pn].size(); i++) {
+    if (selected_[pn][i]) {
       return i;
     }
   }
 
   ASSERT(
-      bAllowFail);  // shouldn't call this if not expecting one to be selected
+      allow_fail);  // shouldn't call this if not expecting one to be selected
   return -1;
 }
 
-int OptionRow::GetOneSharedSelection(bool bAllowFail) const {
-  return GetOneSelection(PLAYER_1, bAllowFail);
+int OptionRow::GetOneSharedSelection(bool allow_fail) const {
+  return GetOneSelection(PLAYER_1, allow_fail);
 }
 
-void OptionRow::SetOneSelection(PlayerNumber pn, int iChoice) {
-  std::vector<bool>& vb = m_vbSelected[pn];
+void OptionRow::SetOneSelection(PlayerNumber pn, int choice) {
+  std::vector<bool>& vb = selected_[pn];
   if (vb.empty()) {
     return;
   }
   std::fill_n(vb.begin(), vb.size(), false);
-  vb[iChoice] = true;
-  NotifyHandlerOfSelection(pn, iChoice);
+  vb[choice] = true;
+  NotifyHandlerOfSelection(pn, choice);
 }
 
-void OptionRow::SetOneSharedSelection(int iChoice) {
-  FOREACH_PlayerNumber(pn) SetOneSelection(pn, iChoice);
+void OptionRow::SetOneSharedSelection(int choice) {
+  FOREACH_PlayerNumber(pn) SetOneSelection(pn, choice);
 }
 
-void OptionRow::SetOneSharedSelectionIfPresent(const std::string& sChoice) {
-  for (unsigned i = 0; i < m_pHand->m_Def.m_vsChoices.size(); i++) {
-    if (sChoice == m_pHand->m_Def.m_vsChoices[i]) {
+void OptionRow::SetOneSharedSelectionIfPresent(const std::string& choice) {
+  for (unsigned i = 0; i < hand_->def_.choices_.size(); i++) {
+    if (choice == hand_->def_.choices_[i]) {
       SetOneSharedSelection(i);
       break;
     }
@@ -744,76 +784,70 @@ void OptionRow::SetOneSharedSelectionIfPresent(const std::string& sChoice) {
 }
 
 int OptionRow::GetChoiceInRowWithFocus(PlayerNumber pn) const {
-  if (m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
+  if (hand_->def_.one_choice_for_all_players_) {
     pn = PLAYER_1;
   }
-  if (m_pHand->m_Def.m_vsChoices.empty()) {
+  if (hand_->def_.choices_.empty()) {
     return -1;
   }
-  int iChoice = m_iChoiceInRowWithFocus[pn];
-  return iChoice;
+  int choice = choice_in_row_with_focus_[pn];
+  return choice;
 }
 
-int OptionRow::GetChoiceInRowWithFocusShared() const {
-  return GetChoiceInRowWithFocus(PLAYER_1);
-}
-
-void OptionRow::SetChoiceInRowWithFocus(PlayerNumber pn, int iChoice) {
-  if (m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
+void OptionRow::SetChoiceInRowWithFocus(PlayerNumber pn, int choice) {
+  if (hand_->def_.one_choice_for_all_players_) {
     pn = PLAYER_1;
   }
-  ASSERT(iChoice >= 0 && iChoice < (int)m_pHand->m_Def.m_vsChoices.size());
-  m_iChoiceInRowWithFocus[pn] = iChoice;
+  ASSERT(choice >= 0 && choice < (int)hand_->def_.choices_.size());
+  choice_in_row_with_focus_[pn] = choice;
 
   UpdateText(pn);
   // PositionUnderlines( pn );
 }
 
 void OptionRow::ResetFocusFromSelection(PlayerNumber pn) {
-  int iSelection = -1;
-  switch (m_pHand->m_Def.m_selectType) {
+  int selection = -1;
+  switch (hand_->def_.select_type_) {
     case SELECT_ONE:
       // Import the focus from the selected option.
-      iSelection = GetOneSelection(pn, true);
+      selection = GetOneSelection(pn, true);
     default:
       break;
   }
 
   // HACK: Set focus to one item in the row, which is "go down"
-  if (m_bFirstItemGoesDown) {
-    iSelection = 0;
+  if (first_item_goes_down_) {
+    selection = 0;
   }
 
-  if (iSelection != -1) {
-    SetChoiceInRowWithFocus(pn, iSelection);
+  if (selection != -1) {
+    SetChoiceInRowWithFocus(pn, selection);
   }
 }
 
-bool OptionRow::GetSelected(PlayerNumber pn, int iChoice) const {
-  if (m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
+bool OptionRow::GetSelected(PlayerNumber pn, int choice) const {
+  if (hand_->def_.one_choice_for_all_players_) {
     pn = PLAYER_1;
   }
-  return m_vbSelected[pn][iChoice];
+  return selected_[pn][choice];
 }
 
-const OptionRowDefinition& OptionRow::GetRowDef() const {
-  return m_pHand->m_Def;
-}
+const OptionRowDefinition& OptionRow::GetRowDef() const { return hand_->def_; }
 
-OptionRowDefinition& OptionRow::GetRowDef() { return m_pHand->m_Def; }
+OptionRowDefinition& OptionRow::GetRowDef() { return hand_->def_; }
 
-bool OptionRow::SetSelected(PlayerNumber pn, int iChoice, bool b) {
-  if (m_pHand->m_Def.m_bOneChoiceForAllPlayers) {
+bool OptionRow::SetSelected(PlayerNumber pn, int choice, bool b) {
+  if (hand_->def_.one_choice_for_all_players_) {
     pn = PLAYER_1;
   }
-  m_vbSelected[pn][iChoice] = b;
-  return NotifyHandlerOfSelection(pn, iChoice);
+  selected_[pn][choice] = b;
+  return NotifyHandlerOfSelection(pn, choice);
 }
 
 bool OptionRow::NotifyHandlerOfSelection(PlayerNumber pn, int choice) {
-  bool changed = m_pHand->NotifyOfSelection(pn, choice - m_bFirstItemGoesDown);
+  bool changed = hand_->NotifyOfSelection(pn, choice - first_item_goes_down_);
   if (changed) {
-    ChoicesChanged(m_RowType, false);
+    ChoicesChanged(row_type_, false);
     std::vector<PlayerNumber> vpns;
     FOREACH_HumanPlayer(p) vpns.push_back(p);
     ImportOptions(vpns);
@@ -823,12 +857,13 @@ bool OptionRow::NotifyHandlerOfSelection(PlayerNumber pn, int choice) {
   return changed;
 }
 
-bool OptionRow::GoToFirstOnStart() { return m_pHand->GoToFirstOnStart(); }
-
-void OptionRow::SetExitText(std::string sExitText) {
-  BitmapText* bt = m_textItems.back();
-  bt->SetText(sExitText);
+bool OptionRow::IsShowOneValueWithGoDown() const {
+  return first_item_goes_down_ &&
+         hand_->def_.layout_type_ == LAYOUT_SHOW_ONE_IN_ROW &&
+         hand_->def_.select_type_ == SELECT_ONE;
 }
+
+bool OptionRow::GoToFirstOnStart() { return hand_->GoToFirstOnStart(); }
 
 void OptionRow::Reload() {
   // TODO: Nothing uses this yet and it causes skips when changing options.
@@ -841,12 +876,12 @@ void OptionRow::Reload() {
   }
   */
 
-  switch (m_pHand->Reload()) {
+  switch (hand_->Reload()) {
     case RELOAD_CHANGED_NONE:
       break;
 
     case RELOAD_CHANGED_ALL: {
-      ChoicesChanged(m_RowType);
+      ChoicesChanged(row_type_);
 
       std::vector<PlayerNumber> vpns;
       FOREACH_HumanPlayer(p) vpns.push_back(p);
@@ -876,14 +911,14 @@ void OptionRow::Reload() {
 }
 
 void OptionRow::HandleMessage(const Message& msg) {
-  bool bReload = false;
-  for (const std::string& m : m_pHand->m_vsReloadRowMessages) {
+  bool reload = false;
+  for (const std::string& m : hand_->reload_row_messages_) {
     if (m == msg.GetName()) {
-      bReload = true;
+      reload = true;
       break;
     }
   }
-  if (bReload) {
+  if (reload) {
     Reload();
   }
 
@@ -898,60 +933,58 @@ void OptionRow::HandleMessage(const Message& msg) {
   if (GetFirstItemGoesDown()) vbSelected.insert(vbSelected.begin(), false);
 
 void OptionRow::ImportOptions(const std::vector<PlayerNumber>& vpns) {
-  ASSERT(m_pHand->m_Def.m_vsChoices.size() > 0);
+  ASSERT(hand_->def_.choices_.size() > 0);
 
   for (const PlayerNumber& p : vpns) {
-    std::fill_n(m_vbSelected[p].begin(), m_vbSelected[p].size(), false);
+    std::fill_n(selected_[p].begin(), selected_[p].size(), false);
 
-    ASSERT(m_vbSelected[p].size() == m_pHand->m_Def.m_vsChoices.size());
-    ERASE_ONE_BOOL_AT_FRONT_IF_NEEDED(m_vbSelected[p]);
+    ASSERT(selected_[p].size() == hand_->def_.choices_.size());
+    ERASE_ONE_BOOL_AT_FRONT_IF_NEEDED(selected_[p]);
   }
 
-  m_pHand->ImportOption(this, vpns, m_vbSelected);
+  hand_->ImportOption(this, vpns, selected_);
 
   for (const PlayerNumber& p : vpns) {
-    INSERT_ONE_BOOL_AT_FRONT_IF_NEEDED(m_vbSelected[p]);
-    VerifySelected(
-        m_pHand->m_Def.m_selectType, m_vbSelected[p], m_pHand->m_Def.m_sName);
+    INSERT_ONE_BOOL_AT_FRONT_IF_NEEDED(selected_[p]);
+    VerifySelected(hand_->def_.select_type_, selected_[p], hand_->def_.name_);
   }
 }
 
 int OptionRow::ExportOptions(
-    const std::vector<PlayerNumber>& vpns, bool bRowHasFocus[NUM_PLAYERS]) {
-  ASSERT(m_pHand->m_Def.m_vsChoices.size() > 0);
+    const std::vector<PlayerNumber>& vpns, bool row_has_focus[NUM_PLAYERS]) {
+  ASSERT(hand_->def_.choices_.size() > 0);
 
-  int iChangeMask = 0;
+  int change_mask = 0;
 
   for (const PlayerNumber& p : vpns) {
-    bool bFocus = bRowHasFocus[p];
+    bool focus = row_has_focus[p];
 
-    VerifySelected(
-        m_pHand->m_Def.m_selectType, m_vbSelected[p], m_pHand->m_Def.m_sName);
-    ASSERT(m_vbSelected[p].size() == m_pHand->m_Def.m_vsChoices.size());
-    ERASE_ONE_BOOL_AT_FRONT_IF_NEEDED(m_vbSelected[p]);
+    VerifySelected(hand_->def_.select_type_, selected_[p], hand_->def_.name_);
+    ASSERT(selected_[p].size() == hand_->def_.choices_.size());
+    ERASE_ONE_BOOL_AT_FRONT_IF_NEEDED(selected_[p]);
 
     // SELECT_NONE rows get exported if they have focus when the user presses
     // Start.
-    int iChoice = GetChoiceInRowWithFocus(p);
-    if (m_pHand->m_Def.m_selectType == SELECT_NONE && bFocus) {
-      m_vbSelected[p][iChoice] = true;
+    int choice = GetChoiceInRowWithFocus(p);
+    if (hand_->def_.select_type_ == SELECT_NONE && focus) {
+      selected_[p][choice] = true;
     }
   }
 
-  iChangeMask |= m_pHand->ExportOption(vpns, m_vbSelected);
+  change_mask |= hand_->ExportOption(vpns, selected_);
 
   for (const PlayerNumber& p : vpns) {
-    bool bFocus = bRowHasFocus[p];
+    bool focus = row_has_focus[p];
 
-    int iChoice = GetChoiceInRowWithFocus(p);
-    if (m_pHand->m_Def.m_selectType == SELECT_NONE && bFocus) {
-      m_vbSelected[p][iChoice] = false;
+    int choice = GetChoiceInRowWithFocus(p);
+    if (hand_->def_.select_type_ == SELECT_NONE && focus) {
+      selected_[p][choice] = false;
     }
 
-    INSERT_ONE_BOOL_AT_FRONT_IF_NEEDED(m_vbSelected[p]);
+    INSERT_ONE_BOOL_AT_FRONT_IF_NEEDED(selected_[p]);
   }
 
-  return iChangeMask;
+  return change_mask;
 }
 
 // lua start
@@ -965,23 +998,23 @@ class LunaOptionRow : public Luna<OptionRow> {
         L, p->GetChoiceInRowWithFocus(Enum::Check<PlayerNumber>(L, 1)));
     return 1;
   }
-  DEFINE_METHOD(GetLayoutType, GetHandler()->m_Def.m_layoutType)
+  DEFINE_METHOD(GetLayoutType, GetHandler()->def_.layout_type_)
   static int GetName(T* p, lua_State* L) {
-    lua_pushstring(L, p->GetHandler()->m_Def.m_sName.c_str());
+    lua_pushstring(L, p->GetHandler()->def_.name_.c_str());
     return 1;
   }
   static int GetNumChoices(T* p, lua_State* L) {
-    lua_pushnumber(L, p->GetHandler()->m_Def.m_vsChoices.size());
+    lua_pushnumber(L, p->GetHandler()->def_.choices_.size());
     return 1;
   }
-  DEFINE_METHOD(GetSelectType, GetHandler()->m_Def.m_selectType)
+  DEFINE_METHOD(GetSelectType, GetHandler()->def_.select_type_)
   DEFINE_METHOD(GetRowTitle, GetRowTitle())
   static int HasFocus(T* p, lua_State* L) {
     lua_pushboolean(L, p->GetRowHasFocus(Enum::Check<PlayerNumber>(L, 1)));
     return 1;
   }
   static int OneChoiceForAllPlayers(T* p, lua_State* L) {
-    lua_pushboolean(L, p->GetHandler()->m_Def.m_bOneChoiceForAllPlayers);
+    lua_pushboolean(L, p->GetHandler()->def_.one_choice_for_all_players_);
     return 1;
   }
 

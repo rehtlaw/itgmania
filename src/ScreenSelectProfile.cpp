@@ -21,9 +21,9 @@ REGISTER_SCREEN_CLASS(ScreenSelectProfile);
 void ScreenSelectProfile::Init() {
   FOREACH_PlayerNumber(p) {
     // no selection initially
-    m_iSelectedProfiles[p] = -1;
+    selected_profiles_[p] = -1;
   }
-  m_TrackingRepeatingInput = GameButton_Invalid;
+  tracking_repeating_input_ = GameButton_Invalid;
   ScreenWithMenuElements::Init();
 }
 
@@ -36,99 +36,99 @@ bool ScreenSelectProfile::Input(const InputEventPlus& input) {
 }
 
 bool ScreenSelectProfile::MenuLeft(const InputEventPlus& input) {
-  PlayerNumber pn = input.pn;
-  if (m_fLockInputSecs > 0) {
+  PlayerNumber pn = input.pn_;
+  if (lock_input_secs_ > 0) {
     return false;
   }
-  if (input.type == IET_RELEASE) {
+  if (input.type_ == IET_RELEASE) {
     return false;
   }
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     /*
     if( !ALLOW_REPEATING_INPUT )
             return false;
     */
-    if (m_TrackingRepeatingInput != input.MenuI) {
+    if (tracking_repeating_input_ != input.menu_i_) {
       return false;
     }
   }
-  m_TrackingRepeatingInput = input.MenuI;
+  tracking_repeating_input_ = input.menu_i_;
   MESSAGEMAN->Broadcast(
       (MessageID)(Message_MenuLeftP1 + Enum::to_integral(pn)));
   return true;
 }
 
 bool ScreenSelectProfile::MenuRight(const InputEventPlus& input) {
-  PlayerNumber pn = input.pn;
-  if (m_fLockInputSecs > 0) {
+  PlayerNumber pn = input.pn_;
+  if (lock_input_secs_ > 0) {
     return false;
   }
-  if (input.type == IET_RELEASE) {
+  if (input.type_ == IET_RELEASE) {
     return false;
   }
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     /*
     if( !ALLOW_REPEATING_INPUT )
             return false;
     */
-    if (m_TrackingRepeatingInput != input.MenuI) {
+    if (tracking_repeating_input_ != input.menu_i_) {
       return false;
     }
   }
-  m_TrackingRepeatingInput = input.MenuI;
+  tracking_repeating_input_ = input.menu_i_;
   MESSAGEMAN->Broadcast(
       (MessageID)(Message_MenuRightP1 + Enum::to_integral(pn)));
   return true;
 }
 
 bool ScreenSelectProfile::MenuUp(const InputEventPlus& input) {
-  PlayerNumber pn = input.pn;
-  if (m_fLockInputSecs > 0) {
+  PlayerNumber pn = input.pn_;
+  if (lock_input_secs_ > 0) {
     return false;
   }
-  if (input.type == IET_RELEASE) {
+  if (input.type_ == IET_RELEASE) {
     return false;
   }
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     /*
     if( !ALLOW_REPEATING_INPUT )
             return false;
     */
-    if (m_TrackingRepeatingInput != input.MenuI) {
+    if (tracking_repeating_input_ != input.menu_i_) {
       return false;
     }
   }
-  m_TrackingRepeatingInput = input.MenuI;
+  tracking_repeating_input_ = input.menu_i_;
   MESSAGEMAN->Broadcast((MessageID)(Message_MenuUpP1 + Enum::to_integral(pn)));
   return true;
 }
 
 bool ScreenSelectProfile::MenuDown(const InputEventPlus& input) {
-  PlayerNumber pn = input.pn;
-  if (m_fLockInputSecs > 0) {
+  PlayerNumber pn = input.pn_;
+  if (lock_input_secs_ > 0) {
     return false;
   }
-  if (input.type == IET_RELEASE) {
+  if (input.type_ == IET_RELEASE) {
     return false;
   }
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     /*
     if( !ALLOW_REPEATING_INPUT )
             return false;
     */
-    if (m_TrackingRepeatingInput != input.MenuI) {
+    if (tracking_repeating_input_ != input.menu_i_) {
       return false;
     }
   }
-  m_TrackingRepeatingInput = input.MenuI;
+  tracking_repeating_input_ = input.menu_i_;
   MESSAGEMAN->Broadcast(
       (MessageID)(Message_MenuDownP1 + Enum::to_integral(pn)));
   return true;
 }
 
-bool ScreenSelectProfile::SetProfileIndex(PlayerNumber pn, int iProfileIndex) {
+bool ScreenSelectProfile::SetProfileIndex(PlayerNumber pn, int profile_index) {
   if (!GAMESTATE->IsHumanPlayer(pn)) {
-    if (iProfileIndex == -1) {
+    if (profile_index == -1) {
       GAMESTATE->JoinPlayer(pn);
       SCREENMAN->PlayStartSound();
       return true;
@@ -136,26 +136,26 @@ bool ScreenSelectProfile::SetProfileIndex(PlayerNumber pn, int iProfileIndex) {
     return false;
   }
 
-  if (iProfileIndex > PROFILEMAN->GetNumLocalProfiles()) {
+  if (profile_index > PROFILEMAN->GetNumLocalProfiles()) {
     return false;
   }
 
   // wrong selection
-  if (iProfileIndex < -3) {
+  if (profile_index < -3) {
     return false;
   }
 
   // unload player
-  if (iProfileIndex == -2) {
+  if (profile_index == -2) {
     // GAMESTATE->UnjoinPlayer takes care of unloading the profile.
     GAMESTATE->UnjoinPlayer(pn);
     MEMCARDMAN->UnlockCard(pn);
     MEMCARDMAN->UnmountCard(pn);
-    m_iSelectedProfiles[pn] = -1;
+    selected_profiles_[pn] = -1;
     return true;
   }
 
-  m_iSelectedProfiles[pn] = iProfileIndex;
+  selected_profiles_[pn] = profile_index;
 
   return true;
 }
@@ -167,41 +167,41 @@ bool ScreenSelectProfile::Finish() {
 
   // if profile indexes are the same for both players
   if (GAMESTATE->GetNumPlayersEnabled() == 2 &&
-      m_iSelectedProfiles[0] == m_iSelectedProfiles[1] &&
-      m_iSelectedProfiles[0] > 0) {
+      selected_profiles_[0] == selected_profiles_[1] &&
+      selected_profiles_[0] > 0) {
     return false;
   }
 
-  int iUsedLocalProfiles = 0;
-  int iUnselectedProfiles = 0;
+  int used_local_profiles = 0;
+  int unselected_profiles = 0;
 
   FOREACH_PlayerNumber(p) {
     // not all players have made their choices
-    if (GAMESTATE->IsHumanPlayer(p) && (m_iSelectedProfiles[p] == -1)) {
-      iUnselectedProfiles++;
+    if (GAMESTATE->IsHumanPlayer(p) && (selected_profiles_[p] == -1)) {
+      unselected_profiles++;
     }
 
     // card not ready
-    if (m_iSelectedProfiles[p] == 0 &&
+    if (selected_profiles_[p] == 0 &&
         MEMCARDMAN->GetCardState(p) != MemoryCardState_Ready) {
       return false;
     }
 
     // profile index too big
-    if (m_iSelectedProfiles[p] > PROFILEMAN->GetNumLocalProfiles()) {
+    if (selected_profiles_[p] > PROFILEMAN->GetNumLocalProfiles()) {
       return false;
     }
 
     // inc used profile count
-    if (m_iSelectedProfiles[p] > 0) {
-      iUsedLocalProfiles++;
+    if (selected_profiles_[p] > 0) {
+      used_local_profiles++;
     }
   }
 
   // this allows to continue if there is less local profiles than number of
   // human players
-  if (iUnselectedProfiles &&
-      iUsedLocalProfiles < PROFILEMAN->GetNumLocalProfiles()) {
+  if (unselected_profiles &&
+      used_local_profiles < PROFILEMAN->GetNumLocalProfiles()) {
     return false;
   }
 
@@ -215,22 +215,24 @@ bool ScreenSelectProfile::Finish() {
 
   // all ok - load profiles and go to next screen
   FOREACH_PlayerNumber(p) {
-    if (m_iSelectedProfiles[p] > 0) {
-      PROFILEMAN->m_sDefaultLocalProfileID[p].Set(
-          PROFILEMAN->GetLocalProfileIDFromIndex(m_iSelectedProfiles[p] - 1));
+    if (selected_profiles_[p] > 0) {
+      PROFILEMAN->default_local_profile_id_[p].Set(
+          PROFILEMAN->GetLocalProfileIDFromIndex(selected_profiles_[p] - 1));
       PROFILEMAN->LoadLocalProfileFromMachine(p);
       GAMESTATE->LoadCurrentSettingsFromProfile(p);
     }
-    if (m_iSelectedProfiles[p] == 0) {
+    if (selected_profiles_[p] == 0) {
       MEMCARDMAN->WaitForCheckingToComplete();
 
-      MEMCARDMAN->MountCard(p);
-      bool bSuccess =
-          PROFILEMAN->LoadProfileFromMemoryCard(p, true);  // load full profile
-      MEMCARDMAN->UnmountCard(p);
+      bool success = false;
+      if (MEMCARDMAN->MountCard(p)) {
+        success = PROFILEMAN->LoadProfileFromMemoryCard(
+            p, true);  // load full profile
+        MEMCARDMAN->UnmountCard(p);
+      }
 
       // Lock the card on successful load, so we won't allow it to be changed.
-      if (bSuccess) {
+      if (success) {
         GAMESTATE->LoadCurrentSettingsFromProfile(p);
         MEMCARDMAN->LockCard(p);
       }
@@ -238,7 +240,7 @@ bool ScreenSelectProfile::Finish() {
 
     // If the player picked a profile (>= 0) or chose to play as a guest (-3),
     // broadcast a message
-    if (m_iSelectedProfiles[p] >= 0 || m_iSelectedProfiles[p] == -3) {
+    if (selected_profiles_[p] >= 0 || selected_profiles_[p] == -3) {
       Message msg(MessageIDToString(Message_PlayerProfileSet));
       msg.SetParam("Player", p);
       MESSAGEMAN->Broadcast(msg);
@@ -249,15 +251,15 @@ bool ScreenSelectProfile::Finish() {
   return true;
 }
 
-void ScreenSelectProfile::HandleScreenMessage(const ScreenMessage SM) {
-  if (SM == SM_MenuTimer) {
-    bool bFinished = Finish();
-    if (!bFinished) {
+void ScreenSelectProfile::HandleScreenMessage(const ScreenMessage sm) {
+  if (sm == SM_MenuTimer) {
+    bool finished = Finish();
+    if (!finished) {
       // TODO: we need to decide how to handle unfinished business.
     }
   }
 
-  ScreenWithMenuElements::HandleScreenMessage(SM);
+  ScreenWithMenuElements::HandleScreenMessage(sm);
 }
 
 // lua start
@@ -268,9 +270,9 @@ class LunaScreenSelectProfile : public Luna<ScreenSelectProfile> {
  public:
   static int SetProfileIndex(T* p, lua_State* L) {
     PlayerNumber pn = Enum::Check<PlayerNumber>(L, 1);
-    int iProfileIndex = IArg(2);
-    bool bRet = p->SetProfileIndex(pn, iProfileIndex);
-    LuaHelpers::Push(L, bRet);
+    int profile_index = IArg(2);
+    bool ret = p->SetProfileIndex(pn, profile_index);
+    LuaHelpers::Push(L, ret);
     return 1;
   }
 
@@ -281,8 +283,8 @@ class LunaScreenSelectProfile : public Luna<ScreenSelectProfile> {
   }
 
   static int Finish(T* p, lua_State* L) {
-    bool bRet = p->Finish();
-    LuaHelpers::Push(L, bRet);
+    bool ret = p->Finish();
+    LuaHelpers::Push(L, ret);
     return 1;
   }
 

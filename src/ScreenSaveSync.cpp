@@ -37,7 +37,7 @@ static std::string GetPromptText() {
                                           "%s:\n"
                                           "\n")
               .c_str(),
-          GAMESTATE->m_pCurSong->GetDisplayFullTitle().c_str());
+          GAMESTATE->cur_song_->GetDisplayFullTitle().c_str());
 
       s += join("\n", vs) + "\n\n";
     }
@@ -48,18 +48,10 @@ static std::string GetPromptText() {
   return s;
 }
 
-static void SaveSyncChanges(void* pThrowAway) { AdjustSync::SaveSyncChanges(); }
+static void SaveSyncChanges(void* throw_away) { AdjustSync::SaveSyncChanges(); }
 
-static void RevertSyncChanges(void* pThrowAway) {
+static void RevertSyncChanges(void* throw_away) {
   AdjustSync::RevertSyncChanges();
-}
-
-void ScreenSaveSync::Init() {
-  ScreenPrompt::Init();
-
-  ScreenPrompt::SetPromptSettings(
-      GetPromptText(), PROMPT_YES_NO, ANSWER_YES, SaveSyncChanges,
-      RevertSyncChanges, nullptr);
 }
 
 void ScreenSaveSync::PromptSaveSync(ScreenMessage sm) {

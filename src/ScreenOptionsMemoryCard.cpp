@@ -25,74 +25,74 @@ REGISTER_SCREEN_CLASS(ScreenOptionsMemoryCard);
 void ScreenOptionsMemoryCard::Init() {
   ScreenOptions::Init();
 
-  m_textOsMountDir.SetName("Mount");
-  m_textOsMountDir.LoadFromFont(THEME->GetPathF(m_sName, "mount"));
-  ActorUtil::LoadAllCommands(m_textOsMountDir, m_sName);
-  this->AddChild(&m_textOsMountDir);
+  text_os_mount_dir_.SetName("Mount");
+  text_os_mount_dir_.LoadFromFont(THEME->GetPathF(name_, "mount"));
+  ActorUtil::LoadAllCommands(text_os_mount_dir_, name_);
+  this->AddChild(&text_os_mount_dir_);
 
   this->SubscribeToMessage(Message_StorageDevicesChanged);
 }
 
 bool ScreenOptionsMemoryCard::UpdateCurrentUsbStorageDevices() {
-  std::vector<UsbStorageDevice> aOldDevices = m_CurrentUsbStorageDevices;
+  std::vector<UsbStorageDevice> old_devices = current_usb_storage_devices_;
 
-  const std::vector<UsbStorageDevice>& aNewDevices =
+  const std::vector<UsbStorageDevice>& new_devices =
       MEMCARDMAN->GetStorageDevices();
 
-  m_CurrentUsbStorageDevices.clear();
-  for (size_t i = 0; i < aNewDevices.size(); ++i) {
-    const UsbStorageDevice& dev = aNewDevices[i];
-    if (dev.m_State == UsbStorageDevice::STATE_CHECKING) {
+  current_usb_storage_devices_.clear();
+  for (size_t i = 0; i < new_devices.size(); ++i) {
+    const UsbStorageDevice& dev = new_devices[i];
+    if (dev.state_ == UsbStorageDevice::STATE_CHECKING) {
       continue;
     }
-    m_CurrentUsbStorageDevices.push_back(dev);
+    current_usb_storage_devices_.push_back(dev);
   }
 
-  return aOldDevices != m_CurrentUsbStorageDevices;
+  return old_devices != current_usb_storage_devices_;
 }
 
 static LocalizedString NO_LABEL("ScreenOptionsMemoryCard", "(no label)");
 static LocalizedString SIZE_UNKNOWN("ScreenOptionsMemoryCard", "size ???");
 static LocalizedString VOLUME_SIZE("ScreenOptionsMemoryCard", "%dMB");
 void ScreenOptionsMemoryCard::CreateMenu() {
-  std::vector<OptionRowHandler*> vHands;
+  std::vector<OptionRowHandler*> hands;
 
-  for (const UsbStorageDevice& iter : m_CurrentUsbStorageDevices) {
+  for (const UsbStorageDevice& iter : current_usb_storage_devices_) {
     std::vector<std::string> vs;
-    if (iter.sVolumeLabel.empty()) {
+    if (iter.volume_label_.empty()) {
       vs.push_back(NO_LABEL);
     } else {
-      vs.push_back(iter.sVolumeLabel);
+      vs.push_back(iter.volume_label_);
     }
-    if (iter.iVolumeSizeMB == 0) {
+    if (iter.volume_size_mb_ == 0) {
       vs.push_back(SIZE_UNKNOWN);
     } else {
       vs.push_back(
-          ssprintf(std::string(VOLUME_SIZE).c_str(), iter.iVolumeSizeMB));
+          ssprintf(std::string(VOLUME_SIZE).c_str(), iter.volume_size_mb_));
     }
 
-    vHands.push_back(OptionRowHandlerUtil::MakeNull());
+    hands.push_back(OptionRowHandlerUtil::MakeNull());
 
-    OptionRowDefinition& def = vHands.back()->m_Def;
-    std::string sDescription = join(", ", vs);
-    def.m_sName = sDescription;
-    def.m_vsChoices.push_back("");
-    def.m_sExplanationName = "Memory Card";
-    def.m_bAllowThemeTitle = false;
-    def.m_bOneChoiceForAllPlayers = true;
+    OptionRowDefinition& def = hands.back()->def_;
+    std::string description = join(", ", vs);
+    def.name_ = description;
+    def.choices_.push_back("");
+    def.explanation_name_ = "Memory Card";
+    def.allow_theme_title_ = false;
+    def.one_choice_for_all_players_ = true;
   }
 
-  if (m_CurrentUsbStorageDevices.empty()) {
-    vHands.push_back(OptionRowHandlerUtil::MakeNull());
-    OptionRowDefinition& def = vHands.back()->m_Def;
-    def.m_sName = "No USB memory cards found";
-    def.m_sExplanationName = "No Memory Card";
-    def.m_vsChoices.push_back("");
-    def.m_bAllowThemeTitle = true;
-    def.m_bOneChoiceForAllPlayers = true;
+  if (current_usb_storage_devices_.empty()) {
+    hands.push_back(OptionRowHandlerUtil::MakeNull());
+    OptionRowDefinition& def = hands.back()->def_;
+    def.name_ = "No USB memory cards found";
+    def.explanation_name_ = "No Memory Card";
+    def.choices_.push_back("");
+    def.allow_theme_title_ = true;
+    def.one_choice_for_all_players_ = true;
   }
 
-  InitMenu(vHands);
+  InitMenu(hands);
 }
 
 void ScreenOptionsMemoryCard::BeginScreen() {
@@ -102,34 +102,34 @@ void ScreenOptionsMemoryCard::BeginScreen() {
   ScreenOptions::BeginScreen();
 
   // select the last chosen memory card (if present)
-  SelectRowWithMemoryCard(MEMCARDMAN->m_sEditorMemoryCardOsMountPoint.Get());
+  SelectRowWithMemoryCard(MEMCARDMAN->editor_memory_card_os_mount_point_.Get());
 }
 
-void ScreenOptionsMemoryCard::HandleScreenMessage(const ScreenMessage SM) {
-  ScreenOptions::HandleScreenMessage(SM);
+void ScreenOptionsMemoryCard::HandleScreenMessage(const ScreenMessage sm) {
+  ScreenOptions::HandleScreenMessage(sm);
 }
 
 void ScreenOptionsMemoryCard::AfterChangeRow(PlayerNumber pn) {
   ScreenOptions::AfterChangeRow(pn);
 
-  if (m_CurrentUsbStorageDevices.empty()) {
-    m_textOsMountDir.SetText("");
+  if (current_usb_storage_devices_.empty()) {
+    text_os_mount_dir_.SetText("");
   } else {
-    int iRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
-    m_textOsMountDir.SetText(m_CurrentUsbStorageDevices[iRow].sOsMountDir);
+    int row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
+    text_os_mount_dir_.SetText(current_usb_storage_devices_[row].os_mount_dir_);
   }
 }
 
 void ScreenOptionsMemoryCard::HandleMessage(const Message& msg) {
   if (msg == Message_StorageDevicesChanged) {
-    if (!m_Out.IsTransitioning()) {
+    if (!out_.IsTransitioning()) {
       /* Remember the old mountpoint. */
-      const std::vector<UsbStorageDevice>& v = m_CurrentUsbStorageDevices;
-      int iRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
-      std::string sOldMountPoint;
-      if (iRow < int(v.size())) {
-        const UsbStorageDevice& dev = v[iRow];
-        sOldMountPoint = dev.sOsMountDir;
+      const std::vector<UsbStorageDevice>& v = current_usb_storage_devices_;
+      int row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
+      std::string old_mount_point;
+      if (row < int(v.size())) {
+        const UsbStorageDevice& dev = v[row];
+        old_mount_point = dev.os_mount_dir_;
       }
 
       /* If the devices that we'd actually show haven't changed, don't recreate
@@ -143,7 +143,7 @@ void ScreenOptionsMemoryCard::HandleMessage(const Message& msg) {
 
       /* If the memory card that was selected previously is still there, select
        * it. */
-      SelectRowWithMemoryCard(sOldMountPoint);
+      SelectRowWithMemoryCard(old_mount_point);
     }
   }
 
@@ -151,34 +151,34 @@ void ScreenOptionsMemoryCard::HandleMessage(const Message& msg) {
 }
 
 void ScreenOptionsMemoryCard::ImportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {}
+    int row, const std::vector<PlayerNumber>& vpns) {}
 
 void ScreenOptionsMemoryCard::ExportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {
-  OptionRow& row = *m_pRows[iRow];
+    int i_row, const std::vector<PlayerNumber>& vpns) {
+  OptionRow& row = *rows_[i_row];
   if (row.GetRowType() == OptionRow::RowType_Exit) {
     return;
   }
 
   PlayerNumber pn = GAMESTATE->GetMasterPlayerNumber();
-  if (m_iCurrentRow[pn] == iRow) {
-    const std::vector<UsbStorageDevice>& v = m_CurrentUsbStorageDevices;
-    if (iRow < int(v.size())) {
-      const UsbStorageDevice& dev = v[iRow];
-      MEMCARDMAN->m_sEditorMemoryCardOsMountPoint.Set(dev.sOsMountDir);
+  if (current_row_[pn] == i_row) {
+    const std::vector<UsbStorageDevice>& v = current_usb_storage_devices_;
+    if (i_row < int(v.size())) {
+      const UsbStorageDevice& dev = v[i_row];
+      MEMCARDMAN->editor_memory_card_os_mount_point_.Set(dev.os_mount_dir_);
     }
   }
 }
 
 void ScreenOptionsMemoryCard::SelectRowWithMemoryCard(
-    const std::string& sOsMountPoint) {
-  if (sOsMountPoint.empty()) {
+    const std::string& os_mount_point) {
+  if (os_mount_point.empty()) {
     return;
   }
 
-  const std::vector<UsbStorageDevice>& v = m_CurrentUsbStorageDevices;
+  const std::vector<UsbStorageDevice>& v = current_usb_storage_devices_;
   for (unsigned i = 0; i < v.size(); i++) {
-    if (v[i].sOsMountDir == sOsMountPoint) {
+    if (v[i].os_mount_dir_ == os_mount_point) {
       this->MoveRowAbsolute(PLAYER_1, i);
       return;
     }
@@ -192,20 +192,20 @@ void ScreenOptionsMemoryCard::ProcessMenuStart(const InputEventPlus&) {
     return;
   }
 
-  int iCurRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
+  int cur_row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
 
-  const std::vector<UsbStorageDevice>& v = m_CurrentUsbStorageDevices;
-  if (iCurRow < int(v.size()))  // a card
+  const std::vector<UsbStorageDevice>& v = current_usb_storage_devices_;
+  if (cur_row < int(v.size()))  // a card
   {
     // Why is this statement in twice? Doubt it would change right after the if.
     // -Wolfman2000
-    const std::vector<UsbStorageDevice>& vUSB = m_CurrentUsbStorageDevices;
-    const UsbStorageDevice& dev = vUSB[iCurRow];
-    MEMCARDMAN->m_sEditorMemoryCardOsMountPoint.Set(dev.sOsMountDir);
+    const std::vector<UsbStorageDevice>& usb = current_usb_storage_devices_;
+    const UsbStorageDevice& dev = usb[cur_row];
+    MEMCARDMAN->editor_memory_card_os_mount_point_.Set(dev.os_mount_dir_);
 
     /* The destination screen must UnmountCard.  XXX: brittle */
-    bool bSuccess = MEMCARDMAN->MountCard(PLAYER_1, dev);
-    if (bSuccess) {
+    bool success = MEMCARDMAN->MountCard(PLAYER_1, dev);
+    if (success) {
       SCREENMAN->PlayStartSound();
       this->BeginFadingOut();
     } else {

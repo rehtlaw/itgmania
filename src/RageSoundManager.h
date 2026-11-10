@@ -31,29 +31,30 @@ class RageSoundManager {
 
   void SetMixVolume();
   float GetVolumeOfNonCriticalSounds() const {
-    return m_fVolumeOfNonCriticalSounds;
+    return volume_of_non_critical_sounds_;
   }
-  void SetVolumeOfNonCriticalSounds(float fVolumeOfNonCriticalSounds);
+  void SetVolumeOfNonCriticalSounds(float volume_of_non_critical_sounds);
 
   void Update();
-  void StartMixing(RageSoundBase* snd);         /* used by RageSound */
-  void StopMixing(RageSoundBase* snd);          /* used by RageSound */
-  bool Pause(RageSoundBase* snd, bool bPause);  /* used by RageSound */
-  int64_t GetPosition(RageTimer* pTimer) const; /* used by RageSound */
+  void StartMixing(RageSoundBase* snd);       /* used by RageSound */
+  void StopMixing(RageSoundBase* snd);        /* used by RageSound */
+  bool Pause(RageSoundBase* snd, bool pause); /* used by RageSound */
+  bool GetPlayingPosition(
+      const RageSoundBase* snd, int& source_frame,
+      RageTimer* timer = nullptr); /* used by RageSound */
   float GetPlayLatency() const;
   int GetDriverSampleRate() const;
 
-  RageSoundReader* GetLoadedSound(const std::string& sPath);
-  void AddLoadedSound(
-      const std::string& sPath, RageSoundReader_Preload* pSound);
+  RageSoundReader* GetLoadedSound(const std::string& path);
+  void AddLoadedSound(const std::string& path, RageSoundReader_Preload* sound);
 
  private:
-  std::map<std::string, RageSoundReader_Preload*> m_mapPreloadedSounds;
+  std::map<std::string, RageSoundReader_Preload*> map_preloaded_sounds_;
 
-  RageSoundDriver* m_pDriver;
+  RageSoundDriver* driver_;
 
   /* Prefs: */
-  float m_fVolumeOfNonCriticalSounds;
+  float volume_of_non_critical_sounds_;
   // Swallow up warnings. If they must be used, define them.
   RageSoundManager& operator=(const RageSoundManager& rhs);
   RageSoundManager(const RageSoundManager& rhs);

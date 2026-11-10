@@ -6,22 +6,26 @@
 #include <cstdint>
 #include <string>
 
-#include "RageSoundPosMap.h"
 #include "RageThreads.h"
 #include "RageTimer.h"
 
 class RageSoundReader;
 struct lua_State;
 
+struct RageSoundMixPosition {
+  int64_t source_frame_;
+  int frames_;
+  float source_to_stream_ratio_;
+};
+
 /* Driver interface for sounds: this is what drivers see. */
 class RageSoundBase {
  public:
   virtual ~RageSoundBase() {}
-  virtual void SoundIsFinishedPlaying() = 0;
+  virtual void SoundIsFinishedPlaying(int source_frame) = 0;
   virtual int GetDataToPlay(
-      float* buffer, int size, int64_t& iStreamFrame, int& got_bytes) = 0;
-  virtual void CommitPlayingPosition(
-      int64_t iFrameno, int64_t iPosition, int iBytesRead) = 0;
+      float* buffer, int size, RageSoundMixPosition* positions,
+      int max_positions, int& position_count, int& got_frames) = 0;
   virtual RageTimer GetStartTime() const { return RageZeroTimer; }
   virtual std::string GetLoadedFilePath() const = 0;
 };
@@ -35,26 +39,26 @@ struct RageSoundParams {
   RageSoundParams();
 
   // The amount of data to play (or loop):
-  float m_StartSecond;
-  float m_LengthSeconds;
+  float start_second_;
+  float length_seconds_;
 
   // Number of seconds to spend fading in.
-  float m_fFadeInSeconds;
+  float fade_in_seconds_;
 
   // Number of seconds to spend fading out.
-  float m_fFadeOutSeconds;
+  float fade_out_seconds_;
 
-  float m_Volume;          // multiplies with SOUNDMAN->GetMixVolume()
-  float m_fAttractVolume;  // multiplies with m_Volume
+  float volume_;          // multiplies with SOUNDMAN->GetMixVolume()
+  float attract_volume_;  // multiplies with m_Volume
 
   /* Number of samples input and output when changing speed.
    * Currently, this is either 1/1, 5/4 or 4/5. */
-  float m_fPitch;
-  float m_fSpeed;
+  float pitch_;
+  float speed_;
 
   /* Optional driver feature: time to actually start playing sounds.
    * If zero, or if not supported, the sound will start immediately. */
-  RageTimer m_StartTime;
+  RageTimer start_time_;
 
   /** @brief How does the sound stop itself, if it does? */
   enum StopMode_t {
@@ -63,9 +67,9 @@ struct RageSoundParams {
     M_CONTINUE, /**< Silence is fed at the end to continue timing longer than
                    the sound. */
     M_AUTO /**< The default, the sound stops while obeying filename hints. */
-  } /** @brief How does the sound stop itself, if it does? */ StopMode;
+  } /** @brief How does the sound stop itself, if it does? */ stop_mode_;
 
-  bool m_bIsCriticalSound;  // "is a sound that should be played even during
+  bool is_critical_sound_;  // "is a sound that should be played even during
                             // attract"
 };
 
@@ -74,10 +78,10 @@ struct RageSoundLoadParams {
 
   /* If true, speed and pitch changes will be supported for this sound, at a
    * small memory penalty if not used. */
-  bool m_bSupportRateChanging;
+  bool support_rate_changing_;
 
   // If true, panning will be supported for this sound.
-  bool m_bSupportPan;
+  bool support_pan_;
 };
 
 class RageSound : public RageSoundBase {
@@ -102,19 +106,19 @@ class RageSound : public RageSoundBase {
    * is broken or missing.
    */
   bool Load(
-      std::string sFile, bool bPrecache,
-      const RageSoundLoadParams* pParams = nullptr);
+      std::string file, bool precache,
+      const RageSoundLoadParams* params = nullptr);
 
   /* Using this version means the "don't care" about caching. Currently,
    * this always will not cache the sound; this may become a preference. */
-  bool Load(std::string sFile);
+  bool Load(std::string file);
 
   /* Load a RageSoundReader that you've set up yourself. Sample rate conversion
    * will be set up only if needed. Doesn't fail. */
-  void LoadSoundReader(RageSoundReader* pSound);
+  void LoadSoundReader(RageSoundReader* sound);
 
   // Get the loaded RageSoundReader. While playing, only properties can be set.
-  RageSoundReader* GetSoundReader() { return m_pSource; }
+  RageSoundReader* GetSoundReader() { return source_; }
 
   void Unload();
   bool IsLoaded() const;
@@ -123,81 +127,69 @@ class RageSound : public RageSoundBase {
   void StartPlaying();
   void StopPlaying();
 
-  std::string GetError() const { return m_sError; }
+  std::string GetError() const { return error_; }
 
   void Play(bool is_action, const RageSoundParams* params = nullptr);
-  void PlayCopy(bool is_action, const RageSoundParams* pParams = nullptr) const;
+  void PlayCopy(bool is_action, const RageSoundParams* params = nullptr) const;
   void Stop();
 
   /* Cleanly pause or unpause the sound. If the sound wasn't already playing,
    * return true and do nothing. */
-  bool Pause(bool bPause);
+  bool Pause(bool pause);
 
   float GetLengthSeconds();
-  float GetPositionSeconds(RageTimer* Timestamp = nullptr) const;
-  std::string GetLoadedFilePath() const { return m_sFilePath; }
-  bool IsPlaying() const { return m_bPlaying; }
+  float GetPositionSeconds(RageTimer* timestamp = nullptr) const;
+  std::string GetLoadedFilePath() const { return file_path_; }
+  bool IsPlaying() const { return playing_; }
 
   float GetPlaybackRate() const;
   RageTimer GetStartTime() const;
   void SetParams(const RageSoundParams& p);
-  const RageSoundParams& GetParams() const { return m_Param; }
-  bool SetProperty(const std::string& sProperty, float fValue);
-  void SetStopModeFromString(const std::string& sStopMode);
+  const RageSoundParams& GetParams() const { return param_; }
+  bool SetProperty(const std::string& property, float value);
+  void SetStopModeFromString(const std::string& stop_mode);
 
   // Lua
   virtual void PushSelf(lua_State* L);
 
  private:
-  mutable RageMutex m_Mutex;
+  mutable RageMutex mutex_;
 
-  RageSoundReader* m_pSource;
+  RageSoundReader* source_;
 
-  // We keep track of sound blocks we've sent out recently through
-  // GetDataToPlay.
-  pos_map_queue m_HardwareToStreamMap;
-  pos_map_queue m_StreamToSourceMap;
-
-  std::string m_sFilePath;
+  std::string file_path_;
 
   void ApplyParams();
-  RageSoundParams m_Param;
-
-  /* Current position of the output sound, in frames. If < 0, nothing will play
-   * until it becomes positive. */
-  int64_t m_iStreamFrame;
+  RageSoundParams param_;
 
   /* Hack: When we stop a playing sound, we can't ask the driver the position
-   * (we're not playing); and we can't seek back to the current playing position
-   * when we stop (too slow), but we want to be able to report the position we
-   * were at when we stopped without jumping to the last position we buffered.
-   * Keep track of the position after a seek or stop, so we can return a sane
-   * position when stopped, and when playing but pos_map hasn't yet been filled.
+   * after the sound has been detached from it, and we can't seek back to the
+   * current playing position when we stop. Keep track of the position after a
+   * seek or after the driver reports a stop, so we can return a sane position
+   * when stopped and before the first audible frames have reached hardware.
    */
-  int m_iStoppedSourceFrame;
-  bool m_bPlaying;
-  bool m_bDeleteWhenFinished;
+  int stopped_source_frame_;
+  bool playing_;
+  bool delete_when_finished_;
 
-  std::string m_sError;
-
-  int GetSourceFrameFromHardwareFrame(int64_t iHardwareFrame) const;
+  std::string error_;
 
   bool SetPositionFrames(int frames = -1);
   RageSoundParams::StopMode_t GetStopMode() const;  // resolves M_AUTO
 
-  void SoundIsFinishedPlaying();  // called by sound drivers
+  void SoundIsFinishedPlaying(int source_frame);  // called by sound drivers
 
  public:
   // These functions are called only by sound drivers.
 
-  /* Returns the number of bytes actually put into pBuffer. If 0 is returned,
+  /* Returns the number of frames actually put into pBuffer. If 0 is returned,
    * it signals the stream to stop; once it's flushed, SoundStopped will be
-   * called. Until then, SOUNDMAN->GetPosition can still be called; the sound
-   * is still playing. */
+   * called. pPositions receives one entry per contiguous source-frame span in
+   * the returned audio. Until then, SOUNDMAN position queries can still be
+   * called; the sound is still playing. */
   int GetDataToPlay(
-      float* pBuffer, int iSize, int64_t& iStreamFrame, int& iBytesRead);
-  void CommitPlayingPosition(
-      int64_t iHardwareFrame, int64_t iStreamFrame, int iGotFrames);
+      float* buffer, int size, RageSoundMixPosition* positions,
+      int max_positions, int& position_count, int& frames_read);
 };
 
 #endif

@@ -10,55 +10,54 @@
 #include "global.h"
 
 static const char* WheelItemDataTypeNames[] = {
-    "Generic", "Section", "Song", "Roulette", "Random",
-    "Portal",  "Course",  "Sort", "Custom",
+    "Generic", "Section", "ParentSection", "Song", "Roulette",
+    "Random",  "Portal",  "Course",        "Sort", "Custom",
 };
 XToString(WheelItemDataType);
 StringToX(WheelItemDataType);
 LuaXType(WheelItemDataType);
 
 WheelItemBaseData::WheelItemBaseData(
-    WheelItemDataType type, std::string sText, RageColor color) {
-  m_Type = type;
-  m_sText = sText;
-  m_color = color;
+    WheelItemDataType type, std::string text, RageColor color) {
+  type_ = type;
+  text_ = text;
+  color_ = color;
 }
 
 // begin WheelItemBase
 WheelItemBase::WheelItemBase(const WheelItemBase& cpy)
-    : ActorFrame(cpy), m_pData(cpy.m_pData), m_bExpanded(cpy.m_bExpanded) {
+    : ActorFrame(cpy), data_(cpy.data_) {
   // FIXME
   // if( cpy.m_pGrayBar == cpy.m_sprBar )
   //	m_pGrayBar = m_sprBar;
 }
 
-WheelItemBase::WheelItemBase(std::string sType) {
-  SetName(sType);
-  m_pData = nullptr;
-  m_bExpanded = false;
-  m_pGrayBar = nullptr;
-  Load(sType);
+WheelItemBase::WheelItemBase(std::string type) {
+  SetName(type);
+  data_ = nullptr;
+  gray_bar_ = nullptr;
+  Load(type);
 }
 
-void WheelItemBase::Load(std::string sType) {
-  m_colorLocked = RageColor(0, 0, 0, 0.25f);
+void WheelItemBase::Load(std::string type) {
+  color_locked_ = RageColor(0, 0, 0, 0.25f);
 }
 
 void WheelItemBase::LoadFromWheelItemData(
-    const WheelItemBaseData* pWID, int iIndex, bool bHasFocus, int iDrawIndex) {
-  ASSERT(pWID != nullptr);
-  m_pData = pWID;
+    const WheelItemBaseData* wid, int index, int draw_index) {
+  ASSERT(wid != nullptr);
+  data_ = wid;
 }
 
 void WheelItemBase::DrawGrayBar(Actor& bar) {
-  if (m_colorLocked.a == 0) {
+  if (color_locked_.a_ == 0) {
     return;
   }
 
   RageColor glow = bar.GetGlow();
   RageColor diffuse = bar.GetDiffuse();
 
-  bar.SetGlow(m_colorLocked);
+  bar.SetGlow(color_locked_);
   bar.SetDiffuse(RageColor(0, 0, 0, 0));
 
   bar.Draw();
@@ -70,8 +69,8 @@ void WheelItemBase::DrawGrayBar(Actor& bar) {
 void WheelItemBase::DrawPrimitives() {
   ActorFrame::DrawPrimitives();
 
-  if (m_pGrayBar != nullptr) {
-    DrawGrayBar(*m_pGrayBar);
+  if (gray_bar_ != nullptr) {
+    DrawGrayBar(*gray_bar_);
   }
 }
 

@@ -46,10 +46,10 @@ enum {
 };
 
 std::string StepsTypeInfo::GetLocalizedString() const {
-  if (THEME->HasString("StepsType", szName)) {
-    return THEME->GetString("StepsType", szName);
+  if (THEME->HasString("StepsType", name_)) {
+    return THEME->GetString("StepsType", name_);
   }
-  return szName;
+  return name_;
 }
 
 static const StepsTypeInfo g_StepsTypeInfos[] = {
@@ -68,35 +68,6 @@ static const StepsTypeInfo g_StepsTypeInfos[] = {
     {"pump-couple", 10, true, StepsTypeCategory_Couple},
     // uh, dance-routine has that one bool as false... wtf? -aj
     {"pump-routine", 10, true, StepsTypeCategory_Routine},
-    // kb7
-    {"kb7-single", 7, true, StepsTypeCategory_Single},
-    // { "kb7-small",		7,	true,	StepsTypeCategory_Single },
-    // ez2dancer
-    {"ez2-single", 5, true,
-     StepsTypeCategory_Single},  // Single: TL,LHH,D,RHH,TR
-    {"ez2-double", 10, true, StepsTypeCategory_Double},  // Double: Single x2
-    {"ez2-real", 7, true,
-     StepsTypeCategory_Single},  // Real: TL,LHH,LHL,D,RHL,RHH,TR
-    // parapara paradise
-    {"para-single", 5, true, StepsTypeCategory_Single},
-    // ds3ddx
-    {"ds3ddx-single", 8, true, StepsTypeCategory_Single},
-    // beatmania
-    {"bm-single5", 6, true,
-     StepsTypeCategory_Single},  // called "bm" for backward compat
-    {"bm-versus5", 6, true,
-     StepsTypeCategory_Single},  // called "bm" for backward compat
-    {"bm-double5", 12, true,
-     StepsTypeCategory_Double},  // called "bm" for backward compat
-    {"bm-single7", 8, true,
-     StepsTypeCategory_Single},  // called "bm" for backward compat
-    {"bm-versus7", 8, true,
-     StepsTypeCategory_Single},  // called "bm" for backward compat
-    {"bm-double7", 16, true,
-     StepsTypeCategory_Double},  // called "bm" for backward compat
-    // dance maniax
-    {"maniax-single", 4, true, StepsTypeCategory_Single},
-    {"maniax-double", 8, true, StepsTypeCategory_Double},
     // technomotion
     {"techno-single4", 4, true, StepsTypeCategory_Single},
     {"techno-single5", 5, true, StepsTypeCategory_Single},
@@ -104,19 +75,9 @@ static const StepsTypeInfo g_StepsTypeInfos[] = {
     {"techno-double4", 8, true, StepsTypeCategory_Double},
     {"techno-double5", 10, true, StepsTypeCategory_Double},
     {"techno-double8", 16, true, StepsTypeCategory_Double},
-    // pop'n music
-    {"pnm-five", 5, true,
-     StepsTypeCategory_Single},  // called "pnm" for backward compat
-    {"pnm-nine", 9, true,
-     StepsTypeCategory_Single},  // called "pnm" for backward compat
     // cabinet lights and other fine StepsTypes that don't exist lol
     {"lights-cabinet", NUM_CabinetLight, false,
      StepsTypeCategory_Single},  // XXX disable lights autogen for now
-    // kickbox mania
-    {"kickbox-human", 4, true, StepsTypeCategory_Single},
-    {"kickbox-quadarm", 4, true, StepsTypeCategory_Single},
-    {"kickbox-insect", 6, true, StepsTypeCategory_Single},
-    {"kickbox-arachnid", 8, true, StepsTypeCategory_Single},
 };
 static_assert(
     ARRAYLEN(g_StepsTypeInfos) == NUM_StepsType,
@@ -525,7 +486,6 @@ static const Game g_Game_Dance = {
     "dance",                // m_szName
     g_apGame_Dance_Styles,  // m_apStyles
     false,                  // m_bCountNotesSeparately
-    false,                  // m_bTickHolds
     false,                  // m_PlayersHaveSeparateStyles
     {                       // m_InputScheme
      "dance",               // m_szName
@@ -899,7 +859,6 @@ static const Game g_Game_Pump = {
     "pump",                // m_szName
     g_apGame_Pump_Styles,  // m_apStyles
     false,                 // m_bCountNotesSeparately
-    true,                  // m_bTickHolds
     false,                 // m_PlayersHaveSeparateStyles
     {                      // m_InputScheme
      "pump",               // m_szName
@@ -915,1226 +874,6 @@ static const Game g_Game_Pump = {
      &g_AutoKeyMappings_Pump},
     {
         {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-    },
-    TNS_W1,  // m_mapW1To
-    TNS_W2,  // m_mapW2To
-    TNS_W3,  // m_mapW3To
-    TNS_W4,  // m_mapW4To
-    TNS_W5,  // m_mapW5To
-};
-
-static const AutoMappings g_AutoKeyMappings_KB7 = AutoMappings(
-    "", "", "", AutoMappingEntry(0, KEY_Cs, KB7_BUTTON_KEY1, false),
-    AutoMappingEntry(0, KEY_Cd, KB7_BUTTON_KEY2, false),
-    AutoMappingEntry(0, KEY_Cf, KB7_BUTTON_KEY3, false),
-    AutoMappingEntry(0, KEY_SPACE, KB7_BUTTON_KEY4, false),
-    AutoMappingEntry(0, KEY_Cj, KB7_BUTTON_KEY5, false),
-    AutoMappingEntry(0, KEY_Ck, KB7_BUTTON_KEY6, false),
-    AutoMappingEntry(0, KEY_Cl, KB7_BUTTON_KEY7, false));
-
-// ThemeMetric<int>	KB7_COL_SPACING	("ColumnSpacing","KB7");
-static const int KB7_COL_SPACING = 64;
-static const Style g_Style_KB7_Single = {
-    // STYLE_KB7_SINGLE
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    false,                       // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "single",                    // m_szName
-    StepsType_kb7_single,        // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    7,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KB7_COL_SPACING * 3.25f, nullptr},
-            {TRACK_2, -KB7_COL_SPACING * 2.25f, nullptr},
-            {TRACK_3, -KB7_COL_SPACING * 1.25f, nullptr},
-            {TRACK_4, +KB7_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +KB7_COL_SPACING * 1.25f, nullptr},
-            {TRACK_6, +KB7_COL_SPACING * 2.25f, nullptr},
-            {TRACK_7, +KB7_COL_SPACING * 3.25f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KB7_COL_SPACING * 3.25f, nullptr},
-            {TRACK_2, -KB7_COL_SPACING * 2.25f, nullptr},
-            {TRACK_3, -KB7_COL_SPACING * 1.25f, nullptr},
-            {TRACK_4, +KB7_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +KB7_COL_SPACING * 1.25f, nullptr},
-            {TRACK_6, +KB7_COL_SPACING * 2.25f, nullptr},
-            {TRACK_7, +KB7_COL_SPACING * 3.25f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 1, 2, 3, 4, 5, 6, Style::END_MAPPING},
-        {0, 1, 2, 3, 4, 5, 6, Style::END_MAPPING},
-    },
-    {
-        // m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-        0, 1, 2, 3, 4, 5, 6  // doesn't work?
-    },
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-// ...
-/* static const int KB7_COL_SPACING_SMALL = 10;
-static const Style g_Style_KB7_Small =
-{	// STYLE_KB7_SMALL
-        true,				// m_bUsedForGameplay
-        true,				// m_bUsedForEdit
-        false,				// m_bUsedForDemonstration
-        true,				// m_bUsedForHowToPlay
-        "small",			// m_szName
-        StepsType_kb7_single,		// m_StepsType
-        StyleType_OnePlayerOneSide,		// m_StyleType
-        7,				// m_iColsPerPlayer
-        {	// m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-                {	// PLAYER_1
-                        { TRACK_1,	-34, nullptr },
-                        { TRACK_2,	-24, nullptr },
-                        { TRACK_3,	-15, nullptr },
-                        { TRACK_4,	0, nullptr },
-                        { TRACK_5,	+15, nullptr },
-                        { TRACK_6,	+24, nullptr },
-                        { TRACK_7,	+34, nullptr },
-                },
-                {	// PLAYER_2
-                        { TRACK_1,	-34, nullptr },
-                        { TRACK_2,	-24, nullptr },
-                        { TRACK_3,	-15, nullptr },
-                        { TRACK_4,	0, nullptr },
-                        { TRACK_5,	+15, nullptr },
-                        { TRACK_6,	+24 nullptr },
-                        { TRACK_7,	+34, nullptr },
-                },
-        },
-        {	// m_iInputColumn[NUM_GameController][NUM_GameButton]
-                { 0, 1, 2, 3, 4, 5, 6, Style::END_MAPPING },
-                { 0, 1, 2, 3, 4, 5, 6, Style::END_MAPPING },
-        },
-        {	// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-                0,1,2,3,4,5,6 // doesn't work?
-        },
-        false, // m_bCanUseBeginnerHelper
-        false, // m_bLockDifficulties
-}; */
-
-static const Style g_Style_KB7_Versus = {
-    // STYLE_KB7_VERSUS
-    true,                          // m_bUsedForGameplay
-    false,                         // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "versus",                      // m_szName
-    StepsType_kb7_single,          // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    7,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KB7_COL_SPACING * 3.0f, nullptr},
-            {TRACK_2, -KB7_COL_SPACING * 2.0f, nullptr},
-            {TRACK_3, -KB7_COL_SPACING * 1.0f, nullptr},
-            {TRACK_4, +KB7_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +KB7_COL_SPACING * 1.0f, nullptr},
-            {TRACK_6, +KB7_COL_SPACING * 2.0f, nullptr},
-            {TRACK_7, +KB7_COL_SPACING * 3.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KB7_COL_SPACING * 3.0f, nullptr},
-            {TRACK_2, -KB7_COL_SPACING * 2.0f, nullptr},
-            {TRACK_3, -KB7_COL_SPACING * 1.0f, nullptr},
-            {TRACK_4, +KB7_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +KB7_COL_SPACING * 1.0f, nullptr},
-            {TRACK_6, +KB7_COL_SPACING * 2.0f, nullptr},
-            {TRACK_7, +KB7_COL_SPACING * 3.0f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 1, 2, 3, 4, 5, 6, Style::END_MAPPING},
-        {0, 1, 2, 3, 4, 5, 6, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style* g_apGame_KB7_Styles[] = {
-    &g_Style_KB7_Single,
-    // &g_Style_KB7_Small,
-    &g_Style_KB7_Versus, nullptr};
-
-static const Game g_Game_KB7 = {
-    "kb7",                // m_szName
-    g_apGame_KB7_Styles,  // m_apStyles
-    true,                 // m_bCountNotesSeparately
-    false,                // m_bTickHolds
-    false,                // m_PlayersHaveSeparateStyles
-    {                     // m_InputScheme
-     "kb7",               // m_szName
-     NUM_KB7_BUTTONS,     // m_iButtonsPerController
-     {
-         // m_szButtonNames
-         {"Key1", GameButton_Invalid},
-         {"Key2", GAME_BUTTON_LEFT},
-         {"Key3", GAME_BUTTON_DOWN},
-         {"Key4", GameButton_Invalid},
-         {"Key5", GAME_BUTTON_UP},
-         {"Key6", GAME_BUTTON_RIGHT},
-         {"Key7", GameButton_Invalid},
-     },
-     &g_AutoKeyMappings_KB7},
-    {
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-    },
-    TNS_W1,  // m_mapW1To
-    TNS_W2,  // m_mapW2To
-    TNS_W3,  // m_mapW3To
-    TNS_W4,  // m_mapW4To
-    TNS_W5,  // m_mapW5To
-};
-
-// ThemeMetric<int>	EZ2_COL_SPACING	("ColumnSpacing","EZ2");
-static const int EZ2_COL_SPACING = 46;
-// do you even need this if they're the same now -aj
-// ThemeMetric<int>	EZ2__REAL_COL_SPACING	("ColumnSpacing","EZ2Real");
-static const int EZ2_REAL_COL_SPACING = 46;
-static const Style g_Style_Ez2_Single = {
-    // STYLE_EZ2_SINGLE
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    false,                       // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "single",                    // m_szName
-    StepsType_ez2_single,        // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    5,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -EZ2_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -EZ2_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +EZ2_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +EZ2_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +EZ2_COL_SPACING * 2.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -EZ2_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -EZ2_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +EZ2_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +EZ2_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +EZ2_COL_SPACING * 2.0f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 4, 2, 1, 3, Style::END_MAPPING},
-        {0, 4, 2, 1, 3, Style::END_MAPPING},
-    },
-    {
-        // m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-        2, 0, 4, 1, 3  // This should be from back to front: Down, UpLeft,
-                       // UpRight, Upper Left Hand, Upper Right Hand
-    },
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Ez2_Real = {
-    // STYLE_EZ2_REAL
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    false,                       // m_bUsedForDemonstration
-    false,                       // m_bUsedForHowToPlay
-    "real",                      // m_szName
-    StepsType_ez2_real,          // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    7,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -EZ2_REAL_COL_SPACING * 2.3f, nullptr},
-            {TRACK_2, -EZ2_REAL_COL_SPACING * 1.6f, nullptr},
-            {TRACK_3, -EZ2_REAL_COL_SPACING * 0.9f, nullptr},
-            {TRACK_4, +EZ2_REAL_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +EZ2_REAL_COL_SPACING * 0.9f, nullptr},
-            {TRACK_6, +EZ2_REAL_COL_SPACING * 1.6f, nullptr},
-            {TRACK_7, +EZ2_REAL_COL_SPACING * 2.3f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -EZ2_REAL_COL_SPACING * 2.3f, nullptr},
-            {TRACK_2, -EZ2_REAL_COL_SPACING * 1.6f, nullptr},
-            {TRACK_3, -EZ2_REAL_COL_SPACING * 0.9f, nullptr},
-            {TRACK_4, +EZ2_REAL_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +EZ2_REAL_COL_SPACING * 0.9f, nullptr},
-            {TRACK_6, +EZ2_REAL_COL_SPACING * 1.6f, nullptr},
-            {TRACK_7, +EZ2_REAL_COL_SPACING * 2.3f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 6, 3, 2, 4, 1, 5, Style::END_MAPPING},
-        {0, 6, 3, 2, 4, 1, 5, Style::END_MAPPING},
-    },
-    {
-        // m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-        3, 0, 6, 1, 5, 2,
-        4  // This should be from back to front: Down, UpLeft, UpRight, Lower
-           // Left Hand, Lower Right Hand, Upper Left Hand, Upper Right Hand
-    },
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Ez2_Single_Versus = {
-    // STYLE_EZ2_SINGLE_VERSUS
-    true,                          // m_bUsedForGameplay
-    true,                          // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "versus",                      // m_szName
-    StepsType_ez2_single,          // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    5,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -EZ2_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -EZ2_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +EZ2_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +EZ2_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +EZ2_COL_SPACING * 2.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -EZ2_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -EZ2_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +EZ2_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +EZ2_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +EZ2_COL_SPACING * 2.0f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 4, 2, 1, 3, Style::END_MAPPING},
-        {0, 4, 2, 1, 3, Style::END_MAPPING},
-    },
-    {
-        // m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-        2, 0, 4, 1, 3  // This should be from back to front: Down, UpLeft,
-                       // UpRight, Upper Left Hand, Upper Right Hand
-    },
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Ez2_Real_Versus = {
-    // STYLE_EZ2_REAL_VERSUS
-    true,                          // m_bUsedForGameplay
-    true,                          // m_bUsedForEdit
-    false,                         // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "versusReal",                  // m_szName
-    StepsType_ez2_real,            // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    7,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -EZ2_REAL_COL_SPACING * 2.3f, nullptr},
-            {TRACK_2, -EZ2_REAL_COL_SPACING * 1.6f, nullptr},
-            {TRACK_3, -EZ2_REAL_COL_SPACING * 0.9f, nullptr},
-            {TRACK_4, +EZ2_REAL_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +EZ2_REAL_COL_SPACING * 0.9f, nullptr},
-            {TRACK_6, +EZ2_REAL_COL_SPACING * 1.6f, nullptr},
-            {TRACK_7, +EZ2_REAL_COL_SPACING * 2.3f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -EZ2_REAL_COL_SPACING * 2.3f, nullptr},
-            {TRACK_2, -EZ2_REAL_COL_SPACING * 1.6f, nullptr},
-            {TRACK_3, -EZ2_REAL_COL_SPACING * 0.9f, nullptr},
-            {TRACK_4, +EZ2_REAL_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +EZ2_REAL_COL_SPACING * 0.9f, nullptr},
-            {TRACK_6, +EZ2_REAL_COL_SPACING * 1.6f, nullptr},
-            {TRACK_7, +EZ2_REAL_COL_SPACING * 2.3f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 6, 3, 2, 4, 1, 5, Style::END_MAPPING},
-        {0, 6, 3, 2, 4, 1, 5, Style::END_MAPPING},
-    },
-    {
-        // m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-        3, 0, 6, 2, 4, 1,
-        5  // This should be from back to front: Down, UpLeft, UpRight, Lower
-           // Left Hand, Lower Right Hand, Upper Left Hand, Upper Right Hand
-    },
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Ez2_Double = {
-    // STYLE_EZ2_DOUBLE
-    true,                         // m_bUsedForGameplay
-    true,                         // m_bUsedForEdit
-    false,                        // m_bUsedForDemonstration
-    false,                        // m_bUsedForHowToPlay
-    "double",                     // m_szName
-    StepsType_ez2_double,         // m_StepsType
-    StyleType_OnePlayerTwoSides,  // m_StyleType
-    10,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -EZ2_COL_SPACING * 4.5f, nullptr},
-            {TRACK_2, -EZ2_COL_SPACING * 3.5f, nullptr},
-            {TRACK_3, -EZ2_COL_SPACING * 2.5f, nullptr},
-            {TRACK_4, -EZ2_COL_SPACING * 1.5f, nullptr},
-            {TRACK_5, -EZ2_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +EZ2_COL_SPACING * 0.5f, nullptr},
-            {TRACK_7, +EZ2_COL_SPACING * 1.5f, nullptr},
-            {TRACK_8, +EZ2_COL_SPACING * 2.5f, nullptr},
-            {TRACK_9, +EZ2_COL_SPACING * 3.5f, nullptr},
-            {TRACK_10, +EZ2_COL_SPACING * 4.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -EZ2_COL_SPACING * 4.5f, nullptr},
-            {TRACK_2, -EZ2_COL_SPACING * 3.5f, nullptr},
-            {TRACK_3, -EZ2_COL_SPACING * 2.5f, nullptr},
-            {TRACK_4, -EZ2_COL_SPACING * 1.5f, nullptr},
-            {TRACK_5, -EZ2_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +EZ2_COL_SPACING * 0.5f, nullptr},
-            {TRACK_7, +EZ2_COL_SPACING * 1.5f, nullptr},
-            {TRACK_8, +EZ2_COL_SPACING * 2.5f, nullptr},
-            {TRACK_9, +EZ2_COL_SPACING * 3.5f, nullptr},
-            {TRACK_10, +EZ2_COL_SPACING * 4.5f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 4, 2, 1, 3, Style::END_MAPPING},
-        {5, 9, 7, 6, 8, Style::END_MAPPING},
-    },
-    {
-        // m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-        2, 0, 4, 1, 3, 7, 5, 9, 6,
-        8  // This should be from back to front: Down, UpLeft, UpRight, Upper
-           // Left Hand, Upper Right Hand
-    },
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style* g_apGame_Ez2_Styles[] = {
-    &g_Style_Ez2_Single,      &g_Style_Ez2_Real,   &g_Style_Ez2_Single_Versus,
-    &g_Style_Ez2_Real_Versus, &g_Style_Ez2_Double, nullptr};
-
-static const AutoMappings g_AutoKeyMappings_Ez2 = AutoMappings(
-    "", "", "", AutoMappingEntry(0, KEY_Cz, EZ2_BUTTON_FOOTUPLEFT, false),
-    AutoMappingEntry(0, KEY_Cb, EZ2_BUTTON_FOOTUPRIGHT, false),
-    AutoMappingEntry(0, KEY_Cc, EZ2_BUTTON_FOOTDOWN, false),
-    AutoMappingEntry(0, KEY_Cx, EZ2_BUTTON_HANDUPLEFT, false),
-    AutoMappingEntry(0, KEY_Cv, EZ2_BUTTON_HANDUPRIGHT, false),
-    AutoMappingEntry(0, KEY_Cs, EZ2_BUTTON_HANDLRLEFT, false),
-    AutoMappingEntry(0, KEY_Cf, EZ2_BUTTON_HANDLRRIGHT, false));
-
-static const Game g_Game_Ez2 = {
-    "ez2",                // m_szName
-    g_apGame_Ez2_Styles,  // m_apStyles
-    true,                 // m_bCountNotesSeparately
-    false,                // m_bTickHolds
-    false,                // m_PlayersHaveSeparateStyles
-    {                     // m_InputScheme
-     "ez2",               // m_szName
-     NUM_EZ2_BUTTONS,     // m_iButtonsPerController
-     {
-         // m_szButtonNames
-         {"FootUpLeft", GAME_BUTTON_UP},
-         {"FootUpRight", GAME_BUTTON_DOWN},
-         {"FootDown", GAME_BUTTON_START},
-         {"HandUpLeft", GAME_BUTTON_LEFT},
-         {"HandUpRight", GAME_BUTTON_RIGHT},
-         {"HandLrLeft", GameButton_Invalid},
-         {"HandLrRight", GameButton_Invalid},
-     },
-     &g_AutoKeyMappings_Ez2},
-    {
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-    },
-    TNS_W2,    // m_mapW1To
-    TNS_W2,    // m_mapW2To
-    TNS_W2,    // m_mapW3To
-    TNS_W4,    // m_mapW4To
-    TNS_Miss,  // m_mapW5To
-};
-
-// ThemeMetric<int>	PARA_COL_SPACING	("ColumnSpacing","Para");
-static const int PARA_COL_SPACING = 54;
-
-static const Style g_Style_Para_Single = {
-    // STYLE_PARA_SINGLE
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "single",                    // m_szName
-    StepsType_para_single,       // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    5,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -PARA_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -PARA_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +PARA_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +PARA_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +PARA_COL_SPACING * 2.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -PARA_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -PARA_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +PARA_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +PARA_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +PARA_COL_SPACING * 2.0f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 1, 2, 3, 4, Style::END_MAPPING},
-        {0, 1, 2, 3, 4, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     2, 0, 4, 1, 3},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Para_Versus = {
-    // STYLE_PARA_VERSUS
-    true,                          // m_bUsedForGameplay
-    true,                          // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    true,                          // m_bUsedForHowToPlay
-    "versus",                      // m_szName
-    StepsType_para_single,         // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    5,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -PARA_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -PARA_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +PARA_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +PARA_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +PARA_COL_SPACING * 2.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -PARA_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -PARA_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +PARA_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +PARA_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +PARA_COL_SPACING * 2.0f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 1, 2, 3, 4, Style::END_MAPPING},
-        {0, 1, 2, 3, 4, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     2, 0, 4, 1, 3},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style* g_apGame_Para_Styles[] = {
-    &g_Style_Para_Single, &g_Style_Para_Versus, nullptr};
-
-static const AutoMappings g_AutoKeyMappings_Para = AutoMappings(
-    "", "", "", AutoMappingEntry(0, KEY_Cz, PARA_BUTTON_LEFT, false),
-    AutoMappingEntry(0, KEY_Cx, PARA_BUTTON_UPLEFT, false),
-    AutoMappingEntry(0, KEY_Cc, PARA_BUTTON_UP, false),
-    AutoMappingEntry(0, KEY_Cv, PARA_BUTTON_UPRIGHT, false),
-    AutoMappingEntry(0, KEY_Cb, PARA_BUTTON_RIGHT, false));
-
-static const Game g_Game_Para = {
-    "para",                // m_szName
-    g_apGame_Para_Styles,  // m_apStyles
-    false,                 // m_bCountNotesSeparately
-    false,                 // m_bTickHolds
-    false,                 // m_PlayersHaveSeparateStyles
-    {                      // m_InputScheme
-     "para",               // m_szName
-     NUM_PARA_BUTTONS,     // m_iButtonsPerController
-     {
-         // m_szButtonNames
-         {"Left", GAME_BUTTON_LEFT},
-         {"UpLeft", GAME_BUTTON_DOWN},
-         {"Up", GameButton_Invalid},
-         {"UpRight", GAME_BUTTON_UP},
-         {"Right", GAME_BUTTON_RIGHT},
-     },
-     &g_AutoKeyMappings_Para},
-    {
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-    },
-    TNS_W1,  // m_mapW1To
-    TNS_W2,  // m_mapW2To
-    TNS_W3,  // m_mapW3To
-    TNS_W4,  // m_mapW4To
-    TNS_W5,  // m_mapW5To
-};
-
-// ThemeMetric<int>	DS3DDX_COL_SPACING	("ColumnSpacing","DS3DDX");
-static const int DS3DDX_COL_SPACING = 46;
-static const Style g_Style_DS3DDX_Single = {
-    // STYLE_DS3DDX_SINGLE
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "single",                    // m_szName
-    StepsType_ds3ddx_single,     // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    8,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -DS3DDX_COL_SPACING * 3.0f, nullptr},
-            {TRACK_2, -DS3DDX_COL_SPACING * 2.0f, nullptr},
-            {TRACK_3, -DS3DDX_COL_SPACING * 1.0f, nullptr},
-            {TRACK_4, -DS3DDX_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +DS3DDX_COL_SPACING * 0.0f, nullptr},
-            {TRACK_6, +DS3DDX_COL_SPACING * 1.0f, nullptr},
-            {TRACK_7, +DS3DDX_COL_SPACING * 2.0f, nullptr},
-            {TRACK_8, +DS3DDX_COL_SPACING * 3.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -DS3DDX_COL_SPACING * 3.0f, nullptr},
-            {TRACK_2, -DS3DDX_COL_SPACING * 2.0f, nullptr},
-            {TRACK_3, -DS3DDX_COL_SPACING * 1.0f, nullptr},
-            {TRACK_4, -DS3DDX_COL_SPACING * 0.0f, nullptr},
-            {TRACK_5, +DS3DDX_COL_SPACING * 0.0f, nullptr},
-            {TRACK_6, +DS3DDX_COL_SPACING * 1.0f, nullptr},
-            {TRACK_7, +DS3DDX_COL_SPACING * 2.0f, nullptr},
-            {TRACK_8, +DS3DDX_COL_SPACING * 3.0f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 1, 2, 3, 4, 5, 6, 7, Style::END_MAPPING},
-        {0, 1, 2, 3, 4, 5, 6, 7, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style* g_apGame_DS3DDX_Styles[] = {
-    &g_Style_DS3DDX_Single, nullptr};
-
-static const AutoMappings g_AutoKeyMappings_DS3DDX = AutoMappings(
-    "", "", "", AutoMappingEntry(0, KEY_Ca, DS3DDX_BUTTON_HANDLEFT, false),
-    AutoMappingEntry(0, KEY_Cz, DS3DDX_BUTTON_FOOTDOWNLEFT, false),
-    AutoMappingEntry(0, KEY_Cq, DS3DDX_BUTTON_FOOTUPLEFT, false),
-    AutoMappingEntry(0, KEY_Cw, DS3DDX_BUTTON_HANDUP, false),
-    AutoMappingEntry(0, KEY_Cx, DS3DDX_BUTTON_HANDDOWN, false),
-    AutoMappingEntry(0, KEY_Ce, DS3DDX_BUTTON_FOOTUPRIGHT, false),
-    AutoMappingEntry(0, KEY_Cc, DS3DDX_BUTTON_FOOTDOWNRIGHT, false),
-    AutoMappingEntry(0, KEY_Cd, DS3DDX_BUTTON_HANDRIGHT, false));
-
-static const Game g_Game_DS3DDX = {
-    "ds3ddx",                // m_szName
-    g_apGame_DS3DDX_Styles,  // m_apStyles
-    false,                   // m_bCountNotesSeparately
-    false,                   // m_bTickHolds
-    false,                   // m_PlayersHaveSeparateStyles
-    {                        // m_InputScheme
-     "ds3ddx",               // m_szName
-     NUM_DS3DDX_BUTTONS,     // m_iButtonsPerController
-     {
-         // m_szButtonNames
-         {"HandLeft", GAME_BUTTON_LEFT},
-         {"FootDownLeft", GameButton_Invalid},
-         {"FootUpLeft", GameButton_Invalid},
-         {"HandUp", GAME_BUTTON_UP},
-         {"HandDown", GAME_BUTTON_DOWN},
-         {"FootUpRight", GameButton_Invalid},
-         {"FootDownRight", GameButton_Invalid},
-         {"HandRight", GAME_BUTTON_RIGHT},
-     },
-     &g_AutoKeyMappings_DS3DDX},
-    {
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-    },
-    TNS_W1,  // m_mapW1To
-    TNS_W2,  // m_mapW2To
-    TNS_W3,  // m_mapW3To
-    TNS_W4,  // m_mapW4To
-    TNS_W5,  // m_mapW5To
-};
-
-// ThemeMetric<int>	BEAT_COL_SPACING	("ColumnSpacing","Beat");
-static const int BEAT_COL_SPACING = 34;
-static const Style g_Style_Beat_Single5 = {
-    // STYLE_BEAT_SINGLE5
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "single5",                   // m_szName
-    StepsType_beat_single5,      // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    6,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_6, +BEAT_COL_SPACING * 3.0f, "scratch"},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_6, +BEAT_COL_SPACING * 3.0f, "scratch"},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 1, 2, 3, 4, Style::NO_MAPPING, Style::NO_MAPPING, 5, 5,
-      Style::END_MAPPING},
-     {0, 1, 2, 3, 4, Style::NO_MAPPING, Style::NO_MAPPING, 5, 5,
-      Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Beat_Versus5 = {
-    // STYLE_BEAT_VERSUS
-    true,                          // m_bUsedForGameplay
-    false,                         // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "versus5",                     // m_szName
-    StepsType_beat_single5,        // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    6,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_6, +BEAT_COL_SPACING * 3.0f, "scratch"},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_6, +BEAT_COL_SPACING * 3.0f, "scratch"},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 1, 2, 3, 4, Style::NO_MAPPING, Style::NO_MAPPING, 5, 5,
-      Style::END_MAPPING},
-     {0, 1, 2, 3, 4, Style::NO_MAPPING, Style::NO_MAPPING, 5, 5,
-      Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5},
-    false,  // m_bCanUseBeginnerHelper
-    true,   // m_bLockDifficulties
-};
-
-static const Style g_Style_Beat_Double5 = {
-    // STYLE_BEAT_DOUBLE
-    true,                         // m_bUsedForGameplay
-    true,                         // m_bUsedForEdit
-    false,                        // m_bUsedForDemonstration
-    false,                        // m_bUsedForHowToPlay
-    "double5",                    // m_szName
-    StepsType_beat_double5,       // m_StepsType
-    StyleType_OnePlayerTwoSides,  // m_StyleType
-    12,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -BEAT_COL_SPACING * 6.0f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 5.0f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 4.0f, nullptr},
-            {TRACK_4, -BEAT_COL_SPACING * 3.0f, nullptr},
-            {TRACK_5, -BEAT_COL_SPACING * 2.0f, nullptr},
-            {TRACK_6, -BEAT_COL_SPACING * 1.5f, "scratch"},
-            {TRACK_7, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_8, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_9, +BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_10, +BEAT_COL_SPACING * 3.5f, nullptr},
-            {TRACK_11, +BEAT_COL_SPACING * 4.5f, nullptr},
-            {TRACK_12, +BEAT_COL_SPACING * 6.0f, "scratch"},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -BEAT_COL_SPACING * 6.0f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 5.0f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 4.0f, nullptr},
-            {TRACK_4, -BEAT_COL_SPACING * 3.0f, nullptr},
-            {TRACK_5, -BEAT_COL_SPACING * 2.0f, nullptr},
-            {TRACK_6, -BEAT_COL_SPACING * 1.5f, "scratch"},
-            {TRACK_7, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_8, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_9, +BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_10, +BEAT_COL_SPACING * 3.5f, nullptr},
-            {TRACK_11, +BEAT_COL_SPACING * 4.5f, nullptr},
-            {TRACK_12, +BEAT_COL_SPACING * 6.0f, "scratch"},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 1, 2, 3, 4, Style::NO_MAPPING, Style::NO_MAPPING, 5, 5,
-      Style::END_MAPPING},
-     {6, 7, 8, 9, 10, Style::NO_MAPPING, Style::NO_MAPPING, 11, 11,
-      Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Beat_Single7 = {
-    // STYLE_BEAT_SINGLE7
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "single7",                   // m_szName
-    StepsType_beat_single7,      // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    8,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_8, -BEAT_COL_SPACING * 3.5f, "scratch"},
-            {TRACK_1, -BEAT_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +BEAT_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +BEAT_COL_SPACING * 2.0f, nullptr},
-            {TRACK_6, +BEAT_COL_SPACING * 3.0f, nullptr},
-            {TRACK_7, +BEAT_COL_SPACING * 4.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_8, +BEAT_COL_SPACING * 4.0f, "scratch"},
-            {TRACK_1, -BEAT_COL_SPACING * 3.5f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_4, -BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, +BEAT_COL_SPACING * 2.5f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {1, 2, 3, 4, 5, 6, 7, 0, 0, Style::END_MAPPING},
-        {1, 2, 3, 4, 5, 6, 7, 0, 0, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Beat_Versus7 = {
-    // STYLE_BEAT_VERSUS7
-    true,                          // m_bUsedForGameplay
-    true,                          // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "versus7",                     // m_szName
-    StepsType_beat_single7,        // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    8,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_8, -BEAT_COL_SPACING * 3.5f, "scratch"},
-            {TRACK_1, -BEAT_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +BEAT_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +BEAT_COL_SPACING * 2.0f, nullptr},
-            {TRACK_6, +BEAT_COL_SPACING * 3.0f, nullptr},
-            {TRACK_7, +BEAT_COL_SPACING * 4.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_8, +BEAT_COL_SPACING * 4.0f, "scratch"},
-            {TRACK_1, -BEAT_COL_SPACING * 3.5f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_4, -BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, +BEAT_COL_SPACING * 2.5f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {1, 2, 3, 4, 5, 6, 7, 0, 0, Style::END_MAPPING},
-        {1, 2, 3, 4, 5, 6, 7, 0, 0, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7},
-    false,  // m_bCanUseBeginnerHelper
-    true,   // m_bLockDifficulties
-};
-
-static const Style g_Style_Beat_Double7 = {
-    // STYLE_BEAT_DOUBLE7
-    true,                         // m_bUsedForGameplay
-    true,                         // m_bUsedForEdit
-    false,                        // m_bUsedForDemonstration
-    false,                        // m_bUsedForHowToPlay
-    "double7",                    // m_szName
-    StepsType_beat_double7,       // m_StepsType
-    StyleType_OnePlayerTwoSides,  // m_StyleType
-    16,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_8, -BEAT_COL_SPACING * 8.0f, "scratch"},
-            {TRACK_1, -BEAT_COL_SPACING * 6.5f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 5.5f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 4.5f, nullptr},
-            {TRACK_4, -BEAT_COL_SPACING * 3.5f, nullptr},
-            {TRACK_5, -BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_6, -BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, -BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_9, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_10, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_11, +BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_12, +BEAT_COL_SPACING * 3.5f, nullptr},
-            {TRACK_13, +BEAT_COL_SPACING * 4.5f, nullptr},
-            {TRACK_14, +BEAT_COL_SPACING * 5.5f, nullptr},
-            {TRACK_15, +BEAT_COL_SPACING * 6.5f, nullptr},
-            {TRACK_16, +BEAT_COL_SPACING * 8.0f, "scratch"},
-        },
-        {
-            // PLAYER_2
-            {TRACK_8, -BEAT_COL_SPACING * 8.0f, "scratch"},
-            {TRACK_1, -BEAT_COL_SPACING * 6.5f, nullptr},
-            {TRACK_2, -BEAT_COL_SPACING * 5.5f, nullptr},
-            {TRACK_3, -BEAT_COL_SPACING * 4.5f, nullptr},
-            {TRACK_4, -BEAT_COL_SPACING * 3.5f, nullptr},
-            {TRACK_5, -BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_6, -BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, -BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_9, +BEAT_COL_SPACING * 0.5f, nullptr},
-            {TRACK_10, +BEAT_COL_SPACING * 1.5f, nullptr},
-            {TRACK_11, +BEAT_COL_SPACING * 2.5f, nullptr},
-            {TRACK_12, +BEAT_COL_SPACING * 3.5f, nullptr},
-            {TRACK_13, +BEAT_COL_SPACING * 4.5f, nullptr},
-            {TRACK_14, +BEAT_COL_SPACING * 5.5f, nullptr},
-            {TRACK_15, +BEAT_COL_SPACING * 6.5f, nullptr},
-            {TRACK_16, +BEAT_COL_SPACING * 8.0f, "scratch"},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {1, 2, 3, 4, 5, 6, 7, 0, 0, Style::END_MAPPING},
-        {8, 9, 10, 11, 12, 13, 14, 15, 15, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style* g_apGame_Beat_Styles[] = {
-    &g_Style_Beat_Single5,
-    &g_Style_Beat_Versus5,
-    &g_Style_Beat_Double5,
-    &g_Style_Beat_Single7,
-    &g_Style_Beat_Versus7,
-    &g_Style_Beat_Double7,
-    nullptr};
-
-static const AutoMappings g_AutoKeyMappings_Beat = AutoMappings(
-    "", "", "", AutoMappingEntry(0, KEY_Cm, BEAT_BUTTON_KEY1, false),
-    AutoMappingEntry(0, KEY_Ck, BEAT_BUTTON_KEY2, false),
-    AutoMappingEntry(0, KEY_COMMA, BEAT_BUTTON_KEY3, false),
-    AutoMappingEntry(0, KEY_Cl, BEAT_BUTTON_KEY4, false),
-    AutoMappingEntry(0, KEY_PERIOD, BEAT_BUTTON_KEY5, false),
-    AutoMappingEntry(0, KEY_SEMICOLON, BEAT_BUTTON_KEY6, false),
-    AutoMappingEntry(0, KEY_SLASH, BEAT_BUTTON_KEY7, false),
-    AutoMappingEntry(0, KEY_SPACE, BEAT_BUTTON_SCRATCHUP, false));
-
-static const Game g_Game_Beat = {
-    "beat",                // m_szName
-    g_apGame_Beat_Styles,  // m_apStyles
-    true,                  // m_bCountNotesSeparately
-    false,                 // m_bTickHolds
-    false,                 // m_PlayersHaveSeparateStyles
-    {                      // m_InputScheme
-     "beat",               // m_szName
-     NUM_BEAT_BUTTONS,     // m_iButtonsPerController
-     {
-         // m_szButtonNames
-         {"Key1", GAME_BUTTON_LEFT},
-         {"Key2", GameButton_Invalid},
-         {"Key3", GameButton_Invalid},
-         {"Key4", GameButton_Invalid},
-         {"Key5", GameButton_Invalid},
-         {"Key6", GameButton_Invalid},
-         {"Key7", GAME_BUTTON_RIGHT},
-         {"Scratch up", GAME_BUTTON_UP},
-         {"Scratch down", GAME_BUTTON_DOWN},
-     },
-     &g_AutoKeyMappings_Beat},
-    {
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-    },
-    TNS_W1,  // m_mapW1To
-    TNS_W2,  // m_mapW2To
-    TNS_W3,  // m_mapW3To
-    TNS_W4,  // m_mapW4To
-    TNS_W5,  // m_mapW5To
-};
-
-// ThemeMetric<int>	MANIAX_COL_SPACING	("ColumnSpacing","Maniax");
-static const int MANIAX_COL_SPACING = 36;
-static const Style g_Style_Maniax_Single = {
-    // STYLE_MANIAX_SINGLE
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "single",                    // m_szName
-    StepsType_maniax_single,     // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    4,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -MANIAX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +MANIAX_COL_SPACING * 1.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -MANIAX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +MANIAX_COL_SPACING * 1.5f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {1, 2, 0, 3, Style::END_MAPPING},
-        {1, 2, 0, 3, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Maniax_Versus = {
-    // STYLE_MANIAX_VERSUS
-    true,                          // m_bUsedForGameplay
-    false,                         // m_bUsedForEdit
-    false,                         // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "versus",                      // m_szName
-    StepsType_maniax_single,       // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    4,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -MANIAX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +MANIAX_COL_SPACING * 1.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -MANIAX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +MANIAX_COL_SPACING * 1.5f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {1, 2, 0, 3, Style::END_MAPPING},
-        {1, 2, 0, 3, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Maniax_Double = {
-    // STYLE_MANIAX_DOUBLE
-    true,                         // m_bUsedForGameplay
-    true,                         // m_bUsedForEdit
-    false,                        // m_bUsedForDemonstration
-    false,                        // m_bUsedForHowToPlay
-    "double",                     // m_szName
-    StepsType_maniax_double,      // m_StepsType
-    StyleType_OnePlayerTwoSides,  // m_StyleType
-    8,                            // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -MANIAX_COL_SPACING * 3.5f, nullptr},
-            {TRACK_2, -MANIAX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_3, -MANIAX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_4, -MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +MANIAX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, +MANIAX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_8, +MANIAX_COL_SPACING * 3.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -MANIAX_COL_SPACING * 3.5f, nullptr},
-            {TRACK_2, -MANIAX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_3, -MANIAX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_4, -MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +MANIAX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +MANIAX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, +MANIAX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_8, +MANIAX_COL_SPACING * 3.5f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {1, 2, 0, 3, Style::END_MAPPING},
-        {5, 6, 4, 7, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style* g_apGame_Maniax_Styles[] = {
-    &g_Style_Maniax_Single, &g_Style_Maniax_Versus, &g_Style_Maniax_Double,
-    nullptr};
-
-static const AutoMappings g_AutoKeyMappings_Maniax = AutoMappings(
-    "", "", "", AutoMappingEntry(0, KEY_Ca, MANIAX_BUTTON_HANDUPLEFT, false),
-    AutoMappingEntry(0, KEY_Cs, MANIAX_BUTTON_HANDUPRIGHT, false),
-    AutoMappingEntry(0, KEY_Cz, MANIAX_BUTTON_HANDLRLEFT, false),
-    AutoMappingEntry(0, KEY_Cx, MANIAX_BUTTON_HANDLRRIGHT, false),
-    AutoMappingEntry(0, KEY_KP_C4, MANIAX_BUTTON_HANDUPLEFT, true),
-    AutoMappingEntry(0, KEY_KP_C5, MANIAX_BUTTON_HANDUPRIGHT, true),
-    AutoMappingEntry(0, KEY_KP_C1, MANIAX_BUTTON_HANDLRLEFT, true),
-    AutoMappingEntry(0, KEY_KP_C2, MANIAX_BUTTON_HANDLRRIGHT, true));
-
-static const Game g_Game_Maniax = {
-    "maniax",                // m_szName
-    g_apGame_Maniax_Styles,  // m_apStyles
-    false,                   // m_bCountNotesSeparately
-    false,                   // m_bTickHolds
-    false,                   // m_PlayersHaveSeparateStyles
-    {                        // m_InputScheme
-     "maniax",               // m_szName
-     NUM_MANIAX_BUTTONS,     // m_iButtonsPerController
-     {
-         // m_szButtonNames
-         {"HandUpLeft", GAME_BUTTON_LEFT},
-         {"HandUpRight", GAME_BUTTON_RIGHT},
-         {"HandLrLeft", GAME_BUTTON_DOWN},
-         {"HandLrRight", GAME_BUTTON_UP},
-     },
-     &g_AutoKeyMappings_Maniax},
-    {
         {GameButtonType_Step},
         {GameButtonType_Step},
         {GameButtonType_Step},
@@ -2600,7 +1339,6 @@ static const Game g_Game_Techno = {
     "techno",                // m_szName
     g_apGame_Techno_Styles,  // m_apStyles
     false,                   // m_bCountNotesSeparately
-    false,                   // m_bTickHolds
     false,                   // m_PlayersHaveSeparateStyles
     {                        // m_InputScheme
      "techno",               // m_szName
@@ -2618,155 +1356,6 @@ static const Game g_Game_Techno = {
          {"DownRight", GameButton_Invalid},
      },
      &g_AutoKeyMappings_Techno},
-    {
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-    },
-    TNS_W1,  // m_mapW1To
-    TNS_W2,  // m_mapW2To
-    TNS_W3,  // m_mapW3To
-    TNS_W4,  // m_mapW4To
-    TNS_W5,  // m_mapW5To
-};
-
-/** popn *********************************************************************/
-// ThemeMetric<int>	POPN5_COL_SPACING	("ColumnSpacing","Popn5");
-static const int POPN5_COL_SPACING = 32;
-// ThemeMetric<int>	POPN9_COL_SPACING	("ColumnSpacing","Popn9");
-static const int POPN9_COL_SPACING = 32;
-static const Style g_Style_Popn_Five = {
-    // STYLE_POPN_FIVE
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    false,                       // m_bUsedForDemonstration
-    false,                       // m_bUsedForHowToPlay
-    "popn-five",                 // m_szName
-    StepsType_popn_five,         // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    5,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -POPN5_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -POPN5_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +POPN5_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +POPN5_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +POPN5_COL_SPACING * 2.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -POPN5_COL_SPACING * 2.0f, nullptr},
-            {TRACK_2, -POPN5_COL_SPACING * 1.0f, nullptr},
-            {TRACK_3, +POPN5_COL_SPACING * 0.0f, nullptr},
-            {TRACK_4, +POPN5_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +POPN5_COL_SPACING * 2.0f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {Style::NO_MAPPING, Style::NO_MAPPING, 0, 1, 2, 3, 4,
-         Style::END_MAPPING},
-        {Style::NO_MAPPING, Style::NO_MAPPING, 0, 1, 2, 3, 4,
-         Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Popn_Nine = {
-    // STYLE_POPN_NINE
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "popn-nine",                 // m_szName
-    StepsType_popn_nine,         // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    9,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -POPN9_COL_SPACING * 4.0f, nullptr},
-            {TRACK_2, -POPN9_COL_SPACING * 3.0f, nullptr},
-            {TRACK_3, -POPN9_COL_SPACING * 2.0f, nullptr},
-            {TRACK_4, -POPN9_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +POPN9_COL_SPACING * 0.0f, nullptr},
-            {TRACK_6, +POPN9_COL_SPACING * 1.0f, nullptr},
-            {TRACK_7, +POPN9_COL_SPACING * 2.0f, nullptr},
-            {TRACK_8, +POPN9_COL_SPACING * 3.0f, nullptr},
-            {TRACK_9, +POPN9_COL_SPACING * 4.0f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -POPN9_COL_SPACING * 4.0f, nullptr},
-            {TRACK_2, -POPN9_COL_SPACING * 3.0f, nullptr},
-            {TRACK_3, -POPN9_COL_SPACING * 2.0f, nullptr},
-            {TRACK_4, -POPN9_COL_SPACING * 1.0f, nullptr},
-            {TRACK_5, +POPN9_COL_SPACING * 0.0f, nullptr},
-            {TRACK_6, +POPN9_COL_SPACING * 1.0f, nullptr},
-            {TRACK_7, +POPN9_COL_SPACING * 2.0f, nullptr},
-            {TRACK_8, +POPN9_COL_SPACING * 3.0f, nullptr},
-            {TRACK_9, +POPN9_COL_SPACING * 4.0f, nullptr},
-        },
-    },
-    {
-        // m_iInputColumn[NUM_GameController][NUM_GameButton]
-        {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, Style::END_MAPPING},
-        {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, Style::END_MAPPING},
-    },
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7, 8},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style* g_apGame_Popn_Styles[] = {
-    &g_Style_Popn_Five, &g_Style_Popn_Nine, nullptr};
-
-static const AutoMappings g_AutoKeyMappings_Popn = AutoMappings(
-    "", "", "", AutoMappingEntry(0, KEY_Cz, POPN_BUTTON_LEFT_WHITE, false),
-    AutoMappingEntry(0, KEY_Cs, POPN_BUTTON_LEFT_YELLOW, false),
-    AutoMappingEntry(0, KEY_Cx, POPN_BUTTON_LEFT_GREEN, false),
-    AutoMappingEntry(0, KEY_Cd, POPN_BUTTON_LEFT_BLUE, false),
-    AutoMappingEntry(0, KEY_Cc, POPN_BUTTON_RED, false),
-    AutoMappingEntry(0, KEY_Cf, POPN_BUTTON_RIGHT_BLUE, false),
-    AutoMappingEntry(0, KEY_Cv, POPN_BUTTON_RIGHT_GREEN, false),
-    AutoMappingEntry(0, KEY_Cg, POPN_BUTTON_RIGHT_YELLOW, false),
-    AutoMappingEntry(0, KEY_Cb, POPN_BUTTON_RIGHT_WHITE, false));
-
-static const Game g_Game_Popn = {
-    "popn",                // m_szName
-    g_apGame_Popn_Styles,  // m_apStyles
-    true,                  // m_bCountNotesSeparately
-    false,                 // m_bTickHolds
-    false,                 // m_PlayersHaveSeparateStyles
-    {                      // m_InputScheme
-     "popn",               // m_szName
-     NUM_POPN_BUTTONS,     // m_iButtonsPerController
-     {
-         // m_szButtonNames
-         {"Left White", GameButton_Invalid},
-         {"Left Yellow", GAME_BUTTON_UP},
-         {"Left Green", GameButton_Invalid},
-         {"Left Blue", GAME_BUTTON_LEFT},
-         {"Red", GAME_BUTTON_START},
-         {"Right Blue", GAME_BUTTON_RIGHT},
-         {"Right Green", GameButton_Invalid},
-         {"Right Yellow", GAME_BUTTON_DOWN},
-         {"Right White", GameButton_Invalid},
-     },
-     &g_AutoKeyMappings_Popn},
     {
         {GameButtonType_Step},
         {GameButtonType_Step},
@@ -2851,7 +1440,6 @@ static const Game g_Game_Lights = {
     "lights",                // m_szName
     g_apGame_Lights_Styles,  // m_apStyles
     false,                   // m_bCountNotesSeparately
-    false,                   // m_bTickHolds
     false,                   // m_PlayersHaveSeparateStyles
     {                        // m_InputScheme
      "lights",               // m_szName
@@ -2885,409 +1473,11 @@ static const Game g_Game_Lights = {
     TNS_W5,  // m_mapW5To
 };
 
-/** Kickbox mania **********************************************************/
-static const AutoMappings g_AutoKeyMappings_Kickbox = AutoMappings(
-    "", "", "", AutoMappingEntry(0, KEY_Cq, GAME_BUTTON_MENULEFT, false),
-    AutoMappingEntry(0, KEY_Cr, GAME_BUTTON_MENURIGHT, false),
-    AutoMappingEntry(0, KEY_Ce, GAME_BUTTON_MENUUP, false),
-    AutoMappingEntry(0, KEY_Cw, GAME_BUTTON_MENUDOWN, false),
-    AutoMappingEntry(0, KEY_Cz, KICKBOX_BUTTON_DOWN_LEFT_FOOT, false),
-    AutoMappingEntry(0, KEY_Ca, KICKBOX_BUTTON_UP_LEFT_FOOT, false),
-    AutoMappingEntry(0, KEY_Cs, KICKBOX_BUTTON_UP_LEFT_FIST, false),
-    AutoMappingEntry(0, KEY_Cx, KICKBOX_BUTTON_DOWN_LEFT_FIST, false),
-    AutoMappingEntry(0, KEY_Cc, KICKBOX_BUTTON_DOWN_RIGHT_FIST, false),
-    AutoMappingEntry(0, KEY_Cd, KICKBOX_BUTTON_UP_RIGHT_FIST, false),
-    AutoMappingEntry(0, KEY_Cf, KICKBOX_BUTTON_UP_RIGHT_FOOT, false),
-    AutoMappingEntry(0, KEY_Cv, KICKBOX_BUTTON_DOWN_RIGHT_FOOT, false),
-    AutoMappingEntry(0, KEY_Cu, GAME_BUTTON_MENULEFT, true),
-    AutoMappingEntry(0, KEY_Cp, GAME_BUTTON_MENURIGHT, true),
-    AutoMappingEntry(0, KEY_Ci, GAME_BUTTON_MENUUP, true),
-    AutoMappingEntry(0, KEY_Co, GAME_BUTTON_MENUDOWN, true),
-    AutoMappingEntry(0, KEY_Cm, KICKBOX_BUTTON_DOWN_LEFT_FOOT, true),
-    AutoMappingEntry(0, KEY_Cj, KICKBOX_BUTTON_UP_LEFT_FOOT, true),
-    AutoMappingEntry(0, KEY_Ck, KICKBOX_BUTTON_UP_LEFT_FIST, true),
-    AutoMappingEntry(0, KEY_COMMA, KICKBOX_BUTTON_DOWN_LEFT_FIST, true),
-    AutoMappingEntry(0, KEY_PERIOD, KICKBOX_BUTTON_DOWN_RIGHT_FIST, true),
-    AutoMappingEntry(0, KEY_Cl, KICKBOX_BUTTON_UP_RIGHT_FIST, true),
-    AutoMappingEntry(0, KEY_SEMICOLON, KICKBOX_BUTTON_UP_RIGHT_FOOT, true),
-    AutoMappingEntry(0, KEY_SLASH, KICKBOX_BUTTON_DOWN_RIGHT_FOOT, true));
-
-static const int KICKBOX_COL_SPACING = 64;
-
-static const Style g_Style_Kickbox_Human = {
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "human",                     // m_szName
-    StepsType_kickbox_human,     // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    4,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 0, 1, 1, 2, 2, 3, 3, Style::END_MAPPING},
-     {0, 0, 1, 1, 2, 2, 3, 3, Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Kickbox_Human_Versus = {
-    true,                          // m_bUsedForGameplay
-    false,                         // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "hversus",                     // m_szName
-    StepsType_kickbox_human,       // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    4,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 0, 1, 1, 2, 2, 3, 3, Style::END_MAPPING},
-     {0, 0, 1, 1, 2, 2, 3, 3, Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Kickbox_Quadarm = {
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "quadarm",                   // m_szName
-    StepsType_kickbox_quadarm,   // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    4,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {Style::NO_MAPPING, Style::NO_MAPPING, 0, 1, 2, 3, Style::NO_MAPPING,
-      Style::NO_MAPPING, Style::END_MAPPING},
-     {Style::NO_MAPPING, Style::NO_MAPPING, 0, 1, 2, 3, Style::NO_MAPPING,
-      Style::NO_MAPPING, Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Kickbox_Quadarm_Versus = {
-    true,                          // m_bUsedForGameplay
-    false,                         // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "qversus",                     // m_szName
-    StepsType_kickbox_quadarm,     // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    4,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_3, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {Style::NO_MAPPING, Style::NO_MAPPING, 0, 1, 2, 3, Style::NO_MAPPING,
-      Style::NO_MAPPING, Style::END_MAPPING},
-     {Style::NO_MAPPING, Style::NO_MAPPING, 0, 1, 2, 3, Style::NO_MAPPING,
-      Style::NO_MAPPING, Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Kickbox_Insect = {
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "insect",                    // m_szName
-    StepsType_kickbox_insect,    // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    6,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_3, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_6, +KICKBOX_COL_SPACING * 2.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_3, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_6, +KICKBOX_COL_SPACING * 2.5f, nullptr},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 0, 1, 2, 3, 4, 5, 5, Style::END_MAPPING},
-     {0, 0, 1, 2, 3, 4, 5, 5, Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Kickbox_Insect_Versus = {
-    true,                          // m_bUsedForGameplay
-    false,                         // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "iversus",                     // m_szName
-    StepsType_kickbox_insect,      // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    6,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_3, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_6, +KICKBOX_COL_SPACING * 2.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_3, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_4, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_6, +KICKBOX_COL_SPACING * 2.5f, nullptr},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 0, 1, 2, 3, 4, 5, 5, Style::END_MAPPING},
-     {0, 0, 1, 2, 3, 4, 5, 5, Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Kickbox_Arachnid = {
-    true,                        // m_bUsedForGameplay
-    true,                        // m_bUsedForEdit
-    true,                        // m_bUsedForDemonstration
-    true,                        // m_bUsedForHowToPlay
-    "arachnid",                  // m_szName
-    StepsType_kickbox_arachnid,  // m_StepsType
-    StyleType_OnePlayerOneSide,  // m_StyleType
-    8,                           // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KICKBOX_COL_SPACING * 3.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_3, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_4, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, +KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_8, +KICKBOX_COL_SPACING * 3.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KICKBOX_COL_SPACING * 3.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_3, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_4, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, +KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_8, +KICKBOX_COL_SPACING * 3.5f, nullptr},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 1, 2, 3, 4, 5, 6, 7, Style::END_MAPPING},
-     {0, 1, 2, 3, 4, 5, 6, 7, Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style g_Style_Kickbox_Arachnid_Versus = {
-    true,                          // m_bUsedForGameplay
-    false,                         // m_bUsedForEdit
-    true,                          // m_bUsedForDemonstration
-    false,                         // m_bUsedForHowToPlay
-    "aversus",                     // m_szName
-    StepsType_kickbox_arachnid,    // m_StepsType
-    StyleType_TwoPlayersTwoSides,  // m_StyleType
-    8,                             // m_iColsPerPlayer
-    {
-        // m_ColumnInfo[NUM_PLAYERS][MAX_COLS_PER_PLAYER];
-        {
-            // PLAYER_1
-            {TRACK_1, -KICKBOX_COL_SPACING * 3.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_3, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_4, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, +KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_8, +KICKBOX_COL_SPACING * 3.5f, nullptr},
-        },
-        {
-            // PLAYER_2
-            {TRACK_1, -KICKBOX_COL_SPACING * 3.5f, nullptr},
-            {TRACK_2, -KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_3, -KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_4, -KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_5, +KICKBOX_COL_SPACING * 0.5f, nullptr},
-            {TRACK_6, +KICKBOX_COL_SPACING * 1.5f, nullptr},
-            {TRACK_7, +KICKBOX_COL_SPACING * 2.5f, nullptr},
-            {TRACK_8, +KICKBOX_COL_SPACING * 3.5f, nullptr},
-        },
-    },
-    {// m_iInputColumn[NUM_GameController][NUM_GameButton]
-     {0, 1, 2, 3, 4, 5, 6, 7, Style::END_MAPPING},
-     {0, 1, 2, 3, 4, 5, 6, 7, Style::END_MAPPING}},
-    {// m_iColumnDrawOrder[MAX_COLS_PER_PLAYER];
-     0, 1, 2, 3, 4, 5, 6, 7},
-    false,  // m_bCanUseBeginnerHelper
-    false,  // m_bLockDifficulties
-};
-
-static const Style* g_apGame_Kickbox_Styles[] = {
-    &g_Style_Kickbox_Human,
-    &g_Style_Kickbox_Quadarm,
-    &g_Style_Kickbox_Insect,
-    &g_Style_Kickbox_Arachnid,
-    &g_Style_Kickbox_Human_Versus,
-    &g_Style_Kickbox_Quadarm_Versus,
-    &g_Style_Kickbox_Insect_Versus,
-    &g_Style_Kickbox_Arachnid_Versus,
-    nullptr};
-
-static const Game g_Game_Kickbox = {
-    "kickbox",                // m_szName
-    g_apGame_Kickbox_Styles,  // m_apStyles
-    true,                     // m_bCountNotesSeparately
-    false,                    // m_bTickHolds
-    true,                     // m_PlayersHaveSeparateStyles
-    {                         // m_InputScheme
-     "kickbox",               // m_szName
-     NUM_KICKBOX_BUTTONS,     // m_iButtonsPerController
-     {
-         // m_szButtonNames
-         {"DownLeftFoot", GameButton_Invalid},
-         {"UpLeftFoot", GameButton_Invalid},
-         {"UpLeftFist", GAME_BUTTON_LEFT},
-         {"DownLeftFist", GAME_BUTTON_UP},
-         {"DownRightFist", GAME_BUTTON_DOWN},
-         {"UpRightFist", GAME_BUTTON_RIGHT},
-         {"UpRightFoot", GameButton_Invalid},
-         {"DownRightFoot", GameButton_Invalid},
-     },
-     &g_AutoKeyMappings_Kickbox},
-    {
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-        {GameButtonType_Step},
-    },
-    TNS_W1,  // m_mapW1To
-    TNS_W2,  // m_mapW2To
-    TNS_W3,  // m_mapW3To
-    TNS_W4,  // m_mapW4To
-    TNS_W5,  // m_mapW5To
-};
-
 static const Game* g_Games[] = {
     &g_Game_Dance,
     &g_Game_Pump,
     &g_Game_Techno,
     &g_Game_Lights,
-
-    // We don't intend to support the following game modes so comment them out.
-    // TODO(teejusb/natano): Remove the following game modes from ITGmania
-    // whenever they start hindering development.
-    // &g_Game_KB7,
-    // &g_Game_Ez2,
-    // &g_Game_Para,
-    // &g_Game_DS3DDX,
-    // &g_Game_Beat,
-    // &g_Game_Maniax,
-    // &g_Game_Popn,
-    // &g_Game_Kickbox,
 };
 
 GameManager::GameManager() {
@@ -3307,38 +1497,38 @@ GameManager::~GameManager() {
 }
 
 void GameManager::GetStylesForGame(
-    const Game* pGame, std::vector<const Style*>& aStylesAddTo, bool editor) {
-  for (int s = 0; pGame->m_apStyles[s]; ++s) {
-    const Style* style = pGame->m_apStyles[s];
-    if (!editor && !style->m_bUsedForGameplay) {
+    const Game* game, std::vector<const Style*>& styles_add_to, bool editor) {
+  for (int s = 0; game->styles_[s]; ++s) {
+    const Style* style = game->styles_[s];
+    if (!editor && !style->used_for_gameplay_) {
       continue;
     }
-    if (editor && !style->m_bUsedForEdit) {
+    if (editor && !style->used_for_edit_) {
       continue;
     }
 
-    aStylesAddTo.push_back(style);
+    styles_add_to.push_back(style);
   }
 }
 
-const Game* GameManager::GetGameForStyle(const Style* pStyle) {
+const Game* GameManager::GetGameForStyle(const Style* style) {
   for (size_t g = 0; g < ARRAYLEN(g_Games); ++g) {
-    const Game* pGame = g_Games[g];
-    for (int s = 0; pGame->m_apStyles[s]; ++s) {
-      if (pGame->m_apStyles[s] == pStyle) {
-        return pGame;
+    const Game* game = g_Games[g];
+    for (int s = 0; game->styles_[s]; ++s) {
+      if (game->styles_[s] == style) {
+        return game;
       }
     }
   }
-  FAIL_M(pStyle->m_szName);
+  FAIL_M(style->name_);
 }
 
 const Style* GameManager::GetEditorStyleForStepsType(StepsType st) {
   for (size_t g = 0; g < ARRAYLEN(g_Games); ++g) {
-    const Game* pGame = g_Games[g];
-    for (int s = 0; pGame->m_apStyles[s]; ++s) {
-      const Style* style = pGame->m_apStyles[s];
-      if (style->m_StepsType == st && style->m_bUsedForEdit) {
+    const Game* game = g_Games[g];
+    for (int s = 0; game->styles_[s]; ++s) {
+      const Style* style = game->styles_[s];
+      if (style->steps_type_ == st && style->used_for_edit_) {
         return style;
       }
     }
@@ -3350,16 +1540,16 @@ const Style* GameManager::GetEditorStyleForStepsType(StepsType st) {
 }
 
 void GameManager::GetStepsTypesForGame(
-    const Game* pGame, std::vector<StepsType>& aStepsTypeAddTo) {
-  for (int i = 0; pGame->m_apStyles[i]; ++i) {
-    StepsType st = pGame->m_apStyles[i]->m_StepsType;
+    const Game* game, std::vector<StepsType>& steps_type_add_to) {
+  for (int i = 0; game->styles_[i]; ++i) {
+    StepsType st = game->styles_[i]->steps_type_;
     ASSERT(st < NUM_StepsType);
 
     // Some Styles use the same StepsType (e.g. single and versus) so check
     // that we aren't doubling up.
     bool found = false;
-    for (unsigned j = 0; j < aStepsTypeAddTo.size(); j++) {
-      if (st == aStepsTypeAddTo[j]) {
+    for (unsigned j = 0; j < steps_type_add_to.size(); j++) {
+      if (st == steps_type_add_to[j]) {
         found = true;
         break;
       }
@@ -3368,128 +1558,111 @@ void GameManager::GetStepsTypesForGame(
       continue;
     }
 
-    aStepsTypeAddTo.push_back(st);
+    steps_type_add_to.push_back(st);
   }
 }
 
 void GameManager::GetDemonstrationStylesForGame(
-    const Game* pGame, std::vector<const Style*>& vpStylesOut) {
-  vpStylesOut.clear();
+    const Game* game, std::vector<const Style*>& styles_out) {
+  styles_out.clear();
 
-  for (int s = 0; pGame->m_apStyles[s]; ++s) {
-    const Style* style = pGame->m_apStyles[s];
-    if (style->m_bUsedForDemonstration) {
-      vpStylesOut.push_back(style);
+  for (int s = 0; game->styles_[s]; ++s) {
+    const Style* style = game->styles_[s];
+    if (style->used_for_demonstration_) {
+      styles_out.push_back(style);
     }
   }
 
-  ASSERT(vpStylesOut.size() > 0);  // this Game is missing a Style that can be
-                                   // used with the demonstration
+  ASSERT(styles_out.size() > 0);  // this Game is missing a Style that can be
+                                  // used with the demonstration
 }
 
-const Style* GameManager::GetHowToPlayStyleForGame(const Game* pGame) {
-  for (int s = 0; pGame->m_apStyles[s]; ++s) {
-    const Style* style = pGame->m_apStyles[s];
-    if (style->m_bUsedForHowToPlay) {
+const Style* GameManager::GetHowToPlayStyleForGame(const Game* game) {
+  for (int s = 0; game->styles_[s]; ++s) {
+    const Style* style = game->styles_[s];
+    if (style->used_for_how_to_play_) {
       return style;
     }
   }
 
   FAIL_M(ssprintf(
-      "Game has no Style that can be used with HowToPlay: %s",
-      pGame->m_szName));
+      "Game has no Style that can be used with HowToPlay: %s", game->name_));
 }
 
 void GameManager::GetCompatibleStyles(
-    const Game* pGame, int iNumPlayers,
-    std::vector<const Style*>& vpStylesOut) {
-  FOREACH_ENUM(StyleType, styleType) {
-    int iNumPlayersRequired;
-    switch (styleType) {
-      DEFAULT_FAIL(styleType);
+    const Game* game, int num_players, std::vector<const Style*>& styles_out) {
+  FOREACH_ENUM(StyleType, style_type) {
+    int num_players_required;
+    switch (style_type) {
+      DEFAULT_FAIL(style_type);
       case StyleType_OnePlayerOneSide:
       case StyleType_OnePlayerTwoSides:
-        iNumPlayersRequired = 1;
+        num_players_required = 1;
         break;
       case StyleType_TwoPlayersTwoSides:
       case StyleType_TwoPlayersSharedSides:
-        iNumPlayersRequired = 2;
+        num_players_required = 2;
         break;
     }
 
-    if (iNumPlayers != iNumPlayersRequired) {
+    if (num_players != num_players_required) {
       continue;
     }
 
-    for (int s = 0; pGame->m_apStyles[s]; ++s) {
-      const Style* style = pGame->m_apStyles[s];
-      if (style->m_StyleType != styleType) {
+    for (int s = 0; game->styles_[s]; ++s) {
+      const Style* style = game->styles_[s];
+      if (style->style_type_ != style_type) {
         continue;
       }
-      if (!style->m_bUsedForGameplay) {
+      if (!style->used_for_gameplay_) {
         continue;
       }
 
-      vpStylesOut.push_back(style);
+      styles_out.push_back(style);
     }
   }
 }
 
 const Style* GameManager::GetFirstCompatibleStyle(
-    const Game* pGame, int iNumPlayers, StepsType st) {
-  std::vector<const Style*> vpStyles;
-  GetCompatibleStyles(pGame, iNumPlayers, vpStyles);
-  for (const Style* s : vpStyles) {
-    if (s->m_StepsType == st) {
+    const Game* game, int num_players, StepsType st) {
+  std::vector<const Style*> styles;
+  GetCompatibleStyles(game, num_players, styles);
+  for (const Style* s : styles) {
+    if (s->steps_type_ == st) {
       return s;
     }
   }
   return nullptr;
 }
 
-void GameManager::GetEnabledGames(std::vector<const Game*>& aGamesOut) {
+void GameManager::GetEnabledGames(std::vector<const Game*>& games_out) {
   for (size_t g = 0; g < ARRAYLEN(g_Games); ++g) {
-    const Game* pGame = g_Games[g];
-    if (IsGameEnabled(pGame)) {
-      aGamesOut.push_back(pGame);
+    const Game* game = g_Games[g];
+    if (IsGameEnabled(game)) {
+      games_out.push_back(game);
     }
   }
 }
 
 const Game* GameManager::GetDefaultGame() {
-  const Game* pDefault = nullptr;
-  if (pDefault == nullptr) {
-    for (size_t i = 0; pDefault == nullptr && i < ARRAYLEN(g_Games); ++i) {
+  const Game* p_default = nullptr;
+  if (p_default == nullptr) {
+    for (size_t i = 0; p_default == nullptr && i < ARRAYLEN(g_Games); ++i) {
       if (IsGameEnabled(g_Games[i])) {
-        pDefault = g_Games[i];
+        p_default = g_Games[i];
       }
     }
 
-    if (pDefault == nullptr) {
+    if (p_default == nullptr) {
       RageException::Throw("No NoteSkins found");
     }
   }
 
-  return pDefault;
+  return p_default;
 }
 
-int GameManager::GetIndexFromGame(const Game* pGame) {
-  for (size_t g = 0; g < ARRAYLEN(g_Games); ++g) {
-    if (g_Games[g] == pGame) {
-      return g;
-    }
-  }
-  FAIL_M(ssprintf("Game not found: %s", pGame->m_szName));
-}
-
-const Game* GameManager::GetGameFromIndex(int index) {
-  ASSERT(index >= 0);
-  ASSERT(index < (int)ARRAYLEN(g_Games));
-  return g_Games[index];
-}
-
-bool GameManager::IsGameEnabled(const Game* pGame) {
-  return NOTESKIN->DoNoteSkinsExistForGame(pGame);
+bool GameManager::IsGameEnabled(const Game* game) {
+  return NOTESKIN->DoNoteSkinsExistForGame(game);
 }
 
 const StepsTypeInfo& GameManager::GetStepsTypeInfo(StepsType st) {
@@ -3499,11 +1672,11 @@ const StepsTypeInfo& GameManager::GetStepsTypeInfo(StepsType st) {
   return g_StepsTypeInfos[st];
 }
 
-StepsType GameManager::StringToStepsType(std::string sStepsType) {
-  MakeLower(sStepsType);
+StepsType GameManager::StringToStepsType(std::string steps_type) {
+  MakeLower(steps_type);
 
   for (int i = 0; i < NUM_StepsType; i++) {
-    if (g_StepsTypeInfos[i].szName == sStepsType) {
+    if (g_StepsTypeInfos[i].name_ == steps_type) {
       return StepsType(i);
     }
   }
@@ -3512,7 +1685,7 @@ StepsType GameManager::StringToStepsType(std::string sStepsType) {
 }
 
 std::string GameManager::StyleToLocalizedString(const Style* style) {
-  std::string s = style->m_szName;
+  std::string s = style->name_;
   s = Capitalize(s);
   if (THEME->HasString("Style", s)) {
     return THEME->GetString("Style", s);
@@ -3521,9 +1694,9 @@ std::string GameManager::StyleToLocalizedString(const Style* style) {
   }
 }
 
-const Game* GameManager::StringToGame(std::string sGame) {
+const Game* GameManager::StringToGame(std::string game) {
   for (size_t i = 0; i < ARRAYLEN(g_Games); ++i) {
-    if (!CompareNoCase(sGame, g_Games[i]->m_szName)) {
+    if (!CompareNoCase(game, g_Games[i]->name_)) {
       return g_Games[i];
     }
   }
@@ -3532,10 +1705,10 @@ const Game* GameManager::StringToGame(std::string sGame) {
 }
 
 const Style* GameManager::GameAndStringToStyle(
-    const Game* game, std::string sStyle) {
-  for (int s = 0; game->m_apStyles[s]; ++s) {
-    const Style* style = game->m_apStyles[s];
-    if (CompareNoCase(sStyle, style->m_szName) == 0) {
+    const Game* game, std::string s_style) {
+  for (int s = 0; game->styles_[s]; ++s) {
+    const Style* style = game->styles_[s];
+    if (CompareNoCase(s_style, style->name_) == 0) {
       return style;
     }
   }
@@ -3557,19 +1730,19 @@ class LunaGameManager : public Luna<GameManager> {
     return 1;
   }
   static int GetFirstStepsTypeForGame(T* p, lua_State* L) {
-    Game* pGame = Luna<Game>::check(L, 1);
+    Game* game = Luna<Game>::check(L, 1);
 
-    std::vector<StepsType> vstAddTo;
-    p->GetStepsTypesForGame(pGame, vstAddTo);
-    ASSERT(!vstAddTo.empty());
-    StepsType st = vstAddTo[0];
+    std::vector<StepsType> add_to;
+    p->GetStepsTypesForGame(game, add_to);
+    ASSERT(!add_to.empty());
+    StepsType st = add_to[0];
     LuaHelpers::Push(L, st);
     return 1;
   }
   static int IsGameEnabled(T* p, lua_State* L) {
-    const Game* pGame = p->StringToGame(SArg(1));
-    if (pGame) {
-      lua_pushboolean(L, p->IsGameEnabled(pGame));
+    const Game* game = p->StringToGame(SArg(1));
+    if (game) {
+      lua_pushboolean(L, p->IsGameEnabled(game));
     } else {
       lua_pushnil(L);
     }
@@ -3578,25 +1751,25 @@ class LunaGameManager : public Luna<GameManager> {
   }
   static int GetStylesForGame(T* p, lua_State* L) {
     std::string game_name = SArg(1);
-    const Game* pGame = p->StringToGame(game_name);
-    if (!pGame) {
+    const Game* game = p->StringToGame(game_name);
+    if (!game) {
       luaL_error(L, "GetStylesForGame: Invalid Game: '%s'", game_name.c_str());
     }
-    std::vector<Style*> aStyles;
+    std::vector<Style*> styles;
     lua_createtable(L, 0, 0);
-    for (int s = 0; pGame->m_apStyles[s]; ++s) {
-      Style* pStyle = const_cast<Style*>(pGame->m_apStyles[s]);
-      pStyle->PushSelf(L);
+    for (int s = 0; game->styles_[s]; ++s) {
+      Style* style = const_cast<Style*>(game->styles_[s]);
+      style->PushSelf(L);
       lua_rawseti(L, -2, s + 1);
     }
     return 1;
   }
   static int GetEnabledGames(T* p, lua_State* L) {
-    std::vector<const Game*> aGames;
-    p->GetEnabledGames(aGames);
-    lua_createtable(L, aGames.size(), 0);
-    for (size_t i = 0; i < aGames.size(); ++i) {
-      lua_pushstring(L, aGames[i]->m_szName);
+    std::vector<const Game*> games;
+    p->GetEnabledGames(games);
+    lua_createtable(L, games.size(), 0);
+    for (size_t i = 0; i < games.size(); ++i) {
+      lua_pushstring(L, games[i]->name_);
       lua_rawseti(L, -2, i + 1);
     }
     return 1;
@@ -3604,8 +1777,8 @@ class LunaGameManager : public Luna<GameManager> {
 
   static int SetGame(T* p, lua_State* L) {
     std::string game_name = SArg(1);
-    const Game* pGame = p->StringToGame(game_name);
-    if (!pGame) {
+    const Game* game = p->StringToGame(game_name);
+    if (!game) {
       luaL_error(L, "SetGame: Invalid Game: '%s'", game_name.c_str());
     }
     std::string theme;

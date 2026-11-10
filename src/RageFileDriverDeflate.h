@@ -16,73 +16,71 @@ class RageFileObjInflate : public RageFileObj {
  public:
   /* By default, pFile will not be freed.  To implement GetFileSize(), the
    * container format must store the file size. */
-  RageFileObjInflate(RageFileBasic* pFile, int iUncompressedSize);
+  RageFileObjInflate(RageFileBasic* file, int uncompressed_size);
   RageFileObjInflate(const RageFileObjInflate& cpy);
   ~RageFileObjInflate();
-  int ReadInternal(void* pBuffer, size_t iBytes);
+  int ReadInternal(void* buffer, size_t bytes);
   int WriteInternal(const void* /* pBuffer */, size_t /* iBytes */) {
     SetError("Not implemented");
     return -1;
   }
-  int SeekInternal(int iOffset);
-  int GetFileSize() const { return m_iUncompressedSize; }
-  int GetFD() { return m_pFile->GetFD(); }
+  int SeekInternal(int offset);
+  int GetFileSize() const { return uncompressed_size_; }
+  int GetFD() { return file_->GetFD(); }
   RageFileObjInflate* Copy() const;
 
-  void DeleteFileWhenFinished() { m_bFileOwned = true; }
+  void DeleteFileWhenFinished() { file_owned_ = true; }
 
  private:
-  int m_iUncompressedSize;
-  RageFileBasic* m_pFile;
-  int m_iFilePos;
-  bool m_bFileOwned;
+  int uncompressed_size_;
+  RageFileBasic* file_;
+  int file_pos_;
+  bool file_owned_;
 
-  z_stream* m_pInflate;
+  z_stream* inflate_;
   enum { INBUFSIZE = 1024 * 4 };
-  char decomp_buf[INBUFSIZE], *decomp_buf_ptr;
-  int decomp_buf_avail;
+  char decomp_buf_[INBUFSIZE], *decomp_buf_ptr_;
+  int decomp_buf_avail_;
 };
 
 class RageFileObjDeflate : public RageFileObj {
  public:
   /* By default, pFile will not be freed. */
-  RageFileObjDeflate(RageFileBasic* pOutput);
+  RageFileObjDeflate(RageFileBasic* output);
   ~RageFileObjDeflate();
 
-  int GetFileSize() const { return m_pFile->GetFileSize(); }
-  void DeleteFileWhenFinished() { m_bFileOwned = true; }
+  int GetFileSize() const { return file_->GetFileSize(); }
+  void DeleteFileWhenFinished() { file_owned_ = true; }
 
  protected:
   int ReadInternal(void* /* pBuffer */, size_t /* iBytes */) {
     SetError("Not implemented");
     return -1;
   }
-  int WriteInternal(const void* pBuffer, size_t iBytes);
+  int WriteInternal(const void* buffer, size_t bytes);
   int FlushInternal();
 
-  RageFileBasic* m_pFile;
-  z_stream* m_pDeflate;
-  bool m_bFileOwned;
+  RageFileBasic* file_;
+  z_stream* deflate_;
+  bool file_owned_;
 };
 
 class RageFileObjGzip : public RageFileObjDeflate {
  public:
-  RageFileObjGzip(RageFileBasic* pFile);
+  RageFileObjGzip(RageFileBasic* file);
   int Start();
   int Finish();
 
  private:
-  int m_iDataStartOffset;
+  int data_start_offset_;
 };
 
 RageFileObjInflate* GunzipFile(
-    RageFileBasic* pFile, std::string& sError, uint32_t* iCRC32);
+    RageFileBasic* file, std::string& error, uint32_t* crc32);
 
-/* Quick helpers: */
-void GzipString(const std::string& sIn, std::string& sOut);
 bool GunzipString(
-    const std::string& sIn, std::string& sOut,
-    std::string& sError);  // returns false on CRC, etc. error
+    const std::string& in, std::string& out,
+    std::string& error);  // returns false on CRC, etc. error
 
 #endif
 

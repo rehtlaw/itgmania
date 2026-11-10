@@ -8,9 +8,9 @@
 
 class LunaDisplayMode : public Luna<DisplayMode> {
  public:
-  DEFINE_METHOD(GetWidth, width);
-  DEFINE_METHOD(GetHeight, height);
-  DEFINE_METHOD(GetRefreshRate, refreshRate);
+  DEFINE_METHOD(GetWidth, width_);
+  DEFINE_METHOD(GetHeight, height_);
+  DEFINE_METHOD(GetRefreshRate, refresh_rate_);
   LunaDisplayMode() {
     ADD_METHOD(GetWidth);
     ADD_METHOD(GetHeight);
@@ -121,8 +121,8 @@ void register_DisplaySpecs(lua_State* L) {
 REGISTER_WITH_LUA_FUNCTION(register_DisplaySpecs);
 
 DisplaySpecs* pushDisplaySpecs(lua_State* L, const DisplaySpecs& specs) {
-  void* vpSpecs = lua_newuserdata(L, sizeof(DisplaySpecs));
-  DisplaySpecs* pspecs = new (vpSpecs) DisplaySpecs(specs);
+  void* vp_specs = lua_newuserdata(L, sizeof(DisplaySpecs));
+  DisplaySpecs* pspecs = new (vp_specs) DisplaySpecs(specs);
   luaL_getmetatable(L, DISPLAYSPECS);
   lua_setmetatable(L, -2);
   return pspecs;

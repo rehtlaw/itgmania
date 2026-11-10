@@ -16,32 +16,32 @@ class ActorMultiTexture : public Actor {
   ActorMultiTexture(const ActorMultiTexture& cpy);
   virtual ~ActorMultiTexture();
 
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
   virtual ActorMultiTexture* Copy() const;
 
   virtual bool EarlyAbortDraw() const;
   virtual void DrawPrimitives();
 
   void ClearTextures();
-  int AddTexture(RageTexture* pTexture);
-  void SetTextureMode(int iIndex, TextureMode tm);
+  int AddTexture(RageTexture* texture);
+  void SetTextureMode(int index, TextureMode tm);
 
-  void SetSizeFromTexture(RageTexture* pTexture);
+  void SetSizeFromTexture(RageTexture* texture);
   void SetTextureCoords(const RectF& r);
-  void SetEffectMode(EffectMode em) { m_EffectMode = em; }
+  void SetEffectMode(EffectMode em) { effect_mode_ = em; }
 
   virtual void PushSelf(lua_State* L);
 
  private:
-  EffectMode m_EffectMode;
+  EffectMode effect_mode_;
   struct TextureUnitState {
     TextureUnitState()
-        : m_pTexture(nullptr), m_TextureMode(TextureMode_Modulate) {}
-    RageTexture* m_pTexture;
-    TextureMode m_TextureMode;
+        : texture_(nullptr), texture_mode_(TextureMode_Modulate) {}
+    RageTexture* texture_;
+    TextureMode texture_mode_;
   };
-  std::vector<TextureUnitState> m_aTextureUnits;
-  RectF m_Rect;
+  std::vector<TextureUnitState> texture_units_;
+  RectF rect_;
 };
 
 #endif

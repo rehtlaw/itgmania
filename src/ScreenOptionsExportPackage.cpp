@@ -31,29 +31,29 @@ void ScreenOptionsExportPackage::Init() {
 
 void ScreenOptionsExportPackage::BeginScreen() {
   // Fill m_vsPackageTypes:
-  m_vsPackageTypes.push_back("Themes");
-  m_vsPackageTypes.push_back("NoteSkins");
-  m_vsPackageTypes.push_back("Courses");
-  m_vsPackageTypes.push_back("Songs");
+  package_types_.push_back("Themes");
+  package_types_.push_back("NoteSkins");
+  package_types_.push_back("Courses");
+  package_types_.push_back("Songs");
   // announcers, characters, others?
 
-  std::vector<OptionRowHandler*> OptionRowHandlers;
-  for (const std::string& s : m_vsPackageTypes) {
-    OptionRowHandler* pHand = OptionRowHandlerUtil::MakeNull();
-    OptionRowDefinition& def = pHand->m_Def;
+  std::vector<OptionRowHandler*> option_row_handlers;
+  for (const std::string& s : package_types_) {
+    OptionRowHandler* hand = OptionRowHandlerUtil::MakeNull();
+    OptionRowDefinition& def = hand->def_;
 
-    def.m_sName = s;
-    def.m_bAllowExplanation = false;
+    def.name_ = s;
+    def.allow_explanation_ = false;
     // def.m_sExplanationName = "# files, # MB, # subdirs";
-    def.m_bAllowThemeTitle = false;
-    def.m_bAllowThemeItems = false;
-    def.m_layoutType = LAYOUT_SHOW_ALL_IN_ROW;
-    def.m_bOneChoiceForAllPlayers = true;
-    def.m_vsChoices.clear();
-    def.m_vsChoices.push_back("");
-    OptionRowHandlers.push_back(pHand);
+    def.allow_theme_title_ = false;
+    def.allow_theme_items_ = false;
+    def.layout_type_ = LAYOUT_SHOW_ALL_IN_ROW;
+    def.one_choice_for_all_players_ = true;
+    def.choices_.clear();
+    def.choices_.push_back("");
+    option_row_handlers.push_back(hand);
   }
-  ScreenOptions::InitMenu(OptionRowHandlers);
+  ScreenOptions::InitMenu(option_row_handlers);
 
   ScreenOptions::BeginScreen();
 }
@@ -65,13 +65,13 @@ void ScreenOptionsExportPackage::ProcessMenuStart(const InputEventPlus& input) {
 
   // switch to the subpage with the specified type
   // int iCurRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
-  int iRow = GetCurrentRow();
-  if (m_pRows[iRow]->GetRowType() == OptionRow::RowType_Exit) {
+  int row = GetCurrentRow();
+  if (rows_[row]->GetRowType() == OptionRow::RowType_Exit) {
     ScreenOptions::ProcessMenuStart(input);
     return;
   }
 
-  ExportPackages::m_sPackageType = m_vsPackageTypes[iRow];
+  ExportPackages::m_sPackageType = package_types_[row];
 
   SCREENMAN->PlayStartSound();
   this->BeginFadingOut();
@@ -100,19 +100,19 @@ void ScreenOptionsExportPackageSubPage::BeginScreen() {
   ScreenWithMenuElements::BeginScreen();
 
   // Check type and fill m_vsPossibleDirsToExport
-  const std::string* s_packageType = &ExportPackages::m_sPackageType;
-  if (*s_packageType == "Themes") {
+  const std::string* package_type = &ExportPackages::m_sPackageType;
+  if (*package_type == "Themes") {
     // add themes
     GetDirListing(
-        SpecialFiles::THEMES_DIR + "*", m_vsPossibleDirsToExport, true, true);
-  } else if (*s_packageType == "NoteSkins") {
+        SpecialFiles::THEMES_DIR + "*", possible_dirs_to_export_, true, true);
+  } else if (*package_type == "NoteSkins") {
     // add noteskins
     std::vector<std::string> vs;
     GetDirListing(SpecialFiles::NOTESKINS_DIR + "*", vs, true, true);
     for (const std::string& s : vs) {
-      GetDirListing(s + "*", m_vsPossibleDirsToExport, true, true);
+      GetDirListing(s + "*", possible_dirs_to_export_, true, true);
     }
-  } else if (*s_packageType == "Courses") {
+  } else if (*package_type == "Courses") {
     // Add courses. Only support courses that are in a group folder.
     // Support for courses not in a group folder should be phased out.
     std::vector<std::string> vs;
@@ -120,101 +120,73 @@ void ScreenOptionsExportPackageSubPage::BeginScreen() {
     StripCvsAndSvn(vs);
     StripMacResourceForks(vs);
     for (const std::string& s : vs) {
-      m_vsPossibleDirsToExport.push_back(s);
-      GetDirListing(s + "/*", m_vsPossibleDirsToExport, true, true);
+      possible_dirs_to_export_.push_back(s);
+      GetDirListing(s + "/*", possible_dirs_to_export_, true, true);
     }
-  } else if (*s_packageType == "Songs") {
+  } else if (*package_type == "Songs") {
     // Add song groups
-    std::vector<std::string> asAllGroups;
-    SONGMAN->GetSongGroupNames(asAllGroups);
-    for (const std::string& s : asAllGroups) {
-      m_vsPossibleDirsToExport.push_back(s);
+    std::vector<std::string> all_groups;
+    SONGMAN->GetSongGroupNames(all_groups);
+    for (const std::string& s : all_groups) {
+      possible_dirs_to_export_.push_back(s);
     }
-  } else if (*s_packageType == "SubGroup") {
+  } else if (*package_type == "SubGroup") {
     // ExportPackages::m_sFolder
     std::vector<std::string> vs;
     GetDirListing(
         SpecialFiles::SONGS_DIR + "/" + ExportPackages::m_sFolder + "/*", vs,
         true, true);
     for (const std::string& s : vs) {
-      m_vsPossibleDirsToExport.push_back(s);
-      GetDirListing(s + "/*", m_vsPossibleDirsToExport, true, true);
+      possible_dirs_to_export_.push_back(s);
+      GetDirListing(s + "/*", possible_dirs_to_export_, true, true);
     }
   }
-  StripCvsAndSvn(m_vsPossibleDirsToExport);
-  StripMacResourceForks(m_vsPossibleDirsToExport);
+  StripCvsAndSvn(possible_dirs_to_export_);
+  StripMacResourceForks(possible_dirs_to_export_);
 
-  std::vector<OptionRowHandler*> OptionRowHandlers;
-  for (const std::string& s : m_vsPossibleDirsToExport) {
-    OptionRowHandler* pHand = OptionRowHandlerUtil::MakeNull();
-    OptionRowDefinition& def = pHand->m_Def;
-    def.m_layoutType = LAYOUT_SHOW_ALL_IN_ROW;
-    def.m_bAllowThemeTitle = false;
-    def.m_bAllowThemeItems = false;
-    def.m_bAllowExplanation = false;
-    def.m_sName = s;
-    def.m_sExplanationName = "# files, # MB, # subdirs";
+  std::vector<OptionRowHandler*> option_row_handlers;
+  for (const std::string& s : possible_dirs_to_export_) {
+    OptionRowHandler* hand = OptionRowHandlerUtil::MakeNull();
+    OptionRowDefinition& def = hand->def_;
+    def.layout_type_ = LAYOUT_SHOW_ALL_IN_ROW;
+    def.allow_theme_title_ = false;
+    def.allow_theme_items_ = false;
+    def.allow_explanation_ = false;
+    def.name_ = s;
+    def.explanation_name_ = "# files, # MB, # subdirs";
 
-    def.m_vsChoices.push_back("");
-    OptionRowHandlers.push_back(pHand);
+    def.choices_.push_back("");
+    option_row_handlers.push_back(hand);
   }
-  ScreenOptions::InitMenu(OptionRowHandlers);
+  ScreenOptions::InitMenu(option_row_handlers);
 
   ScreenOptions::BeginScreen();
 }
 
-static std::string ReplaceInvalidFileNameChars(std::string sOldFileName) {
-  std::string sNewFileName = sOldFileName;
-  const char charsToReplace[] = {' ', '!',  '@',  '#', '$', '%', '^', '&', '*',
-                                 '(', ')',  '+',  '=', '[', ']', '{', '}', '|',
-                                 ':', '\"', '\\', '<', '>', ',', '?', '/'};
-  for (unsigned i = 0; i < sizeof(charsToReplace); i++) {
-    Replace(sNewFileName, charsToReplace[i], '_');
+static std::string ReplaceInvalidFileNameChars(std::string old_file_name) {
+  std::string new_file_name = old_file_name;
+  const char chars_to_replace[] = {
+      ' ', '!', '@', '#', '$', '%', '^',  '&',  '*', '(', ')', '+', '=',
+      '[', ']', '{', '}', '|', ':', '\"', '\\', '<', '>', ',', '?', '/'};
+  for (unsigned i = 0; i < sizeof(chars_to_replace); i++) {
+    Replace(new_file_name, chars_to_replace[i], '_');
   }
-  return sNewFileName;
+  return new_file_name;
 }
 
 static bool ExportPackage(
-    std::string sPackageName, std::string sDirToExport,
-    std::string& sErrorOut) {
+    std::string package_name, std::string dir_to_export,
+    std::string& error_out) {
   // Mount Desktop/ for each OS.
-  std::string sDesktopDir = SpecialDirs::GetDesktopDir();
-  std::string fn = sDesktopDir + sPackageName;
+  std::string desktop_dir = SpecialDirs::GetDesktopDir();
+  std::string fn = desktop_dir + package_name;
   RageFile f;
   if (!f.Open(fn, RageFile::WRITE)) {
-    sErrorOut = ssprintf(
+    error_out = ssprintf(
         "Couldn't open %s for writing: %s", fn.c_str(), f.GetError().c_str());
     return false;
   }
 
-  // XXX: totally doesn't work. -aj
-  /*
-  RageFileObjZip zip( &f );
-  zip.Start();
-  zip.SetGlobalComment( sComment );
-
-  std::vector<std::string> vs;
-  GetDirListingRecursive( sDirToExport, "*", vs );
-  SMPackageUtil::StripIgnoredSmzipFiles( vs );
-  LOG->Trace("Adding files...");
-  for (std::string &s : vs)
-  {
-          if( !zip.AddFile( s ) )
-          {
-                  sErrorOut = ssprintf( "Couldn't add file: %s", s.c_str() );
-                  return false;
-          }
-  }
-
-  LOG->Trace("Writing zip...");
-  if( zip.Finish() == -1 )
-  {
-          sErrorOut = ssprintf( "Couldn't write to file %s", fn.c_str(),
-  f.GetError().c_str() ); return false;
-  }
-
-  return true;
-  */
   return false;
 }
 
@@ -224,8 +196,8 @@ void ScreenOptionsExportPackageSubPage::ProcessMenuStart(
     return;
   }
 
-  int iCurRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
-  if (m_pRows[iCurRow]->GetRowType() == OptionRow::RowType_Exit) {
+  int cur_row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
+  if (rows_[cur_row]->GetRowType() == OptionRow::RowType_Exit) {
     ScreenOptions::ProcessMenuStart(input);
     return;
   }
@@ -235,31 +207,31 @@ void ScreenOptionsExportPackageSubPage::ProcessMenuStart(
       ExportPackages::m_sPackageType == "Songs") {
     // find folder name
     ExportPackages::m_sPackageType = "SubGroup";
-    ExportPackages::m_sFolder = m_vsPossibleDirsToExport[iCurRow];
+    ExportPackages::m_sFolder = possible_dirs_to_export_[cur_row];
     SCREENMAN->SetNewScreen("ScreenOptionsExportPackageSubPage");
     return;
   }
 
-  std::string sDirToExport = m_vsPossibleDirsToExport[iCurRow];
-  std::string sPackageName =
-      ReplaceInvalidFileNameChars(sDirToExport + ".smzip");
+  std::string dir_to_export = possible_dirs_to_export_[cur_row];
+  std::string package_name =
+      ReplaceInvalidFileNameChars(dir_to_export + ".smzip");
 
-  std::string sError;
-  if (ExportPackage(sPackageName, sDirToExport, sError)) {
+  std::string error;
+  if (ExportPackage(package_name, dir_to_export, error)) {
     ScreenPrompt::Prompt(
         SM_None,
-        ssprintf("Exported '%s' to the desktop", sDirToExport.c_str()));
+        ssprintf("Exported '%s' to the desktop", dir_to_export.c_str()));
   } else {
     ScreenPrompt::Prompt(
-        SM_None, ssprintf("Failed to export package: %s", sError.c_str()));
+        SM_None, ssprintf("Failed to export package: %s", error.c_str()));
   }
 }
 
 void ScreenOptionsExportPackageSubPage::ImportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {}
+    int row, const std::vector<PlayerNumber>& vpns) {}
 
 void ScreenOptionsExportPackageSubPage::ExportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {}
+    int row, const std::vector<PlayerNumber>& vpns) {}
 
 /*
  * (c) 2002-2014 Chris Danford, AJ Kelly, Renaud Lepage

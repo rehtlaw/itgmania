@@ -14,55 +14,49 @@
 REGISTER_ACTOR_CLASS(HelpDisplay);
 
 HelpDisplay::HelpDisplay() {
-  m_iCurTipIndex = 0;
-  m_fSecsUntilSwitch = 0;
-  m_fSecsBetweenSwitches = 1;
-}
-
-void HelpDisplay::Load(const std::string& sType) {
-  RunCommands(THEME->GetMetricA(sType, "TipOnCommand"));
-  m_fSecsUntilSwitch = THEME->GetMetricF(sType, "TipShowTime");
-  m_fSecsBetweenSwitches = THEME->GetMetricF(sType, "TipSwitchTime");
+  cur_tip_index_ = 0;
+  secs_until_switch_ = 0;
+  secs_between_switches_ = 1;
 }
 
 void HelpDisplay::SetTips(
-    const std::vector<std::string>& arrayTips,
-    const std::vector<std::string>& arrayTipsAlt) {
-  ASSERT(arrayTips.size() == arrayTipsAlt.size());
+    const std::vector<std::string>& array_tips,
+    const std::vector<std::string>& array_tips_alt) {
+  ASSERT(array_tips.size() == array_tips_alt.size());
 
-  if (arrayTips == m_arrayTips && arrayTipsAlt == m_arrayTipsAlt) {
+  if (array_tips == array_tips_ && array_tips_alt == array_tips_alt_) {
     return;
   }
 
   SetText("");
 
-  m_arrayTips = arrayTips;
-  m_arrayTipsAlt = arrayTipsAlt;
+  array_tips_ = array_tips;
+  array_tips_alt_ = array_tips_alt;
 
-  m_iCurTipIndex = 0;
-  m_fSecsUntilSwitch = 0;
+  cur_tip_index_ = 0;
+  secs_until_switch_ = 0;
   Update(0);
 }
 
-void HelpDisplay::Update(float fDeltaTime) {
-  float fHibernate = m_fHibernateSecondsLeft;
+void HelpDisplay::Update(float delta_time) {
+  float hibernate = hibernate_seconds_left_;
 
-  BitmapText::Update(fDeltaTime);
+  BitmapText::Update(delta_time);
 
-  if (m_arrayTips.empty()) {
+  if (array_tips_.empty()) {
     return;
   }
 
-  m_fSecsUntilSwitch -= std::max(fDeltaTime - fHibernate, 0.0f);
-  if (m_fSecsUntilSwitch > 0) {
+  secs_until_switch_ -= std::max(delta_time - hibernate, 0.0f);
+  if (secs_until_switch_ > 0) {
     return;
   }
 
   // time to switch states
-  m_fSecsUntilSwitch = m_fSecsBetweenSwitches;
-  SetText(m_arrayTips[m_iCurTipIndex], m_arrayTipsAlt[m_iCurTipIndex]);
-  m_iCurTipIndex++;
-  m_iCurTipIndex = m_iCurTipIndex % m_arrayTips.size();
+  secs_until_switch_ = secs_between_switches_;
+  SetText(array_tips_[cur_tip_index_], array_tips_alt_[cur_tip_index_]);
+  cur_tip_index_++;
+  cur_tip_index_ = cur_tip_index_ % array_tips_.size();
 }
 
 #include "FontCharAliases.h"
@@ -74,25 +68,25 @@ class LunaHelpDisplay : public Luna<HelpDisplay> {
   static int settips(T* p, lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_pushvalue(L, 1);
-    std::vector<std::string> arrayTips;
-    LuaHelpers::ReadArrayFromTable(arrayTips, L);
+    std::vector<std::string> array_tips;
+    LuaHelpers::ReadArrayFromTable(array_tips, L);
     lua_pop(L, 1);
-    for (unsigned i = 0; i < arrayTips.size(); ++i) {
-      FontCharAliases::ReplaceMarkers(arrayTips[i]);
+    for (unsigned i = 0; i < array_tips.size(); ++i) {
+      FontCharAliases::ReplaceMarkers(array_tips[i]);
     }
     if (lua_gettop(L) > 1 && !lua_isnil(L, 2)) {
-      std::vector<std::string> arrayTipsAlt;
+      std::vector<std::string> array_tips_alt;
       luaL_checktype(L, 2, LUA_TTABLE);
       lua_pushvalue(L, 2);
-      LuaHelpers::ReadArrayFromTable(arrayTipsAlt, L);
+      LuaHelpers::ReadArrayFromTable(array_tips_alt, L);
       lua_pop(L, 1);
-      for (unsigned i = 0; i < arrayTipsAlt.size(); ++i) {
-        FontCharAliases::ReplaceMarkers(arrayTipsAlt[i]);
+      for (unsigned i = 0; i < array_tips_alt.size(); ++i) {
+        FontCharAliases::ReplaceMarkers(array_tips_alt[i]);
       }
 
-      p->SetTips(arrayTips, arrayTipsAlt);
+      p->SetTips(array_tips, array_tips_alt);
     } else {
-      p->SetTips(arrayTips);
+      p->SetTips(array_tips);
     }
 
     COMMON_RETURN_SELF;
@@ -105,11 +99,11 @@ class LunaHelpDisplay : public Luna<HelpDisplay> {
   }
 
   static int gettips(T* p, lua_State* L) {
-    std::vector<std::string> arrayTips, arrayTipsAlt;
-    p->GetTips(arrayTips, arrayTipsAlt);
+    std::vector<std::string> array_tips, array_tips_alt;
+    p->GetTips(array_tips, array_tips_alt);
 
-    LuaHelpers::CreateTableFromArray(arrayTips, L);
-    LuaHelpers::CreateTableFromArray(arrayTipsAlt, L);
+    LuaHelpers::CreateTableFromArray(array_tips, L);
+    LuaHelpers::CreateTableFromArray(array_tips_alt, L);
 
     return 2;
   }

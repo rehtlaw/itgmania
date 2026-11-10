@@ -38,24 +38,24 @@ class PaneDisplay : public ActorFrame {
  public:
   virtual PaneDisplay* Copy() const;
 
-  void Load(const std::string& sMetricsGroup, PlayerNumber pn);
+  void Load(const std::string& metrics_group, PlayerNumber pn);
   void SetFromGameState();
 
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
 
   // Lua
   void PushSelf(lua_State* L);
 
  private:
   void GetPaneTextAndLevel(
-      PaneCategory c, std::string& sTextOut, float& fLevelOut);
+      PaneCategory c, std::string& text_out, float& level_out);
   void SetContent(PaneCategory c);
 
-  BitmapText m_textContents[NUM_PaneCategory];
-  AutoActor m_Labels[NUM_PaneCategory];
-  ActorFrame m_ContentsFrame;
+  BitmapText text_contents_[NUM_PaneCategory];
+  AutoActor labels_[NUM_PaneCategory];
+  ActorFrame contents_frame_;
 
-  PlayerNumber m_PlayerNumber;
+  PlayerNumber player_number_;
 
   LocalizedString EMPTY_MACHINE_HIGH_SCORE_NAME;
   LocalizedString NOT_AVAILABLE;

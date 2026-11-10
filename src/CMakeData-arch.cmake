@@ -37,12 +37,12 @@ if(WIN32)
               "arch/Sound/DSoundHelpers.cpp"
               "arch/Sound/RageSoundDriver_DSound_Software.cpp"
               "arch/Sound/RageSoundDriver_WaveOut.cpp"
-              "arch/Sound/RageSoundDriver_WDMKS.cpp")
+              "arch/Sound/RageSoundDriver_WASAPI.cpp")
   list(APPEND SMDATA_ARCH_SOUND_HPP
               "arch/Sound/DSoundHelpers.h"
               "arch/Sound/RageSoundDriver_DSound_Software.h"
               "arch/Sound/RageSoundDriver_WaveOut.h"
-              "arch/Sound/RageSoundDriver_WDMKS.h")
+              "arch/Sound/RageSoundDriver_WASAPI.h")
 elseif(APPLE)
   list(APPEND SMDATA_ARCH_SOUND_SRC "arch/Sound/RageSoundDriver_AU.mm")
   list(APPEND SMDATA_ARCH_SOUND_HPP "arch/Sound/RageSoundDriver_AU.h")
@@ -66,10 +66,6 @@ else() # Unix
   if(HAS_JACK)
     list(APPEND SMDATA_ARCH_SOUND_SRC "arch/Sound/RageSoundDriver_JACK.cpp")
     list(APPEND SMDATA_ARCH_SOUND_HPP "arch/Sound/RageSoundDriver_JACK.h")
-  endif()
-  if(HAS_OSS)
-    list(APPEND SMDATA_ARCH_SOUND_SRC "arch/Sound/RageSoundDriver_OSS.cpp")
-    list(APPEND SMDATA_ARCH_SOUND_HPP "arch/Sound/RageSoundDriver_OSS.h")
   endif()
 endif()
 
@@ -138,12 +134,10 @@ elseif(APPLE)
   list(APPEND SMDATA_ARCH_LOWLEVEL_HPP
               "arch/LowLevelWindow/LowLevelWindow_MacOSX.h")
 else(UNIX)
-  if(X11_FOUND)
-    list(APPEND SMDATA_ARCH_LOWLEVEL_SRC
-                "arch/LowLevelWindow/LowLevelWindow_X11.cpp")
-    list(APPEND SMDATA_ARCH_LOWLEVEL_HPP
-                "arch/LowLevelWindow/LowLevelWindow_X11.h")
-  endif()
+  list(APPEND SMDATA_ARCH_LOWLEVEL_SRC
+              "arch/LowLevelWindow/LowLevelWindow_X11.cpp")
+  list(APPEND SMDATA_ARCH_LOWLEVEL_HPP
+              "arch/LowLevelWindow/LowLevelWindow_X11.h")
 endif(WIN32)
 
 source_group("Arch Specific\\\\Low Level Window"
@@ -183,6 +177,7 @@ list(APPEND SMDATA_ARCH_LIGHTS_SRC "arch/Lights/LightsDriver.cpp"
             "arch/Lights/LightsDriver_stac.cpp"
             "arch/Lights/LightsDriver_stac2.cpp"
             "arch/Lights/LightsDriver_snek.cpp"
+            "arch/Lights/LightsDriver_brokeio.cpp"
             "arch/Lights/LightsDriver_fusion.cpp"
             "arch/Lights/LightsDriver_MinimaidHID.cpp"
             "arch/Lights/LightsDriver_PacDrive.cpp"
@@ -196,6 +191,7 @@ list(APPEND SMDATA_ARCH_LIGHTS_HPP "arch/Lights/LightsDriver.h"
             "arch/Lights/LightsDriver_stac.h"
             "arch/Lights/LightsDriver_stac2.h"
             "arch/Lights/LightsDriver_snek.h"
+            "arch/Lights/LightsDriver_brokeio.h"
             "arch/Lights/LightsDriver_fusion.h"
             "arch/Lights/LightsDriver_MinimaidHID.cpp"
             "arch/Lights/LightsDriver_PacDrive.h"
@@ -250,9 +246,11 @@ source_group("Arch Specific\\\\Lights"
 
 list(APPEND SMDATA_ARCH_INPUT_SRC "arch/InputHandler/InputHandler.cpp"
             "arch/InputHandler/InputHandler_PumpHID.cpp"
+            "arch/InputHandler/InputHandler_SnekConfig.cpp"
             "arch/InputHandler/InputHandler_MonkeyKeyboard.cpp")
 list(APPEND SMDATA_ARCH_INPUT_HPP "arch/InputHandler/InputHandler.h"
             "arch/InputHandler/InputHandler_PumpHID.h"
+            "arch/InputHandler/InputHandler_SnekConfig.h"
             "arch/InputHandler/InputHandler_MonkeyKeyboard.h")
 
 if(WIN32)
@@ -300,10 +298,8 @@ else() # Unix/Linux
                 "arch/InputHandler/InputHandler_Linux_PIUIO.h"
                 "arch/InputHandler/InputHandler_SextetStream.h")
   endif()
-  if(X11_FOUND)
-    list(APPEND SMDATA_ARCH_INPUT_SRC "arch/InputHandler/InputHandler_X11.cpp")
-    list(APPEND SMDATA_ARCH_INPUT_HPP "arch/InputHandler/InputHandler_X11.h")
-  endif()
+  list(APPEND SMDATA_ARCH_INPUT_SRC "arch/InputHandler/InputHandler_X11.cpp")
+  list(APPEND SMDATA_ARCH_INPUT_HPP "arch/InputHandler/InputHandler_X11.h")
 endif()
 
 source_group("Arch Specific\\\\Input Handler"

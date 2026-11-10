@@ -14,14 +14,14 @@ struct lua_State;
 
 /** @brief The collective information about a Steps' Type. */
 struct StepsTypeInfo {
-  const char* szName;
+  const char* name_;
   /** @brief The number of tracks, or columns, of this type. */
-  int iNumTracks;
+  int num_tracks_;
   /** @brief A flag to determine if we allow this type to be autogen'ed to other
    * types. */
-  bool bAllowAutogen;
+  bool allow_autogen_;
   /** @brief The most basic StyleType that this StpesTypeInfo is used with. */
-  StepsTypeCategory m_StepsTypeCategory;
+  StepsTypeCategory steps_type_category_;
   std::string GetLocalizedString() const;
 };
 
@@ -31,31 +31,27 @@ class GameManager {
   ~GameManager();
 
   void GetStylesForGame(
-      const Game* pGame, std::vector<const Style*>& aStylesAddTo,
+      const Game* game, std::vector<const Style*>& styles_add_to,
       bool editor = false);
-  const Game* GetGameForStyle(const Style* pStyle);
+  const Game* GetGameForStyle(const Style* style);
   void GetStepsTypesForGame(
-      const Game* pGame, std::vector<StepsType>& aStepsTypeAddTo);
+      const Game* game, std::vector<StepsType>& steps_type_add_to);
   const Style* GetEditorStyleForStepsType(StepsType st);
   void GetDemonstrationStylesForGame(
-      const Game* pGame, std::vector<const Style*>& vpStylesOut);
-  const Style* GetHowToPlayStyleForGame(const Game* pGame);
+      const Game* game, std::vector<const Style*>& styles_out);
+  const Style* GetHowToPlayStyleForGame(const Game* game);
   void GetCompatibleStyles(
-      const Game* pGame, int iNumPlayers,
-      std::vector<const Style*>& vpStylesOut);
+      const Game* game, int num_players, std::vector<const Style*>& styles_out);
   const Style* GetFirstCompatibleStyle(
-      const Game* pGame, int iNumPlayers, StepsType st);
+      const Game* game, int num_players, StepsType st);
 
-  void GetEnabledGames(std::vector<const Game*>& aGamesOut);
+  void GetEnabledGames(std::vector<const Game*>& games_out);
   const Game* GetDefaultGame();
-  bool IsGameEnabled(const Game* pGame);
-  int GetIndexFromGame(const Game* pGame);
-  const Game* GetGameFromIndex(int index);
-
-  const StepsTypeInfo& GetStepsTypeInfo(StepsType st);
-  StepsType StringToStepsType(std::string sStepsType);
-  const Game* StringToGame(std::string sGame);
-  const Style* GameAndStringToStyle(const Game* pGame, std::string sStyle);
+  bool IsGameEnabled(const Game* game);
+  static const StepsTypeInfo& GetStepsTypeInfo(StepsType st);
+  StepsType StringToStepsType(std::string steps_type);
+  const Game* StringToGame(std::string game);
+  const Style* GameAndStringToStyle(const Game* game, std::string style);
   std::string StyleToLocalizedString(const Style* s);
 
   // Lua

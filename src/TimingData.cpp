@@ -18,40 +18,41 @@
 #include "global.h"
 
 static void EraseSegment(
-    std::vector<TimingSegment*>& vSegs, int index, TimingSegment* cur);
+    std::vector<TimingSegment*>& segs, int index, TimingSegment* cur);
 static const int INVALID_INDEX = -1;
 
-TimingSegment* GetSegmentAtRow(int iNoteRow, TimingSegmentType tst);
+TimingSegment* GetSegmentAtRow(int note_row, TimingSegmentType tst);
 
-TimingData::TimingData(float fOffset)
-    : m_fBeat0OffsetInSeconds(fOffset), m_fBeat0GroupOffsetInSeconds(0.0f) {}
+TimingData::TimingData(float offset)
+    : beat0_offset_in_seconds_(offset), beat0_group_offset_in_seconds_(0.0f) {}
 
 void TimingData::Copy(const TimingData& cpy) {
   /* de-allocate any old pointers we had */
   Clear();
 
-  m_fBeat0OffsetInSeconds = cpy.m_fBeat0OffsetInSeconds;
-  m_fBeat0GroupOffsetInSeconds = cpy.m_fBeat0GroupOffsetInSeconds;
-  m_sFile = cpy.m_sFile;
+  beat0_offset_in_seconds_ = cpy.beat0_offset_in_seconds_;
+  beat0_group_offset_in_seconds_ = cpy.beat0_group_offset_in_seconds_;
+  file_ = cpy.file_;
 
   FOREACH_TimingSegmentType(tst) {
-    const std::vector<TimingSegment*>& vpSegs = cpy.m_avpTimingSegments[tst];
+    const std::vector<TimingSegment*>& segs = cpy.timing_segments_[tst];
 
-    for (unsigned i = 0; i < vpSegs.size(); ++i) {
-      AddSegment(vpSegs[i]);
+    for (unsigned i = 0; i < segs.size(); ++i) {
+      AddSegment(segs[i]);
     }
   }
 }
 
 void TimingData::Clear() {
+  InvalidateLookups();
   /* Delete all pointers owned by this TimingData. */
   FOREACH_TimingSegmentType(tst) {
-    std::vector<TimingSegment*>& vSegs = m_avpTimingSegments[tst];
-    for (unsigned i = 0; i < vSegs.size(); ++i) {
-      RageUtil::SafeDelete(vSegs[i]);
+    std::vector<TimingSegment*>& segs = timing_segments_[tst];
+    for (unsigned i = 0; i < segs.size(); ++i) {
+      RageUtil::SafeDelete(segs[i]);
     }
 
-    vSegs.clear();
+    segs.clear();
   }
 }
 
@@ -67,7 +68,7 @@ bool TimingData::IsSafeFullTiming() {
     needed_segments.push_back(SEGMENT_SCROLL);
   }
   for (size_t s = 0; s < needed_segments.size(); ++s) {
-    if (m_avpTimingSegments[needed_segments[s]].empty()) {
+    if (timing_segments_[needed_segments[s]].empty()) {
       return false;
     }
   }
@@ -76,127 +77,17 @@ bool TimingData::IsSafeFullTiming() {
 
 TimingData::~TimingData() { Clear(); }
 
-void TimingData::PrepareLookup() {
-  // If multiple players have the same timing data, then adding to the
-  // lookups would probably cause FindEntryInLookup to return the wrong
-  // thing.  So release the lookups. -Kyz
-  ReleaseLookup();
-  const unsigned int segments_per_lookup = 16;
-  const std::vector<TimingSegment*>& bpms = m_avpTimingSegments[SEGMENT_BPM];
-  const std::vector<TimingSegment*>& warps = m_avpTimingSegments[SEGMENT_WARP];
-  const std::vector<TimingSegment*>& stops = m_avpTimingSegments[SEGMENT_STOP];
-  const std::vector<TimingSegment*>& delays =
-      m_avpTimingSegments[SEGMENT_DELAY];
-
-  unsigned int total_segments =
-      bpms.size() + warps.size() + stops.size() + delays.size();
-  unsigned int lookup_entries = total_segments / segments_per_lookup;
-  m_beat_start_lookup.reserve(lookup_entries);
-  m_time_start_lookup.reserve(lookup_entries);
-  for (unsigned int curr_segment = segments_per_lookup;
-       curr_segment < total_segments; curr_segment += segments_per_lookup) {
-    GetBeatStarts beat_start;
-    beat_start.last_time =
-        -m_fBeat0OffsetInSeconds - m_fBeat0GroupOffsetInSeconds;
-    GetBeatArgs args;
-    args.elapsed_time = FLT_MAX;
-    GetBeatInternal(beat_start, args, curr_segment);
-    m_beat_start_lookup.push_back(lookup_item_t(args.elapsed_time, beat_start));
-
-    GetBeatStarts time_start;
-    time_start.last_time =
-        -m_fBeat0OffsetInSeconds - m_fBeat0GroupOffsetInSeconds;
-    m_time_start_lookup.push_back(
-        lookup_item_t(NoteRowToBeat(time_start.last_row), time_start));
+static const TimingData::GetBeatStarts& LookupResumeStart(
+    const TimingData::beat_start_lookup_t& lookup, float key) {
+  TimingData::beat_start_lookup_t::const_iterator it = std::lower_bound(
+      lookup.begin(), lookup.end(), key,
+      [](const TimingData::lookup_item_t& item, float k) {
+        return item.first_ < k;
+      });
+  if (it != lookup.begin()) {
+    --it;
   }
-  // If there are less than two entries, then FindEntryInLookup in lookup
-  // will always decide there's no appropriate entry.  So clear the table.
-  // -Kyz
-  if (m_beat_start_lookup.size() < 2) {
-    ReleaseLookup();
-  }
-  // DumpLookupTables();
-}
-
-void TimingData::ReleaseLookup() {
-  m_beat_start_lookup = beat_start_lookup_t();
-  m_time_start_lookup = beat_start_lookup_t();
-}
-
-std::string SegInfoStr(
-    const std::vector<TimingSegment*>& segs, unsigned int index,
-    const std::string& name) {
-  if (index < segs.size()) {
-    return ssprintf("%s: %d at %d", name.c_str(), index, segs[index]->GetRow());
-  }
-  return ssprintf("%s: %d at end", name.c_str(), index);
-}
-
-void TimingData::DumpOneTable(
-    const beat_start_lookup_t& lookup, const std::string& name) {
-  const std::vector<TimingSegment*>& bpms = m_avpTimingSegments[SEGMENT_BPM];
-  const std::vector<TimingSegment*>& warps = m_avpTimingSegments[SEGMENT_WARP];
-  const std::vector<TimingSegment*>& stops = m_avpTimingSegments[SEGMENT_STOP];
-  const std::vector<TimingSegment*>& delays =
-      m_avpTimingSegments[SEGMENT_DELAY];
-  LOG->Trace("%s lookup table:", name.c_str());
-  for (size_t lit = 0; lit < lookup.size(); ++lit) {
-    const lookup_item_t& item = lookup[lit];
-    const GetBeatStarts& starts = item.second;
-    LOG->Trace("%zu: %f", lit, item.first);
-    std::string str = ssprintf(
-        "  %s, %s, %s, %s,\n"
-        "  last_row: %d, last_time: %.3f,\n"
-        "  warp_destination: %.3f, is_warping: %d",
-        SegInfoStr(bpms, starts.bpm, "bpm").c_str(),
-        SegInfoStr(warps, starts.warp, "warp").c_str(),
-        SegInfoStr(stops, starts.stop, "stop").c_str(),
-        SegInfoStr(delays, starts.delay, "delay").c_str(), starts.last_row,
-        starts.last_time, starts.warp_destination, starts.is_warping);
-    LOG->Trace("%s", str.c_str());
-  }
-}
-
-void TimingData::DumpLookupTables() {
-  LOG->Trace("Dumping timing data lookup tables for %s:", m_sFile.c_str());
-  DumpOneTable(m_beat_start_lookup, "m_beat_start_lookup");
-  DumpOneTable(m_time_start_lookup, "m_time_start_lookup");
-  LOG->Trace("Finished dumping lookup tables for %s:", m_sFile.c_str());
-}
-
-TimingData::beat_start_lookup_t::const_iterator FindEntryInLookup(
-    const TimingData::beat_start_lookup_t& lookup, float entry) {
-  if (lookup.empty()) {
-    return lookup.end();
-  }
-  size_t lower = 0;
-  size_t upper = lookup.size() - 1;
-  if (lookup[lower].first > entry) {
-    return lookup.end();
-  }
-  if (lookup[upper].first < entry) {
-    // See explanation at the end of this function. -Kyz
-    return lookup.begin() + upper - 1;
-  }
-  while (upper - lower > 1) {
-    size_t next = (upper + lower) / 2;
-    if (lookup[next].first > entry) {
-      upper = next;
-    } else if (lookup[next].first < entry) {
-      lower = next;
-    } else {
-      lower = next;
-      break;
-    }
-  }
-  // If the time or beat being looked up is close enough to the starting
-  // point that is returned, such as putting the time inside a stop or delay,
-  // then it can make arrows unhittable.  So always return the entry before
-  // the closest one to prevent that. -Kyz
-  if (lower == 0) {
-    return lookup.end();
-  }
-  return lookup.begin() + lower - 1;
+  return it->second_;
 }
 
 bool TimingData::empty() const {
@@ -230,6 +121,7 @@ void TimingData::CopyRange(
 void TimingData::ShiftRange(
     int start_row, int end_row, TimingSegmentType shift_type,
     int shift_amount) {
+  InvalidateLookups();
   FOREACH_TimingSegmentType(seg_type) {
     if (seg_type == shift_type || shift_type == TimingSegmentType_Invalid) {
       std::vector<TimingSegment*>& segs = GetTimingSegments(seg_type);
@@ -292,6 +184,7 @@ void TimingData::ShiftRange(
 
 void TimingData::ClearRange(
     int start_row, int end_row, TimingSegmentType clear_type) {
+  InvalidateLookups();
   FOREACH_TimingSegmentType(seg_type) {
     if (seg_type == clear_type || clear_type == TimingSegmentType_Invalid) {
       std::vector<TimingSegment*>& segs = GetTimingSegments(seg_type);
@@ -312,15 +205,15 @@ void TimingData::ClearRange(
 }
 
 void TimingData::GetActualBPM(
-    float& fMinBPMOut, float& fMaxBPMOut, float highest) const {
-  fMinBPMOut = FLT_MAX;
-  fMaxBPMOut = 0;
+    float& min_bpm_out, float& max_bpm_out, float highest) const {
+  min_bpm_out = FLT_MAX;
+  max_bpm_out = 0;
   const std::vector<TimingSegment*>& bpms = GetTimingSegments(SEGMENT_BPM);
 
   for (unsigned i = 0; i < bpms.size(); i++) {
-    const float fBPM = ToBPM(bpms[i])->GetBPM();
-    fMaxBPMOut = std::clamp(std::max(fBPM, fMaxBPMOut), 0.0f, highest);
-    fMinBPMOut = std::min(fBPM, fMinBPMOut);
+    const float bpm = ToBPM(bpms[i])->GetBPM();
+    max_bpm_out = std::clamp(std::max(bpm, max_bpm_out), 0.0f, highest);
+    min_bpm_out = std::min(bpm, min_bpm_out);
   }
 }
 
@@ -349,21 +242,21 @@ float TimingData::GetPreviousSegmentBeatAtRow(
   return (backup > -1) ? backup : NoteRowToBeat(row);
 }
 
-int TimingData::GetSegmentIndexAtRow(TimingSegmentType tst, int iRow) const {
-  const std::vector<TimingSegment*>& vSegs = GetTimingSegments(tst);
+int TimingData::GetSegmentIndexAtRow(TimingSegmentType tst, int row) const {
+  const std::vector<TimingSegment*>& segs = GetTimingSegments(tst);
 
-  if (vSegs.empty()) {
+  if (segs.empty()) {
     return INVALID_INDEX;
   }
 
-  int min = 0, max = vSegs.size() - 1;
+  int min = 0, max = segs.size() - 1;
   int l = min, r = max;
   while (l <= r) {
     int m = (l + r) / 2;
-    if ((m == min || vSegs[m]->GetRow() <= iRow) &&
-        (m == max || iRow < vSegs[m + 1]->GetRow())) {
+    if ((m == min || segs[m]->GetRow() <= row) &&
+        (m == max || row < segs[m + 1]->GetRow())) {
       return m;
-    } else if (vSegs[m]->GetRow() <= iRow) {
+    } else if (segs[m]->GetRow() <= row) {
       l = m + 1;
     } else {
       r = m - 1;
@@ -380,68 +273,26 @@ struct ts_less {
   }
 };
 
-// Multiply the BPM in the range [fStartBeat,fEndBeat) by fFactor.
-void TimingData::MultiplyBPMInBeatRange(
-    int iStartIndex, int iEndIndex, float fFactor) {
-  // Change all other BPM segments in this range.
-  std::vector<TimingSegment*>& bpms = m_avpTimingSegments[SEGMENT_BPM];
-  for (unsigned i = 0; i < bpms.size(); i++) {
-    BPMSegment* bs = ToBPM(bpms[i]);
-    const int iStartIndexThisSegment = bs->GetRow();
-    const bool bIsLastBPMSegment = i == bpms.size() - 1;
-    const int iStartIndexNextSegment =
-        bIsLastBPMSegment ? INT_MAX : bpms[i + 1]->GetRow();
-
-    if (iStartIndexThisSegment <= iStartIndex &&
-        iStartIndexNextSegment <= iStartIndex) {
-      continue;
-    }
-
-    /* If this BPM segment crosses the beginning of the range,
-     * split it into two. */
-    if (iStartIndexThisSegment < iStartIndex &&
-        iStartIndexNextSegment > iStartIndex) {
-      BPMSegment* b = new BPMSegment(iStartIndexNextSegment, bs->GetBPS());
-      bpms.insert(bpms.begin() + i + 1, b);
-
-      /* Don't apply the BPM change to the first half of the segment we
-       * just split, since it lies outside the range. */
-      continue;
-    }
-
-    // If this BPM segment crosses the end of the range, split it into two.
-    if (iStartIndexThisSegment < iEndIndex &&
-        iStartIndexNextSegment > iEndIndex) {
-      BPMSegment* b = new BPMSegment(iEndIndex, bs->GetBPS());
-      bpms.insert(bpms.begin() + i + 1, b);
-    } else if (iStartIndexNextSegment > iEndIndex) {
-      continue;
-    }
-
-    bs->SetBPM(bs->GetBPM() * fFactor);
-  }
-}
-
-bool TimingData::IsWarpAtRow(int iNoteRow) const {
+bool TimingData::IsWarpAtRow(int note_row) const {
   const std::vector<TimingSegment*>& warps = GetTimingSegments(SEGMENT_WARP);
   if (warps.empty()) {
     return false;
   }
 
-  int i = GetSegmentIndexAtRow(SEGMENT_WARP, iNoteRow);
+  int i = GetSegmentIndexAtRow(SEGMENT_WARP, note_row);
   if (i == -1) {
     return false;
   }
   const WarpSegment* s = ToWarp(warps[i]);
-  float beatRow = NoteRowToBeat(iNoteRow);
-  if (s->GetBeat() <= beatRow && beatRow < (s->GetBeat() + s->GetLength())) {
+  float beat_row = NoteRowToBeat(note_row);
+  if (s->GetBeat() <= beat_row && beat_row < (s->GetBeat() + s->GetLength())) {
     // Allow stops inside warps to allow things like stop, warp, stop, warp,
     // stop, and so on.
     if (GetTimingSegments(SEGMENT_STOP).empty() &&
         GetTimingSegments(SEGMENT_DELAY).empty()) {
       return true;
     }
-    if (GetStopAtRow(iNoteRow) != 0.0f || GetDelayAtRow(iNoteRow) != 0.0f) {
+    if (GetStopAtRow(note_row) != 0.0f || GetDelayAtRow(note_row) != 0.0f) {
       return false;
     }
     return true;
@@ -449,19 +300,19 @@ bool TimingData::IsWarpAtRow(int iNoteRow) const {
   return false;
 }
 
-bool TimingData::IsFakeAtRow(int iNoteRow) const {
+bool TimingData::IsFakeAtRow(int note_row) const {
   const std::vector<TimingSegment*>& fakes = GetTimingSegments(SEGMENT_FAKE);
   if (fakes.empty()) {
     return false;
   }
 
-  int i = GetSegmentIndexAtRow(SEGMENT_FAKE, iNoteRow);
+  int i = GetSegmentIndexAtRow(SEGMENT_FAKE, note_row);
   if (i == -1) {
     return false;
   }
   const FakeSegment* s = ToFake(fakes[i]);
-  float beatRow = NoteRowToBeat(iNoteRow);
-  if (s->GetBeat() <= beatRow && beatRow < (s->GetBeat() + s->GetLength())) {
+  float beat_row = NoteRowToBeat(note_row);
+  if (s->GetBeat() <= beat_row && beat_row < (s->GetBeat() + s->GetLength())) {
     return true;
   }
   return false;
@@ -489,15 +340,15 @@ static const TimingSegment* DummySegments[NUM_TimingSegmentType] = {
     new FakeSegment};
 
 const TimingSegment* TimingData::GetSegmentAtRow(
-    int iNoteRow, TimingSegmentType tst) const {
-  const std::vector<TimingSegment*>& vSegments = GetTimingSegments(tst);
+    int note_row, TimingSegmentType tst) const {
+  const std::vector<TimingSegment*>& segments = GetTimingSegments(tst);
 
-  if (vSegments.empty()) {
+  if (segments.empty()) {
     return DummySegments[tst];
   }
 
-  int index = GetSegmentIndexAtRow(tst, iNoteRow);
-  const TimingSegment* seg = vSegments[index];
+  int index = GetSegmentIndexAtRow(tst, note_row);
+  const TimingSegment* seg = segments[index];
 
   switch (seg->GetEffectType()) {
     case SegmentEffectType_Indefinite: {
@@ -507,7 +358,7 @@ const TimingSegment* TimingData::GetSegmentAtRow(
     default: {
       // if the returned segment isn't exactly on this row,
       // we don't want it, return a dummy instead
-      if (seg->GetRow() == iNoteRow) {
+      if (seg->GetRow() == note_row) {
         return seg;
       } else {
         return DummySegments[tst];
@@ -517,49 +368,40 @@ const TimingSegment* TimingData::GetSegmentAtRow(
 }
 
 TimingSegment* TimingData::GetSegmentAtRow(
-    int iNoteRow, TimingSegmentType tst) {
+    int note_row, TimingSegmentType tst) {
   return const_cast<TimingSegment*>(
-      static_cast<const TimingData*>(this)->GetSegmentAtRow(iNoteRow, tst));
+      static_cast<const TimingData*>(this)->GetSegmentAtRow(note_row, tst));
 }
 
 static void EraseSegment(
-    std::vector<TimingSegment*>& vSegs, int index, TimingSegment* cur) {
-#ifdef WITH_LOGGING_TIMING_DATA
-  LOG->Trace("EraseSegment(%d, %p)", index, cur);
-  cur->DebugPrint();
-#endif
-
-  vSegs.erase(vSegs.begin() + index);
+    std::vector<TimingSegment*>& segs, int index, TimingSegment* cur) {
+  segs.erase(segs.begin() + index);
   RageUtil::SafeDelete(cur);
 }
 
 // NOTE: the pointer we're passed is a reference to a temporary,
 // so we must deep-copy it (with ::Copy) for new allocations.
 void TimingData::AddSegment(const TimingSegment* seg) {
-#ifdef WITH_LOGGING_TIMING_DATA
-  LOG->Trace(
-      "AddSegment( %s )", TimingSegmentTypeToString(seg->GetType()).c_str());
-  seg->DebugPrint();
-#endif
+  InvalidateLookups();
 
   TimingSegmentType tst = seg->GetType();
-  std::vector<TimingSegment*>& vSegs = m_avpTimingSegments[tst];
+  std::vector<TimingSegment*>& segs = timing_segments_[tst];
 
   // OPTIMIZATION: if this is our first segment, push and return.
-  if (vSegs.empty()) {
-    vSegs.push_back(seg->Copy());
+  if (segs.empty()) {
+    segs.push_back(seg->Copy());
     return;
   }
 
   int index = GetSegmentIndexAtRow(tst, seg->GetRow());
   ASSERT(index != INVALID_INDEX);
-  TimingSegment* cur = vSegs[index];
+  TimingSegment* cur = segs[index];
 
-  bool bIsNotable = seg->IsNotable();
-  bool bOnSameRow = seg->GetRow() == cur->GetRow();
+  bool is_notable = seg->IsNotable();
+  bool on_same_row = seg->GetRow() == cur->GetRow();
 
   // ignore changes that are zero and don't overwrite an existing segment
-  if (!bIsNotable && !bOnSameRow) {
+  if (!is_notable && !on_same_row) {
     return;
   }
 
@@ -568,8 +410,8 @@ void TimingData::AddSegment(const TimingSegment* seg) {
     case SegmentEffectType_Range: {
       // if we're overwriting a change with a non-notable
       // one, take it to mean deleting the existing segment
-      if (bOnSameRow && !bIsNotable) {
-        EraseSegment(vSegs, index, cur);
+      if (on_same_row && !is_notable) {
+        EraseSegment(segs, index, cur);
         return;
       }
 
@@ -580,8 +422,8 @@ void TimingData::AddSegment(const TimingSegment* seg) {
 
       // get the segment before last; if we're on the same
       // row, get the segment in effect before 'cur'
-      if (bOnSameRow && index > 0) {
-        prev = vSegs[index - 1];
+      if (on_same_row && index > 0) {
+        prev = segs[index - 1];
       }
 
       // If there is another segment after this one, it might become
@@ -591,23 +433,23 @@ void TimingData::AddSegment(const TimingSegment* seg) {
       // and adding the new segment.
       // If the new segment is also redundant, erase the next segment because
       // that effectively moves it back to the prev segment. -Kyz
-      if (static_cast<size_t>(index) < vSegs.size() - 1) {
-        TimingSegment* next = vSegs[index + 1];
+      if (static_cast<size_t>(index) < segs.size() - 1) {
+        TimingSegment* next = segs[index + 1];
         if ((*seg) == (*next)) {
           // The segment after this new one is redundant.
           if ((*seg) == (*prev)) {
             // This new segment is redundant.  Erase the next segment and
             // ignore this new one.
-            EraseSegment(vSegs, index + 1, next);
+            EraseSegment(segs, index + 1, next);
             if (prev != cur) {
-              EraseSegment(vSegs, index, cur);
+              EraseSegment(segs, index, cur);
             }
             return;
           } else {
             // Move the next segment's start back to this row.
             next->SetRow(seg->GetRow());
             if (prev != cur) {
-              EraseSegment(vSegs, index, cur);
+              EraseSegment(segs, index, cur);
             }
             return;
           }
@@ -615,7 +457,7 @@ void TimingData::AddSegment(const TimingSegment* seg) {
           // if true, this is redundant segment change
           if ((*prev) == (*seg)) {
             if (prev != cur) {
-              EraseSegment(vSegs, index, cur);
+              EraseSegment(segs, index, cur);
             }
             return;
           }
@@ -624,7 +466,7 @@ void TimingData::AddSegment(const TimingSegment* seg) {
         // if true, this is redundant segment change
         if ((*prev) == (*seg)) {
           if (prev != cur) {
-            EraseSegment(vSegs, index, cur);
+            EraseSegment(segs, index, cur);
           }
           return;
         }
@@ -636,10 +478,7 @@ void TimingData::AddSegment(const TimingSegment* seg) {
   }
 
   // the segment at or before this row is equal to the new one; ignore it
-  if (bOnSameRow && (*cur) == (*seg)) {
-#ifdef WITH_LOGGING_TIMING_DATA
-    LOG->Trace("equals previous segment, ignoring");
-#endif
+  if (on_same_row && (*cur) == (*seg)) {
     return;
   }
 
@@ -647,22 +486,22 @@ void TimingData::AddSegment(const TimingSegment* seg) {
   // to the position of the old one, then delete the old pointer.
   TimingSegment* cpy = seg->Copy();
 
-  if (bOnSameRow) {
+  if (on_same_row) {
     // delete the existing pointer and replace it
     RageUtil::SafeDelete(cur);
-    vSegs[index] = cpy;
+    segs[index] = cpy;
   } else {
     // copy and insert a new segment
     std::vector<TimingSegment*>::iterator it;
-    it = upper_bound(vSegs.begin(), vSegs.end(), cpy, ts_less());
-    vSegs.insert(it, cpy);
+    it = upper_bound(segs.begin(), segs.end(), cpy, ts_less());
+    segs.insert(it, cpy);
   }
 }
 
-bool TimingData::DoesLabelExist(const std::string& sLabel) const {
+bool TimingData::DoesLabelExist(const std::string& label) const {
   const std::vector<TimingSegment*>& labels = GetTimingSegments(SEGMENT_LABEL);
   for (unsigned i = 0; i < labels.size(); i++) {
-    if (ToLabel(labels[i])->GetLabel() == sLabel) {
+    if (ToLabel(labels[i])->GetLabel() == label) {
       return true;
     }
   }
@@ -670,8 +509,8 @@ bool TimingData::DoesLabelExist(const std::string& sLabel) const {
 }
 
 void TimingData::GetBeatAndBPSFromElapsedTime(GetBeatArgs& args) const {
-  args.elapsed_time += GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate *
-                       PREFSMAN->m_fGlobalOffsetSeconds;
+  args.elapsed_time_ += GAMESTATE->song_options_.GetCurrent().music_rate_ *
+                        PREFSMAN->global_offset_seconds_;
   GetBeatAndBPSFromElapsedTimeNoOffset(args);
 }
 
@@ -681,7 +520,6 @@ enum {
   FOUND_BPM_CHANGE,
   FOUND_STOP,
   FOUND_DELAY,
-  FOUND_STOP_DELAY,  // we have these two on the same row.
   FOUND_MARKER,
   NOT_FOUND
 };
@@ -692,45 +530,113 @@ void FindEvent(
     const std::vector<TimingSegment*>& warps,
     const std::vector<TimingSegment*>& stops,
     const std::vector<TimingSegment*>& delays) {
-  if (start.is_warping && BeatToNoteRow(start.warp_destination) < event_row) {
-    event_row = BeatToNoteRow(start.warp_destination);
+  if (start.is_warping_ && BeatToNoteRow(start.warp_destination_) < event_row) {
+    event_row = BeatToNoteRow(start.warp_destination_);
     event_type = FOUND_WARP_DESTINATION;
   }
-  if (start.bpm < bpms.size() && bpms[start.bpm]->GetRow() < event_row) {
-    event_row = bpms[start.bpm]->GetRow();
+  if (start.bpm_ < bpms.size() && bpms[start.bpm_]->GetRow() < event_row) {
+    event_row = bpms[start.bpm_]->GetRow();
     event_type = FOUND_BPM_CHANGE;
   }
-  if (start.delay < delays.size() &&
-      delays[start.delay]->GetRow() < event_row) {
-    event_row = delays[start.delay]->GetRow();
+  if (start.delay_ < delays.size() &&
+      delays[start.delay_]->GetRow() < event_row) {
+    event_row = delays[start.delay_]->GetRow();
     event_type = FOUND_DELAY;
   }
   if (find_marker && BeatToNoteRow(beat) < event_row) {
     event_row = BeatToNoteRow(beat);
     event_type = FOUND_MARKER;
   }
-  if (start.stop < stops.size() && stops[start.stop]->GetRow() < event_row) {
-    int tmp_row = event_row;
-    event_row = stops[start.stop]->GetRow();
-    event_type = (tmp_row == event_row) ? FOUND_STOP_DELAY : FOUND_STOP;
+  if (start.stop_ < stops.size() && stops[start.stop_]->GetRow() < event_row) {
+    event_row = stops[start.stop_]->GetRow();
+    event_type = FOUND_STOP;
   }
-  if (start.warp < warps.size() && warps[start.warp]->GetRow() < event_row) {
-    event_row = warps[start.warp]->GetRow();
+  if (start.warp_ < warps.size() && warps[start.warp_]->GetRow() < event_row) {
+    event_row = warps[start.warp_]->GetRow();
     event_type = FOUND_WARP;
   }
 }
 
-void TimingData::GetBeatInternal(
-    GetBeatStarts& start, GetBeatArgs& args, unsigned int max_segment) const {
-  const std::vector<TimingSegment*>& bpms = m_avpTimingSegments[SEGMENT_BPM];
-  const std::vector<TimingSegment*>& warps = m_avpTimingSegments[SEGMENT_WARP];
-  const std::vector<TimingSegment*>& stops = m_avpTimingSegments[SEGMENT_STOP];
-  const std::vector<TimingSegment*>& delays =
-      m_avpTimingSegments[SEGMENT_DELAY];
-  unsigned int curr_segment = start.bpm + start.warp + start.stop + start.delay;
+void TimingData::InvalidateLookups() {
+  time_start_lookup_.clear();
+  beat_start_lookup_.clear();
+}
 
-  float bps = GetBPMAtRow(start.last_row) / 60.0f;
-  while (curr_segment < max_segment) {
+void TimingData::EnsureLookups() const {
+  if (!time_start_lookup_.empty()) {
+    return;
+  }
+
+  const std::vector<TimingSegment*>& bpms = timing_segments_[SEGMENT_BPM];
+  const std::vector<TimingSegment*>& warps = timing_segments_[SEGMENT_WARP];
+  const std::vector<TimingSegment*>& stops = timing_segments_[SEGMENT_STOP];
+  const std::vector<TimingSegment*>& delays = timing_segments_[SEGMENT_DELAY];
+  size_t event_count =
+      bpms.size() + warps.size() + stops.size() + delays.size();
+  time_start_lookup_.reserve(event_count + 1);
+  beat_start_lookup_.reserve(event_count + 1);
+
+  GetBeatStarts start;
+  time_start_lookup_.push_back(
+      lookup_item_t(NoteRowToBeat(start.last_row_), start));
+  beat_start_lookup_.push_back(lookup_item_t(start.last_time_, start));
+  float bps = GetBPMAtRow(start.last_row_) / 60.0f;
+  while (true) {
+    int event_row = INT_MAX;
+    int event_type = NOT_FOUND;
+    FindEvent(
+        event_row, event_type, start, FLT_MAX, false, bpms, warps, stops,
+        delays);
+    if (event_type == NOT_FOUND) {
+      break;
+    }
+    start.last_time_ += start.is_warping_
+                            ? 0
+                            : NoteRowToBeat(event_row - start.last_row_) / bps;
+    switch (event_type) {
+      case FOUND_WARP_DESTINATION:
+        start.is_warping_ = false;
+        break;
+      case FOUND_BPM_CHANGE:
+        bps = ToBPM(bpms[start.bpm_])->GetBPS();
+        ++start.bpm_;
+        break;
+      case FOUND_STOP:
+        start.last_time_ += ToStop(stops[start.stop_])->GetPause();
+        ++start.stop_;
+        break;
+      case FOUND_DELAY:
+        start.last_time_ += ToDelay(delays[start.delay_])->GetPause();
+        ++start.delay_;
+        break;
+      case FOUND_WARP: {
+        start.is_warping_ = true;
+        start.warp_begin_row_ = event_row;
+        WarpSegment* ws = ToWarp(warps[start.warp_]);
+        float warp_sum = ws->GetLength() + ws->GetBeat();
+        if (warp_sum > start.warp_destination_) {
+          start.warp_destination_ = warp_sum;
+        }
+        ++start.warp_;
+        break;
+      }
+    }
+    start.last_row_ = event_row;
+    time_start_lookup_.push_back(
+        lookup_item_t(NoteRowToBeat(start.last_row_), start));
+    beat_start_lookup_.push_back(lookup_item_t(start.last_time_, start));
+  }
+}
+
+void TimingData::GetBeatInternal(
+    GetBeatStarts& start, GetBeatArgs& args) const {
+  const std::vector<TimingSegment*>& bpms = timing_segments_[SEGMENT_BPM];
+  const std::vector<TimingSegment*>& warps = timing_segments_[SEGMENT_WARP];
+  const std::vector<TimingSegment*>& stops = timing_segments_[SEGMENT_STOP];
+  const std::vector<TimingSegment*>& delays = timing_segments_[SEGMENT_DELAY];
+
+  float bps = GetBPMAtRow(start.last_row_) / 60.0f;
+  while (true) {
     int event_row = INT_MAX;
     int event_type = NOT_FOUND;
     FindEvent(
@@ -739,247 +645,211 @@ void TimingData::GetBeatInternal(
       break;
     }
     float time_to_next_event =
-        start.is_warping ? 0 : NoteRowToBeat(event_row - start.last_row) / bps;
-    float next_event_time = start.last_time + time_to_next_event;
-    if (args.elapsed_time < next_event_time) {
+        start.is_warping_ ? 0
+                          : NoteRowToBeat(event_row - start.last_row_) / bps;
+    float next_event_time = start.last_time_ + time_to_next_event;
+    if (args.elapsed_time_ < next_event_time) {
       break;
     }
-    start.last_time = next_event_time;
+    start.last_time_ = next_event_time;
     switch (event_type) {
       case FOUND_WARP_DESTINATION:
-        start.is_warping = false;
+        start.is_warping_ = false;
         break;
       case FOUND_BPM_CHANGE:
-        bps = ToBPM(bpms[start.bpm])->GetBPS();
-        ++start.bpm;
-        ++curr_segment;
+        bps = ToBPM(bpms[start.bpm_])->GetBPS();
+        ++start.bpm_;
         break;
-      case FOUND_DELAY:
-      case FOUND_STOP_DELAY: {
-        const DelaySegment* ss = ToDelay(delays[start.delay]);
+      case FOUND_DELAY: {
+        const DelaySegment* ss = ToDelay(delays[start.delay_]);
         time_to_next_event = ss->GetPause();
-        next_event_time = start.last_time + time_to_next_event;
-        if (args.elapsed_time < next_event_time) {
-          args.freeze_out = false;
-          args.delay_out = true;
-          args.beat = ss->GetBeat();
-          args.bps_out = bps;
+        next_event_time = start.last_time_ + time_to_next_event;
+        if (args.elapsed_time_ < next_event_time) {
+          args.freeze_out_ = false;
+          args.delay_out_ = true;
+          args.beat_ = ss->GetBeat();
+          args.bps_out_ = bps;
           return;
         }
-        start.last_time = next_event_time;
-        ++start.delay;
-        ++curr_segment;
-        if (event_type == FOUND_DELAY) {
-          break;
-        }
-        [[fallthrough]];
+        start.last_time_ = next_event_time;
+        ++start.delay_;
+        break;
       }
       case FOUND_STOP: {
-        const StopSegment* ss = ToStop(stops[start.stop]);
+        const StopSegment* ss = ToStop(stops[start.stop_]);
         time_to_next_event = ss->GetPause();
-        next_event_time = start.last_time + time_to_next_event;
-        if (args.elapsed_time < next_event_time) {
-          args.freeze_out = true;
-          args.delay_out = false;
-          args.beat = ss->GetBeat();
-          args.bps_out = bps;
+        next_event_time = start.last_time_ + time_to_next_event;
+        if (args.elapsed_time_ < next_event_time) {
+          args.freeze_out_ = true;
+          args.delay_out_ = false;
+          args.beat_ = ss->GetBeat();
+          args.bps_out_ = bps;
           return;
         }
-        start.last_time = next_event_time;
-        ++start.stop;
-        ++curr_segment;
+        start.last_time_ = next_event_time;
+        ++start.stop_;
         break;
       }
       case FOUND_WARP: {
-        start.is_warping = true;
-        const WarpSegment* ws = ToWarp(warps[start.warp]);
+        start.is_warping_ = true;
+        const WarpSegment* ws = ToWarp(warps[start.warp_]);
         float warp_sum = ws->GetLength() + ws->GetBeat();
-        if (warp_sum > start.warp_destination) {
-          start.warp_destination = warp_sum;
+        if (warp_sum > start.warp_destination_) {
+          start.warp_destination_ = warp_sum;
         }
-        args.warp_begin_out = event_row;
-        args.warp_dest_out = start.warp_destination;
-        ++start.warp;
-        ++curr_segment;
+        args.warp_begin_out_ = event_row;
+        args.warp_dest_out_ = start.warp_destination_;
+        ++start.warp_;
         break;
       }
     }
-    start.last_row = event_row;
+    start.last_row_ = event_row;
   }
-  if (args.elapsed_time == FLT_MAX) {
-    args.elapsed_time = start.last_time;
-  }
-  args.beat = NoteRowToBeat(start.last_row) +
-              (args.elapsed_time - start.last_time) * bps;
-  args.bps_out = bps;
+  args.beat_ = NoteRowToBeat(start.last_row_) +
+               (args.elapsed_time_ - start.last_time_) * bps;
+  args.bps_out_ = bps;
 }
 
 void TimingData::GetBeatAndBPSFromElapsedTimeNoOffset(GetBeatArgs& args) const {
-  GetBeatStarts start;
-  start.last_time = -m_fBeat0OffsetInSeconds - m_fBeat0GroupOffsetInSeconds;
-  beat_start_lookup_t::const_iterator looked_up_start =
-      FindEntryInLookup(m_beat_start_lookup, args.elapsed_time);
-  if (looked_up_start != m_beat_start_lookup.end()) {
-    start = looked_up_start->second;
-  }
-  GetBeatInternal(start, args, INT_MAX);
+  EnsureLookups();
+  float offset = beat0_offset_in_seconds_ + beat0_group_offset_in_seconds_;
+  args.elapsed_time_ += offset;
+  GetBeatStarts start =
+      LookupResumeStart(beat_start_lookup_, args.elapsed_time_);
+  args.warp_begin_out_ = start.warp_begin_row_;
+  args.warp_dest_out_ = start.warp_destination_;
+  GetBeatInternal(start, args);
+  args.elapsed_time_ -= offset;
 }
 
 float TimingData::GetElapsedTimeInternal(
-    GetBeatStarts& start, float beat, unsigned int max_segment) const {
-  const std::vector<TimingSegment*>& bpms = m_avpTimingSegments[SEGMENT_BPM];
-  const std::vector<TimingSegment*>& warps = m_avpTimingSegments[SEGMENT_WARP];
-  const std::vector<TimingSegment*>& stops = m_avpTimingSegments[SEGMENT_STOP];
-  const std::vector<TimingSegment*>& delays =
-      m_avpTimingSegments[SEGMENT_DELAY];
-  unsigned int curr_segment = start.bpm + start.warp + start.stop + start.delay;
+    GetBeatStarts& start, float beat) const {
+  const std::vector<TimingSegment*>& bpms = timing_segments_[SEGMENT_BPM];
+  const std::vector<TimingSegment*>& warps = timing_segments_[SEGMENT_WARP];
+  const std::vector<TimingSegment*>& stops = timing_segments_[SEGMENT_STOP];
+  const std::vector<TimingSegment*>& delays = timing_segments_[SEGMENT_DELAY];
 
-  float bps = GetBPMAtRow(start.last_row) / 60.0f;
-  bool find_marker = beat < FLT_MAX;
+  float bps = GetBPMAtRow(start.last_row_) / 60.0f;
 
-  while (curr_segment < max_segment) {
+  while (true) {
     int event_row = INT_MAX;
     int event_type = NOT_FOUND;
     FindEvent(
-        event_row, event_type, start, beat, find_marker, bpms, warps, stops,
-        delays);
+        event_row, event_type, start, beat, true, bpms, warps, stops, delays);
     float time_to_next_event =
-        start.is_warping ? 0 : NoteRowToBeat(event_row - start.last_row) / bps;
-    float next_event_time = start.last_time + time_to_next_event;
-    start.last_time = next_event_time;
+        start.is_warping_ ? 0
+                          : NoteRowToBeat(event_row - start.last_row_) / bps;
+    float next_event_time = start.last_time_ + time_to_next_event;
+    start.last_time_ = next_event_time;
     switch (event_type) {
       case FOUND_WARP_DESTINATION:
-        start.is_warping = false;
+        start.is_warping_ = false;
         break;
       case FOUND_BPM_CHANGE:
-        bps = ToBPM(bpms[start.bpm])->GetBPS();
-        ++start.bpm;
-        ++curr_segment;
+        bps = ToBPM(bpms[start.bpm_])->GetBPS();
+        ++start.bpm_;
         break;
       case FOUND_STOP:
-      case FOUND_STOP_DELAY:
-        time_to_next_event = ToStop(stops[start.stop])->GetPause();
-        next_event_time = start.last_time + time_to_next_event;
-        start.last_time = next_event_time;
-        ++start.stop;
-        ++curr_segment;
+        time_to_next_event = ToStop(stops[start.stop_])->GetPause();
+        next_event_time = start.last_time_ + time_to_next_event;
+        start.last_time_ = next_event_time;
+        ++start.stop_;
         break;
       case FOUND_DELAY:
-        time_to_next_event = ToDelay(delays[start.delay])->GetPause();
-        next_event_time = start.last_time + time_to_next_event;
-        start.last_time = next_event_time;
-        ++start.delay;
-        ++curr_segment;
+        time_to_next_event = ToDelay(delays[start.delay_])->GetPause();
+        next_event_time = start.last_time_ + time_to_next_event;
+        start.last_time_ = next_event_time;
+        ++start.delay_;
         break;
       case FOUND_MARKER:
-        return start.last_time;
+        return start.last_time_;
       case FOUND_WARP: {
-        start.is_warping = true;
-        WarpSegment* ws = ToWarp(warps[start.warp]);
+        start.is_warping_ = true;
+        WarpSegment* ws = ToWarp(warps[start.warp_]);
         float warp_sum = ws->GetLength() + ws->GetBeat();
-        if (warp_sum > start.warp_destination) {
-          start.warp_destination = warp_sum;
+        if (warp_sum > start.warp_destination_) {
+          start.warp_destination_ = warp_sum;
         }
-        ++start.warp;
-        ++curr_segment;
+        ++start.warp_;
         break;
       }
     }
-    start.last_row = event_row;
+    start.last_row_ = event_row;
   }
-  return start.last_time;
 }
 
-float TimingData::GetElapsedTimeFromBeat(float fBeat) const {
-  return TimingData::GetElapsedTimeFromBeatNoOffset(fBeat) -
-         GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate *
-             PREFSMAN->m_fGlobalOffsetSeconds;
+float TimingData::GetElapsedTimeFromBeat(float beat) const {
+  return TimingData::GetElapsedTimeFromBeatNoOffset(beat) -
+         GAMESTATE->song_options_.GetCurrent().music_rate_ *
+             PREFSMAN->global_offset_seconds_;
 }
 
-float TimingData::GetElapsedTimeFromBeatNoOffset(float fBeat) const {
-  GetBeatStarts start;
-  start.last_time = -m_fBeat0OffsetInSeconds - m_fBeat0GroupOffsetInSeconds;
-  beat_start_lookup_t::const_iterator looked_up_start =
-      FindEntryInLookup(m_time_start_lookup, fBeat);
-  if (looked_up_start != m_time_start_lookup.end()) {
-    start = looked_up_start->second;
-  }
-  GetElapsedTimeInternal(start, fBeat, INT_MAX);
-  return start.last_time;
-}
-
-float TimingData::GetDisplayedBeat(float fBeat) const {
-  float fOutBeat = 0;
-  unsigned i;
-  const std::vector<TimingSegment*>& scrolls =
-      m_avpTimingSegments[SEGMENT_SCROLL];
-  for (i = 0; i < scrolls.size() - 1; i++) {
-    if (scrolls[i + 1]->GetBeat() > fBeat) {
-      break;
-    }
-    fOutBeat += (scrolls[i + 1]->GetBeat() - scrolls[i]->GetBeat()) *
-                ToScroll(scrolls[i])->GetRatio();
-  }
-  fOutBeat +=
-      (fBeat - scrolls[i]->GetBeat()) * ToScroll(scrolls[i])->GetRatio();
-  return fOutBeat;
+float TimingData::GetElapsedTimeFromBeatNoOffset(float beat) const {
+  EnsureLookups();
+  GetBeatStarts start = LookupResumeStart(time_start_lookup_, beat);
+  GetElapsedTimeInternal(start, beat);
+  return start.last_time_ - beat0_offset_in_seconds_ -
+         beat0_group_offset_in_seconds_;
 }
 
 void TimingData::ScaleRegion(
-    float fScale, int iStartIndex, int iEndIndex, bool bAdjustBPM) {
-  ASSERT(fScale > 0);
-  ASSERT(iStartIndex >= 0);
-  ASSERT(iStartIndex < iEndIndex);
+    float scale, int start_index, int end_index, bool adjust_bpm) {
+  ASSERT(scale > 0);
+  ASSERT(start_index >= 0);
+  ASSERT(start_index < end_index);
 
-  int length = iEndIndex - iStartIndex;
-  int newLength = std::lrint(fScale * length);
+  InvalidateLookups();
+
+  int length = end_index - start_index;
+  int new_length = std::lrint(scale * length);
 
   FOREACH_TimingSegmentType(tst) for (unsigned j = 0;
-                                      j < m_avpTimingSegments[tst].size(); j++)
-      m_avpTimingSegments[tst][j]
-          ->Scale(iStartIndex, length, newLength);
+                                      j < timing_segments_[tst].size(); j++)
+      timing_segments_[tst][j]
+          ->Scale(start_index, length, new_length);
 
   // adjust BPM changes to preserve timing
-  if (bAdjustBPM) {
-    int iNewEndIndex = iStartIndex + newLength;
-    float fEndBPMBeforeScaling = GetBPMAtRow(iNewEndIndex);
-    std::vector<TimingSegment*>& bpms = m_avpTimingSegments[SEGMENT_BPM];
+  if (adjust_bpm) {
+    int new_end_index = start_index + new_length;
+    float end_bpm_before_scaling = GetBPMAtRow(new_end_index);
+    std::vector<TimingSegment*>& bpms = timing_segments_[SEGMENT_BPM];
 
     // adjust BPM changes "between" iStartIndex and iNewEndIndex
     for (unsigned i = 0; i < bpms.size(); i++) {
       BPMSegment* bpm = ToBPM(bpms[i]);
-      const int iSegStart = bpm->GetRow();
-      if (iSegStart <= iStartIndex) {
+      const int seg_start = bpm->GetRow();
+      if (seg_start <= start_index) {
         continue;
-      } else if (iSegStart >= iNewEndIndex) {
+      } else if (seg_start >= new_end_index) {
         continue;
       } else {
-        bpm->SetBPM(bpm->GetBPM() * fScale);
+        bpm->SetBPM(bpm->GetBPM() * scale);
       }
     }
 
     // set BPM at iStartIndex and iNewEndIndex.
-    SetBPMAtRow(iStartIndex, GetBPMAtRow(iStartIndex) * fScale);
-    SetBPMAtRow(iNewEndIndex, fEndBPMBeforeScaling);
+    SetBPMAtRow(start_index, GetBPMAtRow(start_index) * scale);
+    SetBPMAtRow(new_end_index, end_bpm_before_scaling);
   }
 }
 
-void TimingData::InsertRows(int iStartRow, int iRowsToAdd) {
+void TimingData::InsertRows(int start_row, int rows_to_add) {
+  InvalidateLookups();
   FOREACH_TimingSegmentType(tst) {
-    std::vector<TimingSegment*>& segs = m_avpTimingSegments[tst];
+    std::vector<TimingSegment*>& segs = timing_segments_[tst];
     for (unsigned j = 0; j < segs.size(); j++) {
       TimingSegment* seg = segs[j];
-      if (seg->GetRow() < iStartRow) {
+      if (seg->GetRow() < start_row) {
         continue;
       }
-      seg->SetRow(seg->GetRow() + iRowsToAdd);
+      seg->SetRow(seg->GetRow() + rows_to_add);
     }
   }
 
-  if (iStartRow == 0) {
+  if (start_row == 0) {
     /* If we're shifting up at the beginning, we just shifted up the first
      * BPMSegment. That segment must always begin at 0. */
-    std::vector<TimingSegment*>& bpms = m_avpTimingSegments[SEGMENT_BPM];
+    std::vector<TimingSegment*>& bpms = timing_segments_[SEGMENT_BPM];
     ASSERT_M(
         bpms.size() > 0,
         "There must be at least one BPM Segment in the chart!");
@@ -988,45 +858,46 @@ void TimingData::InsertRows(int iStartRow, int iRowsToAdd) {
 }
 
 // Delete timing changes in [iStartRow, iStartRow + iRowsToDelete) and shift up.
-void TimingData::DeleteRows(int iStartRow, int iRowsToDelete) {
+void TimingData::DeleteRows(int start_row, int rows_to_delete) {
+  InvalidateLookups();
   FOREACH_TimingSegmentType(tst) {
     // Don't delete the indefinite segments that are still in effect
     // at the end row; rather, shift them so they start there.
-    TimingSegment* tsEnd = GetSegmentAtRow(iStartRow + iRowsToDelete, tst);
-    if (tsEnd != nullptr &&
-        tsEnd->GetEffectType() == SegmentEffectType_Indefinite &&
-        iStartRow <= tsEnd->GetRow() &&
-        tsEnd->GetRow() < iStartRow + iRowsToDelete) {
+    TimingSegment* end = GetSegmentAtRow(start_row + rows_to_delete, tst);
+    if (end != nullptr &&
+        end->GetEffectType() == SegmentEffectType_Indefinite &&
+        start_row <= end->GetRow() &&
+        end->GetRow() < start_row + rows_to_delete) {
       // The iRowsToDelete will eventually be subtracted out
       LOG->Trace(
-          "Segment at row %d shifted to %d", tsEnd->GetRow(),
-          iStartRow + iRowsToDelete);
-      tsEnd->SetRow(iStartRow + iRowsToDelete);
+          "Segment at row %d shifted to %d", end->GetRow(),
+          start_row + rows_to_delete);
+      end->SetRow(start_row + rows_to_delete);
     }
 
     // Now delete and shift up
-    std::vector<TimingSegment*>& segs = m_avpTimingSegments[tst];
+    std::vector<TimingSegment*>& segs = timing_segments_[tst];
     for (unsigned j = 0; j < segs.size(); j++) {
       TimingSegment* seg = segs[j];
       // Before deleted region:
-      if (seg->GetRow() < iStartRow) {
+      if (seg->GetRow() < start_row) {
         continue;
       }
       // Inside deleted region:
-      if (seg->GetRow() < iStartRow + iRowsToDelete) {
+      if (seg->GetRow() < start_row + rows_to_delete) {
         segs.erase(segs.begin() + j, segs.begin() + j + 1);
         --j;
         continue;
       }
 
       // After deleted regions:
-      seg->SetRow(seg->GetRow() - iRowsToDelete);
+      seg->SetRow(seg->GetRow() - rows_to_delete);
     }
   }
 }
 
 float TimingData::GetDisplayedSpeedPercent(
-    float fSongBeat, float fMusicSeconds) const {
+    float song_beat, float music_seconds) const {
   const std::vector<TimingSegment*>& speeds = GetTimingSegments(SEGMENT_SPEED);
   if (speeds.size() == 0) {
 #ifdef DEBUG
@@ -1035,54 +906,54 @@ float TimingData::GetDisplayedSpeedPercent(
     return 1.0f;
   }
 
-  const int index = GetSegmentIndexAtBeat(SEGMENT_SPEED, fSongBeat);
+  const int index = GetSegmentIndexAtBeat(SEGMENT_SPEED, song_beat);
 
   const SpeedSegment* seg = ToSpeed(speeds[index]);
-  float fStartBeat = seg->GetBeat();
-  float fStartTime =
-      GetElapsedTimeFromBeat(fStartBeat) - GetDelayAtBeat(fStartBeat);
-  float fEndTime;
-  float fCurTime = fMusicSeconds;
+  float start_beat = seg->GetBeat();
+  float start_time =
+      GetElapsedTimeFromBeat(start_beat) - GetDelayAtBeat(start_beat);
+  float end_time;
+  float cur_time = music_seconds;
 
   if (seg->GetUnit() == SpeedSegment::UNIT_SECONDS) {
-    fEndTime = fStartTime + seg->GetDelay();
+    end_time = start_time + seg->GetDelay();
   } else {
-    fEndTime = GetElapsedTimeFromBeat(fStartBeat + seg->GetDelay()) -
-               GetDelayAtBeat(fStartBeat + seg->GetDelay());
+    end_time = GetElapsedTimeFromBeat(start_beat + seg->GetDelay()) -
+               GetDelayAtBeat(start_beat + seg->GetDelay());
   }
 
   SpeedSegment* first = ToSpeed(speeds[0]);
 
-  if ((index == 0 && first->GetDelay() > 0.0) && fCurTime < fStartTime) {
+  if ((index == 0 && first->GetDelay() > 0.0) && cur_time < start_time) {
     return 1.0f;
-  } else if (fEndTime >= fCurTime && (index > 0 || first->GetDelay() > 0.0)) {
-    const float fPriorSpeed =
+  } else if (end_time >= cur_time && (index > 0 || first->GetDelay() > 0.0)) {
+    const float prior_speed =
         (index == 0) ? 1 : ToSpeed(speeds[index - 1])->GetRatio();
 
-    float fTimeUsed = fCurTime - fStartTime;
-    float fDuration = fEndTime - fStartTime;
-    float fRatioUsed = fDuration == 0.0 ? 1 : fTimeUsed / fDuration;
+    float time_used = cur_time - start_time;
+    float duration = end_time - start_time;
+    float ratio_used = duration == 0.0 ? 1 : time_used / duration;
 
-    float fDistance = fPriorSpeed - seg->GetRatio();
-    float fRatioNeed = fRatioUsed * -fDistance;
-    return (fPriorSpeed + fRatioNeed);
+    float distance = prior_speed - seg->GetRatio();
+    float ratio_need = ratio_used * -distance;
+    return (prior_speed + ratio_need);
   } else {
     return seg->GetRatio();
   }
 }
 
-void TimingData::TidyUpData(bool allowEmpty) {
+void TimingData::TidyUpData(bool allow_empty) {
   // Empty TimingData is used to implement steps with no timing of their
   // own.  Don't override this.
-  if (allowEmpty && empty()) {
+  if (allow_empty && empty()) {
     return;
   }
+  InvalidateLookups();
 
   // If there are no BPM segments, provide a default.
-  auto& segs = m_avpTimingSegments;
+  auto& segs = timing_segments_;
   if (segs[SEGMENT_BPM].empty()) {
-    LOG->UserLog(
-        "Song file", m_sFile, "has no BPM segments, default provided.");
+    LOG->UserLog("Song file", file_, "has no BPM segments, default provided.");
     AddSegment(BPMSegment(0, 60));
   }
 
@@ -1125,11 +996,6 @@ void TimingData::TidyUpData(bool allowEmpty) {
   }
 }
 
-void TimingData::SortSegments(TimingSegmentType tst) {
-  std::vector<TimingSegment*>& vSegments = m_avpTimingSegments[tst];
-  sort(vSegments.begin(), vSegments.end());
-}
-
 bool TimingData::HasSpeedChanges() const {
   const std::vector<TimingSegment*>& speeds = GetTimingSegments(SEGMENT_SPEED);
   return (speeds.size() > 1 || ToSpeed(speeds[0])->GetRatio() != 1);
@@ -1142,36 +1008,37 @@ bool TimingData::HasScrollChanges() const {
 }
 
 void TimingData::NoteRowToMeasureAndBeat(
-    int iNoteRow, int& iMeasureIndexOut, int& iBeatIndexOut,
-    int& iRowsRemainder) const {
-  iMeasureIndexOut = 0;
-  const std::vector<TimingSegment*>& tSigs =
+    int note_row, int& measure_index_out, int& beat_index_out,
+    int& rows_remainder) const {
+  measure_index_out = 0;
+  const std::vector<TimingSegment*>& t_sigs =
       GetTimingSegments(SEGMENT_TIME_SIG);
-  for (unsigned i = 0; i < tSigs.size(); i++) {
-    TimeSignatureSegment* curSig = ToTimeSignature(tSigs[i]);
-    int iSegmentEndRow =
-        (i + 1 == tSigs.size()) ? INT_MAX : tSigs[i + 1]->GetRow();
+  for (unsigned i = 0; i < t_sigs.size(); i++) {
+    TimeSignatureSegment* cur_sig = ToTimeSignature(t_sigs[i]);
+    int segment_end_row =
+        (i + 1 == t_sigs.size()) ? INT_MAX : t_sigs[i + 1]->GetRow();
 
-    int iRowsPerMeasureThisSegment = curSig->GetNoteRowsPerMeasure();
+    int rows_per_measure_this_segment = cur_sig->GetNoteRowsPerMeasure();
 
-    if (iNoteRow < iSegmentEndRow) {
+    if (note_row < segment_end_row) {
       // iNoteRow lands in this segment
-      int iNumRowsThisSegment = iNoteRow - curSig->GetRow();
-      int iNumMeasuresThisSegment =
-          (iNumRowsThisSegment) / iRowsPerMeasureThisSegment;  // don't round up
-      iMeasureIndexOut += iNumMeasuresThisSegment;
-      int iNumRowsThisMeasure =
-          iNumRowsThisSegment % iRowsPerMeasureThisSegment;
-      iBeatIndexOut = iNumRowsThisMeasure / ROWS_PER_BEAT;
-      iRowsRemainder = iNumRowsThisMeasure % ROWS_PER_BEAT;
+      int num_rows_this_segment = note_row - cur_sig->GetRow();
+      int num_measures_this_segment =
+          (num_rows_this_segment) /
+          rows_per_measure_this_segment;  // don't round up
+      measure_index_out += num_measures_this_segment;
+      int num_rows_this_measure =
+          num_rows_this_segment % rows_per_measure_this_segment;
+      beat_index_out = num_rows_this_measure / ROWS_PER_BEAT;
+      rows_remainder = num_rows_this_measure % ROWS_PER_BEAT;
       return;
     } else {
       // iNoteRow lands after this segment
-      int iNumRowsThisSegment = iSegmentEndRow - curSig->GetRow();
-      int iNumMeasuresThisSegment =
-          (iNumRowsThisSegment + iRowsPerMeasureThisSegment - 1) /
-          iRowsPerMeasureThisSegment;  // round up
-      iMeasureIndexOut += iNumMeasuresThisSegment;
+      int num_rows_this_segment = segment_end_row - cur_sig->GetRow();
+      int num_measures_this_segment =
+          (num_rows_this_segment + rows_per_measure_this_segment - 1) /
+          rows_per_measure_this_segment;  // round up
+      measure_index_out += num_measures_this_segment;
     }
   }
 
@@ -1366,24 +1233,24 @@ class LunaTimingData : public Luna<TimingData> {
   }
 
   static int GetBPMs(T* p, lua_State* L) {
-    std::vector<float> vBPMs;
+    std::vector<float> bp_ms;
     const std::vector<TimingSegment*>& bpms = p->GetTimingSegments(SEGMENT_BPM);
 
     for (TimingSegment* bpm : bpms) {
-      vBPMs.push_back(ToBPM(bpm)->GetBPM());
+      bp_ms.push_back(ToBPM(bpm)->GetBPM());
     }
 
-    LuaHelpers::CreateTableFromArray(vBPMs, L);
+    LuaHelpers::CreateTableFromArray(bp_ms, L);
     return 1;
   }
   static int GetActualBPM(T* p, lua_State* L) {
     // certainly there's a better way to do it than this? -aj
-    float fMinBPM, fMaxBPM;
-    p->GetActualBPM(fMinBPM, fMaxBPM);
-    std::vector<float> fBPMs;
-    fBPMs.push_back(fMinBPM);
-    fBPMs.push_back(fMaxBPM);
-    LuaHelpers::CreateTableFromArray(fBPMs, L);
+    float min_bpm, max_bpm;
+    p->GetActualBPM(min_bpm, max_bpm);
+    std::vector<float> bp_ms;
+    bp_ms.push_back(min_bpm);
+    bp_ms.push_back(max_bpm);
+    LuaHelpers::CreateTableFromArray(bp_ms, L);
     return 1;
   }
   static int HasNegativeBPMs(T* p, lua_State* L) {

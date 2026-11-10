@@ -19,27 +19,27 @@ enum PromptAnswer { ANSWER_YES, ANSWER_NO, ANSWER_CANCEL, NUM_PromptAnswer };
 class ScreenPrompt : public ScreenWithMenuElements {
  public:
   static void SetPromptSettings(
-      const std::string& sText, PromptType type = PROMPT_OK,
-      PromptAnswer defaultAnswer = ANSWER_NO, void (*OnYes)(void*) = nullptr,
-      void (*OnNo)(void*) = nullptr, void* pCallbackData = nullptr);
+      const std::string& text, PromptType type = PROMPT_OK,
+      PromptAnswer default_answer = ANSWER_NO, void (*on_yes)(void*) = nullptr,
+      void (*on_no)(void*) = nullptr, void* callback_data = nullptr);
   static void Prompt(
-      ScreenMessage smSendOnPop, const std::string& sText,
-      PromptType type = PROMPT_OK, PromptAnswer defaultAnswer = ANSWER_NO,
-      void (*OnYes)(void*) = nullptr, void (*OnNo)(void*) = nullptr,
-      void* pCallbackData = nullptr);
+      ScreenMessage send_on_pop, const std::string& text,
+      PromptType type = PROMPT_OK, PromptAnswer default_answer = ANSWER_NO,
+      void (*on_yes)(void*) = nullptr, void (*on_no)(void*) = nullptr,
+      void* callback_data = nullptr);
 
   virtual void Init();
   virtual void BeginScreen();
   virtual bool Input(const InputEventPlus& input);
 
-  static PromptAnswer s_LastAnswer;
-  static bool s_bCancelledLast;
+  static PromptAnswer last_answer_;
+  static bool cancelled_last_;
 
   // Lua
   // virtual void PushSelf( lua_State *L );
 
  protected:
-  bool CanGoLeft() { return m_Answer > 0; }
+  bool CanGoLeft() { return answer_ > 0; }
   bool CanGoRight();
   void Change(int dir);
   bool MenuLeft(const InputEventPlus& input);
@@ -47,17 +47,17 @@ class ScreenPrompt : public ScreenWithMenuElements {
   bool MenuBack(const InputEventPlus& input);
   bool MenuStart(const InputEventPlus& input);
 
-  virtual void End(bool bCancelled);
+  virtual void End(bool cancelled);
   void PositionCursor();
 
   virtual void TweenOffScreen();
 
-  BitmapText m_textQuestion;
-  AutoActor m_sprCursor;
-  BitmapText m_textAnswer[NUM_PromptAnswer];
-  PromptAnswer m_Answer;
+  BitmapText text_question_;
+  AutoActor spr_cursor_;
+  BitmapText text_answer_[NUM_PromptAnswer];
+  PromptAnswer answer_;
 
-  RageSound m_sndChange;
+  RageSound snd_change_;
 };
 
 #endif

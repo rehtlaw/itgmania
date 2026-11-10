@@ -69,23 +69,29 @@ source_group("Data Structures\\\\Courses and Trails"
              ${SM_DATA_COURSE_HPP})
 
 list(APPEND SM_DATA_NOTEDATA_SRC
+            "NoteAnnotation.cpp"
             "NoteData.cpp"
             "NoteDataUtil.cpp"
             "NoteDataWithScoring.cpp"
             "ColumnCues.cpp"
             "TechCounts.cpp"
+            "TechCountsCategory.cpp"
             "MeasureInfo.cpp"
+            "StreamBreakdown.cpp"
             "StepParityGenerator.cpp"
             "StepParityDatastructs.cpp"
             "StepParityCost.cpp")
 
 list(APPEND SM_DATA_NOTEDATA_HPP
+            "NoteAnnotation.h"
             "NoteData.h"
             "NoteDataUtil.h"
             "NoteDataWithScoring.h"
             "ColumnCues.h"
             "TechCounts.h"
+            "TechCountsCategory.h"
             "MeasureInfo.h"
+            "StreamBreakdown.h"
             "StepParityGenerator.h"
             "StepParityDatastructs.h"
             "StepParityCost.h")
@@ -97,23 +103,19 @@ source_group("Data Structures\\\\Note Data"
 
 list(APPEND SM_DATA_NOTELOAD_SRC
             "NotesLoader.cpp"
-            "NotesLoaderBMS.cpp"
             "NotesLoaderDWI.cpp"
-            "NotesLoaderJson.cpp"
-            "NotesLoaderKSF.cpp"
             "NotesLoaderSM.cpp"
             "NotesLoaderSMA.cpp"
-            "NotesLoaderSSC.cpp")
+            "NotesLoaderSSC.cpp"
+            "SongCacheBinary.cpp")
 
 list(APPEND SM_DATA_NOTELOAD_HPP
             "NotesLoader.h"
-            "NotesLoaderBMS.h"
             "NotesLoaderDWI.h"
-            "NotesLoaderJson.h"
-            "NotesLoaderKSF.h"
             "NotesLoaderSM.h"
             "NotesLoaderSMA.h"
-            "NotesLoaderSSC.h")
+            "NotesLoaderSSC.h"
+            "SongCacheBinary.h")
 
 source_group("Data Structures\\\\Notes Loaders"
              FILES
@@ -121,14 +123,10 @@ source_group("Data Structures\\\\Notes Loaders"
              ${SM_DATA_NOTELOAD_HPP})
 
 list(APPEND SM_DATA_NOTEWRITE_SRC
-            "NotesWriterDWI.cpp"
-            "NotesWriterJson.cpp"
             "NotesWriterSM.cpp"
             "NotesWriterSSC.cpp")
 
 list(APPEND SM_DATA_NOTEWRITE_HPP
-            "NotesWriterDWI.h"
-            "NotesWriterJson.h"
             "NotesWriterSM.h"
             "NotesWriterSSC.h")
 
@@ -204,8 +202,6 @@ list(APPEND SM_DATA_REST_SRC
             "CubicSpline.cpp"
             "Command.cpp"
             "CommonMetrics.cpp"
-            "ControllerStateDisplay.cpp"
-            "CreateZip.cpp"
             "CryptHelpers.cpp"
             "DateTime.cpp"
             "Difficulty.cpp"
@@ -220,8 +216,6 @@ list(APPEND SM_DATA_REST_SRC
             "GamePreferences.cpp"
             "Grade.cpp"
             "HighScore.cpp"
-            "Inventory.cpp"
-            "JsonUtil.cpp"
             "LocalizedString.cpp"
             "LyricsLoader.cpp"
             "ModsGroup.cpp"
@@ -240,6 +234,7 @@ list(APPEND SM_DATA_REST_SRC
             "ScreenDimensions.cpp"
             "SoundEffectControl.cpp"
             "StageStats.cpp"
+            "TempoDetector.cpp"
             "TimingData.cpp"
             "TimingSegments.cpp"
             "TitleSubstitution.cpp")
@@ -255,8 +250,6 @@ list(APPEND SM_DATA_REST_HPP
             "CodeSet.h"
             "Command.h"
             "CommonMetrics.h"
-            "ControllerStateDisplay.h"
-            "CreateZip.h"
             "CryptHelpers.h"
             "CubicSpline.h"
             "DateTime.h"
@@ -273,8 +266,6 @@ list(APPEND SM_DATA_REST_HPP
             "Grade.h"
             "HighScore.h"
             "InputEventPlus.h"
-            "Inventory.h"
-            "JsonUtil.h"
             "LocalizedString.h"
             "LyricsLoader.h"
             "ModsGroup.h"
@@ -295,6 +286,7 @@ list(APPEND SM_DATA_REST_HPP
             "SubscriptionManager.h"
             "StageStats.h"
             "ThemeMetric.h"
+            "TempoDetector.h"
             "TimingData.h"
             "TimingSegments.h"
             "TitleSubstitution.h")

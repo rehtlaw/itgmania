@@ -13,107 +13,107 @@
 #include "RageUtil.h"
 
 SoundEffectControl::SoundEffectControl() {
-  m_bLocked = false;
-  m_fSample = 0.0f;
-  m_fLastLevel = 0.0f;
-  m_pPlayerState = nullptr;
-  m_pNoteData = nullptr;
+  locked_ = false;
+  sample_ = 0.0f;
+  last_level_ = 0.0f;
+  player_state_ = nullptr;
+  note_data_ = nullptr;
 }
 
 void SoundEffectControl::Load(
-    const std::string& sType, PlayerState* pPlayerState,
-    const NoteData* pNoteData) {
-  SOUND_PROPERTY.Load(sType, "SoundProperty");
-  LOCK_TO_HOLD.Load(sType, "LockToHold");
-  PROPERTY_MIN.Load(sType, "PropertyMin");
-  PROPERTY_CENTER.Load(sType, "PropertyCenter");
-  PROPERTY_MAX.Load(sType, "PropertyMax");
+    const std::string& type, PlayerState* player_state,
+    const NoteData* note_data) {
+  SOUND_PROPERTY.Load(type, "SoundProperty");
+  LOCK_TO_HOLD.Load(type, "LockToHold");
+  PROPERTY_MIN.Load(type, "PropertyMin");
+  PROPERTY_CENTER.Load(type, "PropertyCenter");
+  PROPERTY_MAX.Load(type, "PropertyMax");
 
-  m_pPlayerState = pPlayerState;
-  m_pNoteData = pNoteData;
+  player_state_ = player_state;
+  note_data_ = note_data;
 }
 
-void SoundEffectControl::SetSoundReader(RageSoundReader* pPlayer) {
-  m_pSoundReader = pPlayer;
+void SoundEffectControl::SetSoundReader(RageSoundReader* player) {
+  sound_reader_ = player;
 }
 
-void SoundEffectControl::Update(float fDeltaTime) {
+void SoundEffectControl::Update(float delta_time) {
   if (SOUND_PROPERTY == "") {
     return;
   }
 
-  float fLevel = INPUTMAPPER->GetLevel(
-      GAME_BUTTON_EFFECT_UP, m_pPlayerState->m_PlayerNumber);
-  fLevel -= INPUTMAPPER->GetLevel(
-      GAME_BUTTON_EFFECT_DOWN, m_pPlayerState->m_PlayerNumber);
-  rage_clamp(fLevel, -1.0f, +1.0f);
+  float level = INPUTMAPPER->GetLevel(
+      GAME_BUTTON_EFFECT_UP, player_state_->player_number_);
+  level -= INPUTMAPPER->GetLevel(
+      GAME_BUTTON_EFFECT_DOWN, player_state_->player_number_);
+  rage_clamp(level, -1.0f, +1.0f);
 
   if (LOCK_TO_HOLD) {
-    int iRow = BeatToNoteRow(GAMESTATE->m_Position.m_fSongBeat);
-    int iHoldsHeld, iHoldsLetGo;
-    HoldsBeingHeld(iRow, iHoldsHeld, iHoldsLetGo);
+    int row = BeatToNoteRow(GAMESTATE->position_.song_beat_);
+    int holds_held, holds_let_go;
+    HoldsBeingHeld(row, holds_held, holds_let_go);
 
     /* If no holds are being held, or any have been missed, lock the effect off
      * until the button has been released. */
-    if (iHoldsLetGo > 0 || iHoldsHeld == 0) {
-      m_bLocked = true;
+    if (holds_let_go > 0 || holds_held == 0) {
+      locked_ = true;
     }
 
     /* If the button is released, unlock it when the level crosses or reaches 0.
      */
-    if (m_bLocked) {
-      if ((fLevel <= 0.0f && m_fLastLevel >= 0.0f) ||
-          (fLevel >= 0.0f && m_fLastLevel <= 0.0f)) {
-        m_bLocked = false;
+    if (locked_) {
+      if ((level <= 0.0f && last_level_ >= 0.0f) ||
+          (level >= 0.0f && last_level_ <= 0.0f)) {
+        locked_ = false;
       }
     }
   }
 
-  m_fLastLevel = fLevel;
+  last_level_ = level;
 
-  if (m_bLocked) {
-    fLevel = 0.0f;
+  if (locked_) {
+    level = 0.0f;
   }
 
-  m_fSample = fLevel;
-  m_pPlayerState->m_EffectHistory.AddSample(m_fSample, fDeltaTime);
+  sample_ = level;
+  player_state_->effect_history_.AddSample(sample_, delta_time);
 
-  float fPropertyMin = PROPERTY_MIN;
-  float fPropertyCenter = PROPERTY_CENTER;
-  float fPropertyMax = PROPERTY_MAX;
+  float property_min = PROPERTY_MIN;
+  float property_center = PROPERTY_CENTER;
+  float property_max = PROPERTY_MAX;
 
-  float fCurrent;
-  if (m_fSample < 0) {
-    fCurrent = SCALE(m_fSample, 0.0f, -1.0f, fPropertyCenter, fPropertyMin);
+  float current;
+  if (sample_ < 0) {
+    current = SCALE(sample_, 0.0f, -1.0f, property_center, property_min);
   } else {
-    fCurrent = SCALE(m_fSample, 0.0f, +1.0f, fPropertyCenter, fPropertyMax);
+    current = SCALE(sample_, 0.0f, +1.0f, property_center, property_max);
   }
 
-  if (m_pSoundReader) {
-    m_pSoundReader->SetProperty(SOUND_PROPERTY, fCurrent);
+  if (sound_reader_) {
+    sound_reader_->SetProperty(SOUND_PROPERTY, current);
   }
 }
 
 /* Return false if any holds have been LetGo.  Otherwise, return true if at
  * least one hold is active. */
 void SoundEffectControl::HoldsBeingHeld(
-    int iRow, int& iHoldsHeld, int& iHoldsLetGo) const {
-  iHoldsHeld = iHoldsLetGo = 0;
-  for (int c = 0; c < m_pNoteData->GetNumTracks(); ++c) {
+    int row, int& holds_held, int& holds_let_go) const {
+  holds_held = holds_let_go = 0;
+  for (int c = 0; c < note_data_->GetNumTracks(); ++c) {
     NoteData::TrackMap::const_iterator begin, end;
-    m_pNoteData->GetTapNoteRangeInclusive(c, iRow, iRow + 1, begin, end);
+    note_data_->GetTapNoteRangeInclusive(c, row, row + 1, begin, end);
     if (begin == end) {
       continue;
     }
 
     const TapNote& tn = begin->second;
-    if (tn.type != TapNoteType_HoldHead) {
+    if (tn.type_ != TapNoteType_HoldHead) {
       continue;
     }
-    if (tn.HoldResult.bActive) {
-      ++iHoldsHeld;
-    } else if (tn.HoldResult.hns == HNS_LetGo) {
-      ++iHoldsLetGo;
+    if (tn.hold_result_.active_) {
+      ++holds_held;
+    } else if (tn.hold_result_.hns_ == HNS_LetGo) {
+      ++holds_let_go;
     }
   }
 }

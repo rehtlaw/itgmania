@@ -12,29 +12,29 @@
 
 class RageSoundReader_SpeedChange : public RageSoundReader_Filter {
  public:
-  RageSoundReader_SpeedChange(RageSoundReader* pSource);
+  RageSoundReader_SpeedChange(RageSoundReader* source);
 
-  virtual int SetPosition(int iFrame);
-  virtual int Read(float* pBuf, int iFrames);
+  virtual int SetPosition(int frame);
+  virtual int Read(float* buf, int frames);
   virtual RageSoundReader_SpeedChange* Copy() const {
     return new RageSoundReader_SpeedChange(*this);
   }
-  virtual bool SetProperty(const std::string& sProperty, float fValue);
+  virtual bool SetProperty(const std::string& property, float value);
   virtual int GetNextSourceFrame() const;
   virtual float GetStreamToSourceRatio() const;
 
-  void SetSpeedRatio(float fRatio);
+  void SetSpeedRatio(float ratio);
 
   /* Return true if the next Read() will start a new block, allowing GetRatio()
    * to be updated to a new value.  Used by RageSoundReader_PitchChange. */
   bool NextReadWillStep() const { return GetCursorAvail() == 0; }
 
   /* Get the ratio last set by SetSpeedRatio. */
-  float GetRatio() const { return m_fSpeedRatio; }
+  float GetRatio() const { return speed_ratio_; }
 
  protected:
-  int FillData(int iMax);
-  void EraseData(int iToDelete);
+  int FillData(int max);
+  void EraseData(int to_delete);
   int Step();
   void Reset();
 
@@ -43,20 +43,20 @@ class RageSoundReader_SpeedChange : public RageSoundReader_Filter {
   int GetWindowSizeFrames() const;
   int GetToleranceFrames() const { return GetWindowSizeFrames() / 4; }
 
-  int m_iDataBufferAvailFrames;
+  int data_buffer_avail_frames_;
   struct ChannelInfo {
-    std::vector<float> m_DataBuffer;
-    int m_iCorrelatedPos;
-    int m_iLastCorrelatedPos;
+    std::vector<float> data_buffer_;
+    int correlated_pos_;
+    int last_correlated_pos_;
   };
-  std::vector<ChannelInfo> m_Channels;
+  std::vector<ChannelInfo> channels_;
 
-  int m_iUncorrelatedPos;
-  int m_iPos;
+  int uncorrelated_pos_;
+  int pos_;
 
-  float m_fSpeedRatio;
-  float m_fTrailingSpeedRatio;
-  float m_fErrorFrames;
+  float speed_ratio_;
+  float trailing_speed_ratio_;
+  float error_frames_;
 };
 
 #endif

@@ -66,54 +66,53 @@
 
 std::string ATTACK_DISPLAY_X_NAME(size_t p, size_t both_sides);
 void TimingWindowSecondsInit(
-    size_t /*TimingWindow*/ i, std::string& sNameOut, float& defaultValueOut);
+    size_t /*TimingWindow*/ i, std::string& name_out, float& default_value_out);
 
 /**
  * @brief Helper class to ensure that each row is only judged once without
  * taking too much memory.
  */
 class JudgedRows {
-  std::vector<bool> m_vRows;
-  int m_iStart;
-  int m_iOffset;
+  std::vector<bool> rows_;
+  int start_;
+  int offset_;
 
-  void Resize(size_t iMin) {
-    size_t iNewSize = std::max(2 * m_vRows.size(), iMin);
-    std::vector<bool> vNewRows(m_vRows.begin() + m_iOffset, m_vRows.end());
-    vNewRows.reserve(iNewSize);
-    vNewRows.insert(
-        vNewRows.end(), m_vRows.begin(), m_vRows.begin() + m_iOffset);
-    vNewRows.resize(iNewSize, false);
-    m_vRows.swap(vNewRows);
-    m_iOffset = 0;
+  void Resize(size_t min) {
+    size_t new_size = std::max(2 * rows_.size(), min);
+    std::vector<bool> new_rows(rows_.begin() + offset_, rows_.end());
+    new_rows.reserve(new_size);
+    new_rows.insert(new_rows.end(), rows_.begin(), rows_.begin() + offset_);
+    new_rows.resize(new_size, false);
+    rows_.swap(new_rows);
+    offset_ = 0;
   }
 
  public:
-  JudgedRows() : m_iStart(0), m_iOffset(0) { Resize(32); }
+  JudgedRows() : start_(0), offset_(0) { Resize(32); }
   // Returns true if the row has already been judged.
-  bool JudgeRow(int iRow) {
-    if (iRow < m_iStart) {
+  bool JudgeRow(int row) {
+    if (row < start_) {
       return true;
     }
-    if (iRow >= m_iStart + int(m_vRows.size())) {
-      Resize(iRow + 1 - m_iStart);
+    if (row >= start_ + int(rows_.size())) {
+      Resize(row + 1 - start_);
     }
-    const int iIndex = (iRow - m_iStart + m_iOffset) % m_vRows.size();
-    const bool ret = m_vRows[iIndex];
-    m_vRows[iIndex] = true;
-    while (m_vRows[m_iOffset]) {
-      m_vRows[m_iOffset] = false;
-      ++m_iStart;
-      if (++m_iOffset >= int(m_vRows.size())) {
-        m_iOffset -= m_vRows.size();
+    const int index = (row - start_ + offset_) % rows_.size();
+    const bool ret = rows_[index];
+    rows_[index] = true;
+    while (rows_[offset_]) {
+      rows_[offset_] = false;
+      ++start_;
+      if (++offset_ >= int(rows_.size())) {
+        offset_ -= rows_.size();
       }
     }
     return ret;
   }
-  void Reset(int iStart) {
-    m_iStart = iStart;
-    m_iOffset = 0;
-    m_vRows.assign(m_vRows.size(), false);
+  void Reset(int start) {
+    start_ = start;
+    offset_ = 0;
+    rows_.assign(rows_.size(), false);
   }
 };
 
@@ -131,40 +130,41 @@ std::string ATTACK_DISPLAY_X_NAME(size_t p, size_t both_sides) {
 static const float StepSearchDistance = 1.0f;
 
 void TimingWindowSecondsInit(
-    size_t /*TimingWindow*/ i, std::string& sNameOut, float& defaultValueOut) {
-  sNameOut = "TimingWindowSeconds" +
+    size_t /*TimingWindow*/ i, std::string& name_out,
+    float& default_value_out) {
+  name_out = "TimingWindowSeconds" +
              TimingWindowToString(static_cast<TimingWindow>(i));
   switch (i) {
     case TW_W1:
-      defaultValueOut = 0.0225f;
+      default_value_out = 0.0225f;
       break;
     case TW_W2:
-      defaultValueOut = 0.045f;
+      default_value_out = 0.045f;
       break;
     case TW_W3:
-      defaultValueOut = 0.090f;
+      default_value_out = 0.090f;
       break;
     case TW_W4:
-      defaultValueOut = 0.135f;
+      default_value_out = 0.135f;
       break;
     case TW_W5:
-      defaultValueOut = 0.180f;
+      default_value_out = 0.180f;
       break;
     case TW_Mine:  // same as great
-      defaultValueOut = 0.090f;
+      default_value_out = 0.090f;
       break;
     case TW_Hold:  // allow enough time to take foot off and put back on
-      defaultValueOut = 0.250f;
+      default_value_out = 0.250f;
       break;
     case TW_Roll:
-      defaultValueOut = 0.500f;
+      default_value_out = 0.500f;
       break;
     case TW_Attack:
-      defaultValueOut = 0.135f;
+      default_value_out = 0.135f;
       break;
     case TW_Checkpoint:  // similar to TW_Hold, but a little more
                          // strict/accurate to Pump play.
-      defaultValueOut = 0.1664f;
+      default_value_out = 0.1664f;
       break;
     default:
       FAIL_M(ssprintf("Invalid timing window: %i", static_cast<int>(i)));
@@ -198,6 +198,8 @@ static Preference<bool> g_bEnableMineSoundPlayback("EnableMineHitSound", true);
 static Preference<TapNoteScore> g_MinTNSToScoreNotes(
     "MinTNSToScoreNotes", TNS_None,
     ValidateMinTNSToScoreNotes);  // Default to great and above.
+
+ThemeMetric<bool> TICK_HOLDS("Player", "TickHolds");
 
 /** @brief How much life is in a hold note when you start on it? */
 ThemeMetric<float> INITIAL_HOLD_LIFE("Player", "InitialHoldLife");
@@ -291,197 +293,183 @@ ThemeMetric<float> M_MOD_HIGH_CAP("Player", "MModHighCap");
 ThemeMetric<bool> BATTLE_RAVE_MIRROR("Player", "BattleRaveMirror");
 
 float Player::GetWindowSeconds(TimingWindow tw) {
-  float fSecs = m_fTimingWindowSeconds[tw];
-  fSecs *= m_fTimingWindowScale;
-  fSecs += m_fTimingWindowAdd;
-  return fSecs;
+  float secs = m_fTimingWindowSeconds[tw];
+  secs *= m_fTimingWindowScale;
+  secs += m_fTimingWindowAdd;
+  return secs;
 }
 
-Player::Player(NoteData& nd, bool bVisibleParts) : m_NoteData(nd) {
-  m_drawing_notefield_board = false;
-  m_bLoaded = false;
-  m_inside_lua_set_life = false;
-  m_oitg_zoom_mode = false;
+Player::Player(NoteData& nd, bool visible_parts) : note_data_(nd) {
+  drawing_notefield_board_ = false;
+  loaded_ = false;
+  inside_lua_set_life_ = false;
+  oitg_zoom_mode_ = false;
 
-  m_pPlayerState = nullptr;
-  m_pPlayerStageStats = nullptr;
-  m_fNoteFieldHeight = 0;
+  player_state_ = nullptr;
+  player_stage_stats_ = nullptr;
+  note_field_height_ = 0;
 
-  m_pLifeMeter = nullptr;
-  m_pCombinedLifeMeter = nullptr;
-  m_pScoreDisplay = nullptr;
-  m_pSecondaryScoreDisplay = nullptr;
-  m_pPrimaryScoreKeeper = nullptr;
-  m_pSecondaryScoreKeeper = nullptr;
-  m_pInventory = nullptr;
-  m_pIterNeedsTapJudging = nullptr;
-  m_pIterNeedsHoldJudging = nullptr;
-  m_pIterUncrossedRows = nullptr;
-  m_pIterUnjudgedRows = nullptr;
-  m_pIterUnjudgedMineRows = nullptr;
+  life_meter_ = nullptr;
+  combined_life_meter_ = nullptr;
+  score_display_ = nullptr;
+  secondary_score_display_ = nullptr;
+  primary_score_keeper_ = nullptr;
+  secondary_score_keeper_ = nullptr;
+  iter_needs_tap_judging_ = nullptr;
+  iter_needs_hold_judging_ = nullptr;
+  iter_uncrossed_rows_ = nullptr;
+  iter_unjudged_rows_ = nullptr;
+  iter_unjudged_mine_rows_ = nullptr;
 
-  m_bPaused = false;
-  m_bDelay = false;
+  paused_ = false;
+  delay_ = false;
 
-  m_pAttackDisplay = nullptr;
-  if (bVisibleParts) {
-    m_pAttackDisplay = new AttackDisplay;
-    this->AddChild(m_pAttackDisplay);
+  attack_display_ = nullptr;
+  if (visible_parts) {
+    attack_display_ = new AttackDisplay;
+    this->AddChild(attack_display_);
   }
 
   PlayerAI::InitFromDisk();
 
-  m_pNoteField = nullptr;
-  if (bVisibleParts) {
-    m_pNoteField = new NoteField;
-    m_pNoteField->SetName("NoteField");
+  note_field_ = nullptr;
+  if (visible_parts) {
+    note_field_ = new NoteField;
+    note_field_->SetName("NoteField");
   }
-  m_pJudgedRows = new JudgedRows;
+  judged_rows_ = new JudgedRows;
 
-  m_bSendJudgmentAndComboMessages = true;
+  send_judgment_and_combo_messages_ = true;
 }
 
 Player::~Player() {
-  RageUtil::SafeDelete(m_pAttackDisplay);
-  RageUtil::SafeDelete(m_pNoteField);
-  for (unsigned i = 0; i < m_vpHoldJudgment.size(); ++i) {
-    RageUtil::SafeDelete(m_vpHoldJudgment[i]);
+  RageUtil::SafeDelete(attack_display_);
+  RageUtil::SafeDelete(note_field_);
+  for (unsigned i = 0; i < hold_judgment_.size(); ++i) {
+    RageUtil::SafeDelete(hold_judgment_[i]);
   }
-  RageUtil::SafeDelete(m_pJudgedRows);
-  RageUtil::SafeDelete(m_pIterNeedsTapJudging);
-  RageUtil::SafeDelete(m_pIterNeedsHoldJudging);
-  RageUtil::SafeDelete(m_pIterUncrossedRows);
-  RageUtil::SafeDelete(m_pIterUnjudgedRows);
-  RageUtil::SafeDelete(m_pIterUnjudgedMineRows);
+  RageUtil::SafeDelete(judged_rows_);
+  RageUtil::SafeDelete(iter_needs_tap_judging_);
+  RageUtil::SafeDelete(iter_needs_hold_judging_);
+  RageUtil::SafeDelete(iter_uncrossed_rows_);
+  RageUtil::SafeDelete(iter_unjudged_rows_);
+  RageUtil::SafeDelete(iter_unjudged_mine_rows_);
 }
 
 /* Init() does the expensive stuff: load sounds and noteskins.  Load() just
  * loads a NoteData. */
 void Player::Init(
-    const std::string& sType, PlayerState* pPlayerState,
-    PlayerStageStats* pPlayerStageStats, LifeMeter* pLM,
-    CombinedLifeMeter* pCombinedLM, ScoreDisplay* pScoreDisplay,
-    ScoreDisplay* pSecondaryScoreDisplay, Inventory* pInventory,
-    ScoreKeeper* pPrimaryScoreKeeper, ScoreKeeper* pSecondaryScoreKeeper) {
-  GRAY_ARROWS_Y_STANDARD.Load(sType, "ReceptorArrowsYStandard");
-  GRAY_ARROWS_Y_REVERSE.Load(sType, "ReceptorArrowsYReverse");
-  ATTACK_DISPLAY_X.Load(sType, ATTACK_DISPLAY_X_NAME, NUM_PLAYERS, 2);
-  ATTACK_DISPLAY_Y.Load(sType, "AttackDisplayY");
-  ATTACK_DISPLAY_Y_REVERSE.Load(sType, "AttackDisplayYReverse");
-  HOLD_JUDGMENT_Y_STANDARD.Load(sType, "HoldJudgmentYStandard");
-  HOLD_JUDGMENT_Y_REVERSE.Load(sType, "HoldJudgmentYReverse");
-  BRIGHT_GHOST_COMBO_THRESHOLD.Load(sType, "BrightGhostComboThreshold");
-  TAP_JUDGMENTS_UNDER_FIELD.Load(sType, "TapJudgmentsUnderField");
-  HOLD_JUDGMENTS_UNDER_FIELD.Load(sType, "HoldJudgmentsUnderField");
-  COMBO_UNDER_FIELD.Load(sType, "ComboUnderField");
+    const std::string& type, PlayerState* player_state,
+    PlayerStageStats* player_stage_stats, LifeMeter* lm,
+    CombinedLifeMeter* combined_lm, ScoreDisplay* score_display,
+    ScoreDisplay* secondary_score_display, ScoreKeeper* primary_score_keeper,
+    ScoreKeeper* secondary_score_keeper) {
+  GRAY_ARROWS_Y_STANDARD.Load(type, "ReceptorArrowsYStandard");
+  GRAY_ARROWS_Y_REVERSE.Load(type, "ReceptorArrowsYReverse");
+  ATTACK_DISPLAY_X.Load(type, ATTACK_DISPLAY_X_NAME, NUM_PLAYERS, 2);
+  HOLD_JUDGMENT_Y_STANDARD.Load(type, "HoldJudgmentYStandard");
+  HOLD_JUDGMENT_Y_REVERSE.Load(type, "HoldJudgmentYReverse");
+  BRIGHT_GHOST_COMBO_THRESHOLD.Load(type, "BrightGhostComboThreshold");
+  TAP_JUDGMENTS_UNDER_FIELD.Load(type, "TapJudgmentsUnderField");
+  HOLD_JUDGMENTS_UNDER_FIELD.Load(type, "HoldJudgmentsUnderField");
+  COMBO_UNDER_FIELD.Load(type, "ComboUnderField");
   DRAW_DISTANCE_AFTER_TARGET_PIXELS.Load(
-      sType, "DrawDistanceAfterTargetsPixels");
+      type, "DrawDistanceAfterTargetsPixels");
   DRAW_DISTANCE_BEFORE_TARGET_PIXELS.Load(
-      sType, "DrawDistanceBeforeTargetsPixels");
+      type, "DrawDistanceBeforeTargetsPixels");
 
   {
     // Init judgment positions
-    bool bPlayerUsingBothSides =
-        GAMESTATE->GetCurrentStyle(pPlayerState->m_PlayerNumber)
+    bool player_using_both_sides =
+        GAMESTATE->GetCurrentStyle(player_state->player_number_)
             ->GetUsesCenteredArrows();
-    Actor TempJudgment;
-    TempJudgment.SetName("Judgment");
-    ActorUtil::LoadCommand(TempJudgment, sType, "Transform");
+    Actor temp_judgment;
+    temp_judgment.SetName("Judgment");
+    ActorUtil::LoadCommand(temp_judgment, type, "Transform");
 
-    Actor TempCombo;
-    TempCombo.SetName("Combo");
-    ActorUtil::LoadCommand(TempCombo, sType, "Transform");
+    Actor temp_combo;
+    temp_combo.SetName("Combo");
+    ActorUtil::LoadCommand(temp_combo, type, "Transform");
 
-    int iEnabledPlayerIndex = -1;
-    int iNumEnabledPlayers = 0;
-    if (GAMESTATE->m_bMultiplayer) {
-      FOREACH_EnabledMultiPlayer(p) {
-        if (p == pPlayerState->m_mp) {
-          iEnabledPlayerIndex = iNumEnabledPlayers;
-        }
-        iNumEnabledPlayers++;
+    int enabled_player_index = -1;
+    int num_enabled_players = 0;
+    FOREACH_EnabledPlayer(p) {
+      if (p == player_state->player_number_) {
+        enabled_player_index = num_enabled_players;
       }
-    } else {
-      FOREACH_EnabledPlayer(p) {
-        if (p == pPlayerState->m_PlayerNumber) {
-          iEnabledPlayerIndex = iNumEnabledPlayers;
-        }
-        iNumEnabledPlayers++;
-      }
+      num_enabled_players++;
     }
 
-    if (iNumEnabledPlayers ==
+    if (num_enabled_players ==
         0)  // hack for ScreenHowToPlay where no players are joined
     {
-      iEnabledPlayerIndex = 0;
-      iNumEnabledPlayers = 1;
+      enabled_player_index = 0;
+      num_enabled_players = 1;
     }
 
     for (int i = 0; i < NUM_REVERSE; i++) {
       for (int j = 0; j < NUM_CENTERED; j++) {
         Message msg("Transform");
-        msg.SetParam("Player", pPlayerState->m_PlayerNumber);
-        msg.SetParam("MultiPlayer", pPlayerState->m_mp);
-        msg.SetParam("iEnabledPlayerIndex", iEnabledPlayerIndex);
-        msg.SetParam("iNumEnabledPlayers", iNumEnabledPlayers);
-        msg.SetParam("bPlayerUsingBothSides", bPlayerUsingBothSides);
+        msg.SetParam("Player", player_state->player_number_);
+        msg.SetParam("iEnabledPlayerIndex", enabled_player_index);
+        msg.SetParam("iNumEnabledPlayers", num_enabled_players);
+        msg.SetParam("bPlayerUsingBothSides", player_using_both_sides);
         msg.SetParam("bReverse", !!i);
         msg.SetParam("bCentered", !!j);
 
-        TempJudgment.HandleMessage(msg);
-        m_tsJudgment[i][j] = TempJudgment.DestTweenState();
+        temp_judgment.HandleMessage(msg);
+        judgment_[i][j] = temp_judgment.DestTweenState();
 
-        TempCombo.HandleMessage(msg);
-        m_tsCombo[i][j] = TempCombo.DestTweenState();
+        temp_combo.HandleMessage(msg);
+        combo_[i][j] = temp_combo.DestTweenState();
       }
     }
   }
 
   this->SortByDrawOrder();
 
-  m_pPlayerState = pPlayerState;
-  m_pPlayerStageStats = pPlayerStageStats;
-  m_pLifeMeter = pLM;
-  m_pCombinedLifeMeter = pCombinedLM;
-  m_pScoreDisplay = pScoreDisplay;
-  m_pSecondaryScoreDisplay = pSecondaryScoreDisplay;
-  m_pInventory = pInventory;
-  m_pPrimaryScoreKeeper = pPrimaryScoreKeeper;
-  m_pSecondaryScoreKeeper = pSecondaryScoreKeeper;
+  player_state_ = player_state;
+  player_stage_stats_ = player_stage_stats;
+  life_meter_ = lm;
+  combined_life_meter_ = combined_lm;
+  score_display_ = score_display;
+  secondary_score_display_ = secondary_score_display;
+  primary_score_keeper_ = primary_score_keeper;
+  secondary_score_keeper_ = secondary_score_keeper;
 
-  m_iLastSeenCombo = 0;
-  m_bSeenComboYet = false;
+  last_seen_combo_ = 0;
+  seen_combo_yet_ = false;
 
   // set initial life
-  if (m_pLifeMeter && m_pPlayerStageStats) {
-    float fLife = m_pLifeMeter->GetLife();
-    m_pPlayerStageStats->SetLifeRecordAt(
-        fLife, STATSMAN->m_CurStageStats.m_fStepsSeconds);
+  if (life_meter_ && player_stage_stats_) {
+    float life = life_meter_->GetLife();
+    player_stage_stats_->SetLifeRecordAt(
+        life, STATSMAN->cur_stage_stats_.steps_seconds_);
   }
 
   // TODO: Remove use of PlayerNumber.
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
+  PlayerNumber pn = player_state_->player_number_;
 
-  RageSoundLoadParams SoundParams;
-  SoundParams.m_bSupportPan = true;
-  m_soundMine.Load(THEME->GetPathS(sType, "mine"), true, &SoundParams);
+  RageSoundLoadParams sound_params;
+  sound_params.support_pan_ = true;
+  sound_mine_.Load(THEME->GetPathS(type, "mine"), true, &sound_params);
 
   /* Attacks can be launched in course modes and in battle modes.  They both
    * come here to play, but allow loading a different sound for different modes.
    */
-  switch (GAMESTATE->m_PlayMode) {
+  switch (GAMESTATE->play_mode_) {
     case PLAY_MODE_RAVE:
     case PLAY_MODE_BATTLE:
-      m_soundAttackLaunch.Load(
-          THEME->GetPathS(sType, "battle attack launch"), true, &SoundParams);
-      m_soundAttackEnding.Load(
-          THEME->GetPathS(sType, "battle attack ending"), true, &SoundParams);
+      sound_attack_launch_.Load(
+          THEME->GetPathS(type, "battle attack launch"), true, &sound_params);
+      sound_attack_ending_.Load(
+          THEME->GetPathS(type, "battle attack ending"), true, &sound_params);
       break;
     default:
-      m_soundAttackLaunch.Load(
-          THEME->GetPathS(sType, "course attack launch"), true, &SoundParams);
-      m_soundAttackEnding.Load(
-          THEME->GetPathS(sType, "course attack ending"), true, &SoundParams);
+      sound_attack_launch_.Load(
+          THEME->GetPathS(type, "course attack launch"), true, &sound_params);
+      sound_attack_ending_.Load(
+          THEME->GetPathS(type, "course attack ending"), true, &sound_params);
       break;
   }
 
@@ -492,14 +480,14 @@ void Player::Init(
     DisplayBpms bpms;
 
     if (GAMESTATE->IsCourseMode()) {
-      ASSERT(GAMESTATE->m_pCurTrail[pn] != nullptr);
-      GAMESTATE->m_pCurTrail[pn]->GetDisplayBpms(bpms);
+      ASSERT(GAMESTATE->cur_trail_[pn] != nullptr);
+      GAMESTATE->cur_trail_[pn]->GetDisplayBpms(bpms);
     } else {
-      ASSERT(GAMESTATE->m_pCurSteps[pn] != nullptr);
-      GAMESTATE->m_pCurSteps[pn]->GetDisplayBpms(bpms);
+      ASSERT(GAMESTATE->cur_steps_[pn] != nullptr);
+      GAMESTATE->cur_steps_[pn]->GetDisplayBpms(bpms);
     }
 
-    float fMaxBPM = 0;
+    float max_bpm = 0;
 
     /* TODO: Find a way to not go above a certain BPM range
      * for getting the max BPM. Otherwise, you get songs
@@ -512,119 +500,112 @@ void Player::Init(
     // get the maximum listed value for the song or course.
     // if the BPMs are < 0, reset and get the actual values.
     if (!bpms.IsSecret()) {
-      fMaxBPM =
+      max_bpm =
           (M_MOD_HIGH_CAP > 0 ? bpms.GetMaxWithin(M_MOD_HIGH_CAP)
                               : bpms.GetMax());
-      fMaxBPM = std::max(0.0f, fMaxBPM);
+      max_bpm = std::max(0.0f, max_bpm);
     }
 
     // we can't rely on the displayed BPMs, so manually calculate.
-    if (fMaxBPM == 0) {
-      float fThrowAway = 0;
+    if (max_bpm == 0) {
+      float throw_away = 0;
 
       if (GAMESTATE->IsCourseMode()) {
-        for (const TrailEntry& e : GAMESTATE->m_pCurTrail[pn]->m_vEntries) {
-          float fMaxForEntry;
+        for (const TrailEntry& e : GAMESTATE->cur_trail_[pn]->entries_) {
+          float max_for_entry;
           if (M_MOD_HIGH_CAP > 0) {
-            e.pSong->m_SongTiming.GetActualBPM(
-                fThrowAway, fMaxForEntry, M_MOD_HIGH_CAP);
+            e.song_->song_timing_.GetActualBPM(
+                throw_away, max_for_entry, M_MOD_HIGH_CAP);
           } else {
-            e.pSong->m_SongTiming.GetActualBPM(fThrowAway, fMaxForEntry);
+            e.song_->song_timing_.GetActualBPM(throw_away, max_for_entry);
           }
-          fMaxBPM = std::max(fMaxForEntry, fMaxBPM);
+          max_bpm = std::max(max_for_entry, max_bpm);
         }
       } else {
         if (M_MOD_HIGH_CAP > 0) {
-          GAMESTATE->m_pCurSong->m_SongTiming.GetActualBPM(
-              fThrowAway, fMaxBPM, M_MOD_HIGH_CAP);
+          GAMESTATE->cur_song_->song_timing_.GetActualBPM(
+              throw_away, max_bpm, M_MOD_HIGH_CAP);
         } else {
-          GAMESTATE->m_pCurSong->m_SongTiming.GetActualBPM(fThrowAway, fMaxBPM);
+          GAMESTATE->cur_song_->song_timing_.GetActualBPM(throw_away, max_bpm);
         }
       }
     }
 
-    ASSERT(fMaxBPM > 0);
-    m_pPlayerState->m_fReadBPM = fMaxBPM;
+    ASSERT(max_bpm > 0);
+    player_state_->read_bpm_ = max_bpm;
   }
 
-  float fBalance = GameSoundManager::GetPlayerBalance(pn);
-  m_soundMine.SetProperty("Pan", fBalance);
-  m_soundAttackLaunch.SetProperty("Pan", fBalance);
-  m_soundAttackEnding.SetProperty("Pan", fBalance);
+  float balance = GameSoundManager::GetPlayerBalance(pn);
+  sound_mine_.SetProperty("Pan", balance);
+  sound_attack_launch_.SetProperty("Pan", balance);
+  sound_attack_ending_.SetProperty("Pan", balance);
 
   if (HasVisibleParts()) {
     LuaThreadVariable var(
-        "Player", LuaReference::Create(m_pPlayerState->m_PlayerNumber));
-    LuaThreadVariable var2(
-        "MultiPlayer", LuaReference::Create(m_pPlayerState->m_mp));
+        "Player", LuaReference::Create(player_state_->player_number_));
 
-    m_sprCombo.Load(THEME->GetPathG(sType, "combo"));
-    m_sprCombo->SetName("Combo");
-    m_pActorWithComboPosition = &*m_sprCombo;
-    this->AddChild(m_sprCombo);
+    spr_combo_.Load(THEME->GetPathG(type, "combo"));
+    spr_combo_->SetName("Combo");
+    actor_with_combo_position_ = &*spr_combo_;
+    this->AddChild(spr_combo_);
 
     // todo: allow for judgments to be loaded per-column a la pop'n?
     // see how HoldJudgments are handled below for an example, though
     // it would need more work. -aj
-    m_sprJudgment.Load(THEME->GetPathG(sType, "judgment"));
-    m_sprJudgment->SetName("Judgment");
-    m_pActorWithJudgmentPosition = &*m_sprJudgment;
-    this->AddChild(m_sprJudgment);
+    spr_judgment_.Load(THEME->GetPathG(type, "judgment"));
+    spr_judgment_->SetName("Judgment");
+    actor_with_judgment_position_ = &*spr_judgment_;
+    this->AddChild(spr_judgment_);
   } else {
-    m_pActorWithComboPosition = nullptr;
-    m_pActorWithJudgmentPosition = nullptr;
+    actor_with_combo_position_ = nullptr;
+    actor_with_judgment_position_ = nullptr;
   }
 
   // Load HoldJudgments
-  m_vpHoldJudgment.resize(
-      GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-          ->m_iColsPerPlayer);
+  hold_judgment_.resize(
+      GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+          ->cols_per_player_);
   for (int i = 0;
-       i < GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-               ->m_iColsPerPlayer;
+       i < GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+               ->cols_per_player_;
        ++i) {
-    m_vpHoldJudgment[i] = nullptr;
+    hold_judgment_[i] = nullptr;
   }
 
   if (HasVisibleParts()) {
     for (int i = 0;
-         i < GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-                 ->m_iColsPerPlayer;
+         i < GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+                 ->cols_per_player_;
          ++i) {
-      HoldJudgment* pJudgment = new HoldJudgment;
+      HoldJudgment* judgment = new HoldJudgment;
       // xxx: assumes sprite; todo: don't force 1x2 -aj
-      pJudgment->Load(THEME->GetPathG("HoldJudgment", "label 1x2"));
-      m_vpHoldJudgment[i] = pJudgment;
-      this->AddChild(m_vpHoldJudgment[i]);
+      judgment->Load(THEME->GetPathG("HoldJudgment", "label 1x2"));
+      hold_judgment_[i] = judgment;
+      this->AddChild(hold_judgment_[i]);
     }
   }
 
-  m_fNoteFieldHeight = GRAY_ARROWS_Y_REVERSE - GRAY_ARROWS_Y_STANDARD;
-  if (m_pNoteField) {
-    m_pNoteField->Init(m_pPlayerState, m_fNoteFieldHeight);
-    ActorUtil::LoadAllCommands(*m_pNoteField, sType);
-    this->AddChild(m_pNoteField);
+  note_field_height_ = GRAY_ARROWS_Y_REVERSE - GRAY_ARROWS_Y_STANDARD;
+  if (note_field_) {
+    note_field_->Init(player_state_, note_field_height_);
+    ActorUtil::LoadAllCommands(*note_field_, type);
+    this->AddChild(note_field_);
   }
 
-  m_vbFretIsDown.resize(
-      GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-          ->m_iColsPerPlayer);
-  std::fill_n(m_vbFretIsDown.begin(), m_vbFretIsDown.size(), false);
-
-  m_fActiveRandomAttackStart = -1.0f;
+  active_random_attack_start_ = -1.0f;
 }
 /**
  * @brief Determine if a TapNote needs a tap note style judgment.
  * @param tn the TapNote in question.
  * @return true if it does, false otherwise. */
 static bool NeedsTapJudging(const TapNote& tn) {
-  switch (tn.type) {
-    DEFAULT_FAIL(tn.type);
+  switch (tn.type_) {
+    DEFAULT_FAIL(tn.type_);
     case TapNoteType_Tap:
     case TapNoteType_HoldHead:
     case TapNoteType_Mine:
     case TapNoteType_Lift:
-      return tn.result.tns == TNS_None;
+      return tn.result_.tns_ == TNS_None;
     case TapNoteType_HoldTail:
     case TapNoteType_Attack:
     case TapNoteType_AutoKeysound:
@@ -639,10 +620,10 @@ static bool NeedsTapJudging(const TapNote& tn) {
  * @param tn the TapNote in question.
  * @return true if it does, false otherwise. */
 static bool NeedsHoldJudging(const TapNote& tn) {
-  switch (tn.type) {
-    DEFAULT_FAIL(tn.type);
+  switch (tn.type_) {
+    DEFAULT_FAIL(tn.type_);
     case TapNoteType_HoldHead:
-      return tn.HoldResult.hns == HNS_None;
+      return tn.hold_result_.hns_ == HNS_None;
     case TapNoteType_Tap:
     case TapNoteType_HoldTail:
     case TapNoteType_Mine:
@@ -656,77 +637,76 @@ static bool NeedsHoldJudging(const TapNote& tn) {
 }
 
 static void GenerateCacheDataStructure(
-    PlayerState* pPlayerState, const NoteData& notes) {
-  pPlayerState->m_CacheDisplayedBeat.clear();
+    PlayerState* player_state, const NoteData& notes) {
+  player_state->cache_displayed_beat_.clear();
 
-  const std::vector<TimingSegment*> vScrolls =
-      pPlayerState->GetDisplayedTiming().GetTimingSegments(SEGMENT_SCROLL);
+  const std::vector<TimingSegment*> scrolls =
+      player_state->GetDisplayedTiming().GetTimingSegments(SEGMENT_SCROLL);
 
-  float displayedBeat = 0.0f;
-  float lastRealBeat = 0.0f;
-  float lastRatio = 1.0f;
-  for (unsigned i = 0; i < vScrolls.size(); i++) {
-    ScrollSegment* seg = ToScroll(vScrolls[i]);
-    displayedBeat += (seg->GetBeat() - lastRealBeat) * lastRatio;
-    lastRealBeat = seg->GetBeat();
-    lastRatio = seg->GetRatio();
-    CacheDisplayedBeat c = {seg->GetBeat(), displayedBeat, seg->GetRatio()};
-    pPlayerState->m_CacheDisplayedBeat.push_back(c);
+  float displayed_beat = 0.0f;
+  float last_real_beat = 0.0f;
+  float last_ratio = 1.0f;
+  for (unsigned i = 0; i < scrolls.size(); i++) {
+    ScrollSegment* seg = ToScroll(scrolls[i]);
+    displayed_beat += (seg->GetBeat() - last_real_beat) * last_ratio;
+    last_real_beat = seg->GetBeat();
+    last_ratio = seg->GetRatio();
+    CacheDisplayedBeat c = {seg->GetBeat(), displayed_beat, seg->GetRatio()};
+    player_state->cache_displayed_beat_.push_back(c);
   }
 
-  pPlayerState->m_CacheNoteStat.clear();
+  player_state->cache_note_stat_.clear();
 
   NoteData::all_tracks_const_iterator it =
       notes.GetTapNoteRangeAllTracks(0, MAX_NOTE_ROW, true);
-  int count = 0, lastCount = 0;
+  int count = 0, last_count = 0;
   for (; !it.IsAtEnd(); ++it) {
     for (int t = 0; t < notes.GetNumTracks(); t++) {
       if (notes.GetTapNote(t, it.Row()) != TAP_EMPTY) {
         count++;
       }
     }
-    CacheNoteStat c = {NoteRowToBeat(it.Row()), lastCount, count};
-    lastCount = count;
-    pPlayerState->m_CacheNoteStat.push_back(c);
+    CacheNoteStat c = {NoteRowToBeat(it.Row()), last_count, count};
+    last_count = count;
+    player_state->cache_note_stat_.push_back(c);
   }
 }
 
 void Player::Load() {
-  m_bLoaded = true;
+  loaded_ = true;
 
   // Figured this is probably a little expensive so let's cache it
-  m_bTickHolds = GAMESTATE->GetCurrentGame()->m_bTickHolds;
+  tick_holds_ = TICK_HOLDS;
 
-  m_LastTapNoteScore = TNS_None;
   // The editor can start playing in the middle of the song.
-  const int iNoteRow =
-      BeatToNoteRowNotRounded(m_pPlayerState->m_Position.m_fSongBeat);
-  m_iFirstUncrossedRow = iNoteRow - 1;
-  m_pJudgedRows->Reset(iNoteRow);
+  const int note_row =
+      BeatToNoteRowNotRounded(player_state_->position_.song_beat_);
+  first_uncrossed_row_ = note_row - 1;
+  judged_rows_->Reset(note_row);
 
   // TODO: Remove use of PlayerNumber.
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
+  PlayerNumber pn = player_state_->player_number_;
 
-  bool bOniDead =
-      m_pPlayerState->m_PlayerOptions.GetStage().m_LifeType ==
+  bool oni_dead =
+      player_state_->player_options_.GetStage().life_type_ ==
           LifeType_Battery &&
-      (m_pPlayerStageStats == nullptr || m_pPlayerStageStats->m_bFailed);
+      (player_stage_stats_ == nullptr || player_stage_stats_->failed_);
 
   /* The editor reuses Players ... so we really need to make sure everything
    * is reset and not tweening.  Perhaps ActorFrame should recurse to subactors;
    * then we could just this->StopTweening()? -glenn */
   // hurr why don't you just set m_bPropagateCommands on it then -aj
-  if (m_sprJudgment) {
-    m_sprJudgment->PlayCommand("Reset");
+  if (spr_judgment_) {
+    spr_judgment_->PlayCommand("Reset");
   }
-  if (m_pPlayerStageStats) {
+  if (player_stage_stats_) {
     SetCombo(
-        m_pPlayerStageStats->m_iCurCombo,
-        m_pPlayerStageStats
-            ->m_iCurMissCombo);  // combo can persist between songs and games
+        player_stage_stats_->cur_combo_,
+        player_stage_stats_
+            ->cur_miss_combo_);  // combo can persist between songs and games
   }
-  if (m_pAttackDisplay) {
-    m_pAttackDisplay->Init(m_pPlayerState);
+  if (attack_display_) {
+    attack_display_->Init(player_state_);
   }
 
   /* Don't re-init this; that'll reload graphics.  Add a separate Reset() call
@@ -734,20 +714,27 @@ void Player::Load() {
   //	if( m_pScore )
   //		m_pScore->Init( pn );
 
-  m_Timing = GAMESTATE->m_pCurSteps[pn]->GetTimingData();
+  timing_ = GAMESTATE->cur_steps_[pn]->GetTimingData();
+
+  if (note_data_.IsComposite()) {
+    std::vector<NoteData> parts;
+
+    NoteDataUtil::SplitCompositeNoteData(note_data_, parts);
+    note_data_ = parts[pn];
+  }
 
   /* Apply transforms. */
   NoteDataUtil::TransformNoteData(
-      m_NoteData, *m_Timing, m_pPlayerState->m_PlayerOptions.GetStage(),
-      GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-          ->m_StepsType);
+      note_data_, *timing_, player_state_->player_options_.GetStage(),
+      GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+          ->steps_type_);
 
-  const Song* pSong = GAMESTATE->m_pCurSong;
+  const Song* song = GAMESTATE->cur_song_;
 
   // Generate some cache data structure.
-  GenerateCacheDataStructure(m_pPlayerState, m_NoteData);
+  GenerateCacheDataStructure(player_state_, note_data_);
 
-  switch (GAMESTATE->m_PlayMode) {
+  switch (GAMESTATE->play_mode_) {
     case PLAY_MODE_RAVE:
     case PLAY_MODE_BATTLE: {
       // ugly, ugly, ugly.  Works only w/ dance.
@@ -756,11 +743,10 @@ void Player::Load() {
       // workaround, but since only DDR has ever really implemented those
       // modes, it's stayed like this. -aj
       StepsType st =
-          GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-              ->m_StepsType;
+          GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+              ->steps_type_;
       NoteDataUtil::TransformNoteData(
-          m_NoteData, *m_Timing, m_pPlayerState->m_PlayerOptions.GetStage(),
-          st);
+          note_data_, *timing_, player_state_->player_options_.GetStage(), st);
 
       if (BATTLE_RAVE_MIRROR) {
         // shuffle either p1 or p2
@@ -768,11 +754,11 @@ void Player::Load() {
         switch (count) {
           case 0:
           case 3:
-            NoteDataUtil::Turn(m_NoteData, st, NoteDataUtil::left);
+            NoteDataUtil::Turn(note_data_, st, NoteDataUtil::left);
             break;
           case 1:
           case 2:
-            NoteDataUtil::Turn(m_NoteData, st, NoteDataUtil::right);
+            NoteDataUtil::Turn(note_data_, st, NoteDataUtil::right);
             break;
           default:
             FAIL_M(ssprintf("Count %i not in range 0-3", count));
@@ -786,36 +772,28 @@ void Player::Load() {
       break;
   }
 
-  int iDrawDistanceAfterTargetsPixels =
+  int draw_distance_after_targets_pixels =
       GAMESTATE->IsEditing() ? -100 : DRAW_DISTANCE_AFTER_TARGET_PIXELS;
-  int iDrawDistanceBeforeTargetsPixels =
+  int draw_distance_before_targets_pixels =
       GAMESTATE->IsEditing() ? 400 : DRAW_DISTANCE_BEFORE_TARGET_PIXELS;
 
-  float fNoteFieldMiddle = (GRAY_ARROWS_Y_STANDARD + GRAY_ARROWS_Y_REVERSE) / 2;
+  float note_field_middle =
+      (GRAY_ARROWS_Y_STANDARD + GRAY_ARROWS_Y_REVERSE) / 2;
 
-  if (m_pNoteField && !bOniDead) {
-    m_pNoteField->SetY(fNoteFieldMiddle);
-    m_pNoteField->Load(
-        &m_NoteData, iDrawDistanceAfterTargetsPixels,
-        iDrawDistanceBeforeTargetsPixels);
+  if (note_field_ && !oni_dead) {
+    note_field_->SetY(note_field_middle);
+    note_field_->Load(
+        &note_data_, draw_distance_after_targets_pixels,
+        draw_distance_before_targets_pixels);
   }
 
-  bool bPlayerUsingBothSides =
-      GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
+  bool player_using_both_sides =
+      GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
           ->GetUsesCenteredArrows();
-  if (m_pAttackDisplay) {
-    m_pAttackDisplay->SetX(
-        ATTACK_DISPLAY_X.GetValue(pn, bPlayerUsingBothSides) - 40);
+  if (attack_display_) {
+    attack_display_->SetX(
+        ATTACK_DISPLAY_X.GetValue(pn, player_using_both_sides) - 40);
   }
-  // set this in Update //m_pAttackDisplay->SetY( bReverse ?
-  // ATTACK_DISPLAY_Y_REVERSE : ATTACK_DISPLAY_Y );
-
-  // set this in Update
-  // m_pJudgment->SetX( JUDGMENT_X.GetValue(pn,bPlayerUsingBothSides) );
-  // m_pJudgment->SetY( bReverse ? JUDGMENT_Y_REVERSE : JUDGMENT_Y );
-
-  // Need to set Y positions of all these elements in Update since
-  // they change depending on PlayerOptions.
 
   // Load keysounds.  If sounds are already loaded (as in the editor), don't
   // reload them.
@@ -824,178 +802,160 @@ void Player::Load() {
   // (perhaps in a separate object, used alongside ScreenGameplay::m_pSoundMusic
   // and ScreenEdit::m_pSoundMusic?) We don't have to load separate copies to
   // set player fade: always make a copy, and set the fade on the copy.
-  std::string sSongDir = pSong->GetSongDir();
-  m_vKeysounds.resize(pSong->m_vsKeysoundFile.size());
+  std::string song_dir = song->GetSongDir();
+  keysounds_.resize(song->keysound_file_.size());
 
   // parameters are invalid somehow... -aj
-  RageSoundLoadParams SoundParams;
-  SoundParams.m_bSupportPan = true;
+  RageSoundLoadParams sound_params;
+  sound_params.support_pan_ = true;
 
-  float fBalance = GameSoundManager::GetPlayerBalance(pn);
-  for (unsigned i = 0; i < m_vKeysounds.size(); i++) {
-    std::string sKeysoundFilePath = sSongDir + pSong->m_vsKeysoundFile[i];
-    RageSound& sound = m_vKeysounds[i];
-    if (sound.GetLoadedFilePath() != sKeysoundFilePath) {
-      sound.Load(sKeysoundFilePath, true, &SoundParams);
+  float balance = GameSoundManager::GetPlayerBalance(pn);
+  for (unsigned i = 0; i < keysounds_.size(); i++) {
+    std::string keysound_file_path = song_dir + song->keysound_file_[i];
+    RageSound& sound = keysounds_[i];
+    if (sound.GetLoadedFilePath() != keysound_file_path) {
+      sound.Load(keysound_file_path, true, &sound_params);
     }
-    sound.SetProperty("Pan", fBalance);
+    sound.SetProperty("Pan", balance);
     sound.SetStopModeFromString("stop");
   }
 
-  if (m_pPlayerStageStats) {
+  if (player_stage_stats_) {
     SendComboMessages(
-        m_pPlayerStageStats->m_iCurCombo, m_pPlayerStageStats->m_iCurMissCombo);
+        player_stage_stats_->cur_combo_, player_stage_stats_->cur_miss_combo_);
   }
 
-  RageUtil::SafeDelete(m_pIterNeedsTapJudging);
-  m_pIterNeedsTapJudging = new NoteData::all_tracks_iterator(
-      m_NoteData.GetTapNoteRangeAllTracks(iNoteRow, MAX_NOTE_ROW));
+  RageUtil::SafeDelete(iter_needs_tap_judging_);
+  iter_needs_tap_judging_ = new NoteData::all_tracks_iterator(
+      note_data_.GetTapNoteRangeAllTracks(note_row, MAX_NOTE_ROW));
 
-  RageUtil::SafeDelete(m_pIterNeedsHoldJudging);
-  m_pIterNeedsHoldJudging = new NoteData::all_tracks_iterator(
-      m_NoteData.GetTapNoteRangeAllTracks(iNoteRow, MAX_NOTE_ROW));
+  RageUtil::SafeDelete(iter_needs_hold_judging_);
+  iter_needs_hold_judging_ = new NoteData::all_tracks_iterator(
+      note_data_.GetTapNoteRangeAllTracks(note_row, MAX_NOTE_ROW));
 
-  RageUtil::SafeDelete(m_pIterUncrossedRows);
-  m_pIterUncrossedRows = new NoteData::all_tracks_iterator(
-      m_NoteData.GetTapNoteRangeAllTracks(iNoteRow, MAX_NOTE_ROW));
+  RageUtil::SafeDelete(iter_uncrossed_rows_);
+  iter_uncrossed_rows_ = new NoteData::all_tracks_iterator(
+      note_data_.GetTapNoteRangeAllTracks(note_row, MAX_NOTE_ROW));
 
-  RageUtil::SafeDelete(m_pIterUnjudgedRows);
-  m_pIterUnjudgedRows = new NoteData::all_tracks_iterator(
-      m_NoteData.GetTapNoteRangeAllTracks(iNoteRow, MAX_NOTE_ROW));
+  RageUtil::SafeDelete(iter_unjudged_rows_);
+  iter_unjudged_rows_ = new NoteData::all_tracks_iterator(
+      note_data_.GetTapNoteRangeAllTracks(note_row, MAX_NOTE_ROW));
 
-  RageUtil::SafeDelete(m_pIterUnjudgedMineRows);
-  m_pIterUnjudgedMineRows = new NoteData::all_tracks_iterator(
-      m_NoteData.GetTapNoteRangeAllTracks(iNoteRow, MAX_NOTE_ROW));
+  RageUtil::SafeDelete(iter_unjudged_mine_rows_);
+  iter_unjudged_mine_rows_ = new NoteData::all_tracks_iterator(
+      note_data_.GetTapNoteRangeAllTracks(note_row, MAX_NOTE_ROW));
 }
 
 void Player::SendComboMessages(
-    unsigned int iOldCombo, unsigned int iOldMissCombo) {
-  const unsigned int iCurCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurCombo : 0;
-  if (iOldCombo > (unsigned int)COMBO_STOPPED_AT &&
-      iCurCombo < (unsigned int)COMBO_STOPPED_AT) {
+    unsigned int old_combo, unsigned int old_miss_combo) {
+  const unsigned int cur_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_combo_ : 0;
+  if (old_combo > (unsigned int)COMBO_STOPPED_AT &&
+      cur_combo < (unsigned int)COMBO_STOPPED_AT) {
     SCREENMAN->PostMessageToTopScreen(SM_ComboStopped, 0);
   }
 
-  if (m_bSendJudgmentAndComboMessages) {
+  if (send_judgment_and_combo_messages_) {
     Message msg("ComboChanged");
-    msg.SetParam("Player", m_pPlayerState->m_PlayerNumber);
-    msg.SetParam("OldCombo", iOldCombo);
-    msg.SetParam("OldMissCombo", iOldMissCombo);
-    if (m_pPlayerState) {
-      msg.SetParam(
-          "PlayerState", LuaReference::CreateFromPush(*m_pPlayerState));
+    msg.SetParam("Player", player_state_->player_number_);
+    msg.SetParam("OldCombo", old_combo);
+    msg.SetParam("OldMissCombo", old_miss_combo);
+    if (player_state_) {
+      msg.SetParam("PlayerState", LuaReference::CreateFromPush(*player_state_));
     }
-    if (m_pPlayerStageStats) {
+    if (player_stage_stats_) {
       msg.SetParam(
           "PlayerStageStats",
-          LuaReference::CreateFromPush(*m_pPlayerStageStats));
+          LuaReference::CreateFromPush(*player_stage_stats_));
     }
     MESSAGEMAN->Broadcast(msg);
   }
 }
 
-void Player::Update(float fDeltaTime) {
+void Player::Update(float delta_time) {
   const RageTimer now;
   // Don't update if we haven't been loaded yet.
-  if (!m_bLoaded) {
+  if (!loaded_) {
     return;
   }
 
   // LOG->Trace( "Player::Update(%f)", fDeltaTime );
 
-  if (GAMESTATE->m_pCurSong == nullptr || IsOniDead()) {
+  if (GAMESTATE->cur_song_ == nullptr || IsOniDead()) {
     return;
   }
 
-  ActorFrame::Update(fDeltaTime);
+  ActorFrame::Update(delta_time);
 
-  if (m_pPlayerState->m_mp != MultiPlayer_Invalid) {
-    /* In multiplayer, it takes too long to run player updates for every player
-     * each frame; with 32 players and three difficulties, we have 96 Players to
-     * update.  Stagger these updates, by only updating a few players each
-     * update; since we don't have screen elements tightly tied to user actions
-     * in this mode, this doesn't degrade gameplay.  Run 4 players per update,
-     * which means 12 Players in 3-difficulty mode.
-     */
-    static int iCycle = 0;
-    iCycle = (iCycle + 1) % 8;
+  const float song_beat = player_state_->position_.song_beat_;
+  const int song_row = BeatToNoteRow(song_beat);
 
-    if ((m_pPlayerState->m_mp % 8) != iCycle) {
-      return;
-    }
-  }
-
-  const float fSongBeat = m_pPlayerState->m_Position.m_fSongBeat;
-  const int iSongRow = BeatToNoteRow(fSongBeat);
-
-  ArrowEffects::SetCurrentOptions(
-      &m_pPlayerState->m_PlayerOptions.GetCurrent());
+  ArrowEffects::SetCurrentOptions(&player_state_->player_options_.GetCurrent());
 
   // Optimization: Don't spend time processing the things below that won't show
   // if the Player doesn't show anything on the screen.
   if (HasVisibleParts()) {
     // Random Attack Mod
-    if (m_pPlayerState->m_PlayerOptions.GetCurrent().m_fRandAttack) {
-      float fCurrentGameTime = STATSMAN->m_CurStageStats.m_fGameplaySeconds;
+    if (player_state_->player_options_.GetCurrent().rand_attack_) {
+      float current_game_time = STATSMAN->cur_stage_stats_.gameplay_seconds_;
 
-      const float fAttackRunTime = ATTACK_RUN_TIME_RANDOM;
+      const float attack_run_time = ATTACK_RUN_TIME_RANDOM;
 
       // Don't start until 1 seconds into game, minimum
-      if (fCurrentGameTime > 1.0f) {
+      if (current_game_time > 1.0f) {
         /* Update the attack if there are no others currently running.
          * Note that we have a new one activate a little early; This is
          * to have a bit of overlap rather than an abrupt change. */
-        if ((fCurrentGameTime - m_fActiveRandomAttackStart) >
-            (fAttackRunTime - 0.5f)) {
-          m_fActiveRandomAttackStart = fCurrentGameTime;
+        if ((current_game_time - active_random_attack_start_) >
+            (attack_run_time - 0.5f)) {
+          active_random_attack_start_ = current_game_time;
 
-          Attack attRandomAttack;
-          attRandomAttack.sModifiers = ApplyRandomAttack();
-          attRandomAttack.fSecsRemaining = fAttackRunTime;
-          m_pPlayerState->LaunchAttack(attRandomAttack);
+          Attack random_attack;
+          random_attack.modifiers_ = ApplyRandomAttack();
+          random_attack.secs_remaining_ = attack_run_time;
+          player_state_->LaunchAttack(random_attack);
         }
       }
     }
 
     if (g_bEnableAttackSoundPlayback) {
-      if (m_pPlayerState->m_bAttackBeganThisUpdate) {
-        m_soundAttackLaunch.Play(false);
+      if (player_state_->attack_began_this_update_) {
+        sound_attack_launch_.Play(false);
       }
-      if (m_pPlayerState->m_bAttackEndedThisUpdate) {
-        m_soundAttackEnding.Play(false);
+      if (player_state_->attack_ended_this_update_) {
+        sound_attack_ending_.Play(false);
       }
     }
 
-    float fMiniPercent = m_pPlayerState->m_PlayerOptions.GetCurrent()
-                             .m_fEffects[PlayerOptions::EFFECT_MINI];
-    float fTinyPercent = m_pPlayerState->m_PlayerOptions.GetCurrent()
-                             .m_fEffects[PlayerOptions::EFFECT_TINY];
-    float fJudgmentZoom =
-        std::min(std::pow(0.5f, fMiniPercent + fTinyPercent), 1.0f);
+    float mini_percent = player_state_->player_options_.GetCurrent()
+                             .effects_[PlayerOptions::EFFECT_MINI];
+    float tiny_percent = player_state_->player_options_.GetCurrent()
+                             .effects_[PlayerOptions::EFFECT_TINY];
+    float judgment_zoom =
+        std::min(std::pow(0.5f, mini_percent + tiny_percent), 1.0f);
 
     // Update Y positions
     {
       for (int c = 0;
-           c < GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-                   ->m_iColsPerPlayer;
+           c < GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+                   ->cols_per_player_;
            c++) {
-        float fPercentReverse = m_pPlayerState->m_PlayerOptions.GetCurrent()
+        float percent_reverse = player_state_->player_options_.GetCurrent()
                                     .GetReversePercentForColumn(c);
-        float fHoldJudgeYPos = SCALE(
-            fPercentReverse, 0.f, 1.f, HOLD_JUDGMENT_Y_STANDARD,
+        float hold_judge_y_pos = SCALE(
+            percent_reverse, 0.f, 1.f, HOLD_JUDGMENT_Y_STANDARD,
             HOLD_JUDGMENT_Y_REVERSE);
         // float fGrayYPos = SCALE( fPercentReverse, 0.f, 1.f,
         // GRAY_ARROWS_Y_STANDARD, GRAY_ARROWS_Y_REVERSE );
 
-        float fX = ArrowEffects::GetXPos(m_pPlayerState, c, 0);
-        const float fZ = ArrowEffects::GetZPos(m_pPlayerState, c, 0);
-        fX *= (1 - fMiniPercent * 0.5f);
+        float x = ArrowEffects::GetXPos(player_state_, c, 0);
+        const float z = ArrowEffects::GetZPos(player_state_, c, 0);
+        x *= (1 - mini_percent * 0.5f);
 
-        m_vpHoldJudgment[c]->SetX(fX);
-        m_vpHoldJudgment[c]->SetY(fHoldJudgeYPos);
-        m_vpHoldJudgment[c]->SetZ(fZ);
-        m_vpHoldJudgment[c]->SetZoom(fJudgmentZoom);
+        hold_judgment_[c]->SetX(x);
+        hold_judgment_[c]->SetY(hold_judge_y_pos);
+        hold_judgment_[c]->SetZ(z);
+        hold_judgment_[c]->SetZoom(judgment_zoom);
       }
     }
 
@@ -1003,105 +963,105 @@ void Player::Update(float fDeltaTime) {
     // if( m_pNoteField )
     //	m_pNoteField->SetY( fGrayYPos );
 
-    const bool bReverse =
-        m_pPlayerState->m_PlayerOptions.GetCurrent().GetReversePercentForColumn(
+    const bool reverse =
+        player_state_->player_options_.GetCurrent().GetReversePercentForColumn(
             0) == 1;
-    float fPercentCentered = m_pPlayerState->m_PlayerOptions.GetCurrent()
-                                 .m_fScrolls[PlayerOptions::SCROLL_CENTERED];
+    float percent_centered = player_state_->player_options_.GetCurrent()
+                                 .scrolls_[PlayerOptions::SCROLL_CENTERED];
 
-    if (m_pActorWithJudgmentPosition != nullptr) {
-      const Actor::TweenState& ts1 = m_tsJudgment[bReverse ? 1 : 0][0];
-      const Actor::TweenState& ts2 = m_tsJudgment[bReverse ? 1 : 0][1];
+    if (actor_with_judgment_position_ != nullptr) {
+      const Actor::TweenState& ts1 = judgment_[reverse ? 1 : 0][0];
+      const Actor::TweenState& ts2 = judgment_[reverse ? 1 : 0][1];
       Actor::TweenState::MakeWeightedAverage(
-          m_pActorWithJudgmentPosition->DestTweenState(), ts1, ts2,
-          fPercentCentered);
+          actor_with_judgment_position_->DestTweenState(), ts1, ts2,
+          percent_centered);
     }
 
-    if (m_pActorWithComboPosition != nullptr) {
-      const Actor::TweenState& ts1 = m_tsCombo[bReverse ? 1 : 0][0];
-      const Actor::TweenState& ts2 = m_tsCombo[bReverse ? 1 : 0][1];
+    if (actor_with_combo_position_ != nullptr) {
+      const Actor::TweenState& ts1 = combo_[reverse ? 1 : 0][0];
+      const Actor::TweenState& ts2 = combo_[reverse ? 1 : 0][1];
       Actor::TweenState::MakeWeightedAverage(
-          m_pActorWithComboPosition->DestTweenState(), ts1, ts2,
-          fPercentCentered);
+          actor_with_combo_position_->DestTweenState(), ts1, ts2,
+          percent_centered);
     }
 
-    float field_zoom = 1 - fMiniPercent * 0.5f;
-    if (m_pNoteField) {
-      if (m_oitg_zoom_mode) {
-        m_pNoteField->SetZoomX(field_zoom);
-        m_pNoteField->SetZoomY(field_zoom);
+    float field_zoom = 1 - mini_percent * 0.5f;
+    if (note_field_) {
+      if (oitg_zoom_mode_) {
+        note_field_->SetZoomX(field_zoom);
+        note_field_->SetZoomY(field_zoom);
       } else {
-        m_pNoteField->SetZoom(field_zoom);
+        note_field_->SetZoom(field_zoom);
       }
     }
-    if (m_pActorWithJudgmentPosition != nullptr) {
-      m_pActorWithJudgmentPosition->SetZoom(
-          m_pActorWithJudgmentPosition->GetZoom() * fJudgmentZoom);
+    if (actor_with_judgment_position_ != nullptr) {
+      actor_with_judgment_position_->SetZoom(
+          actor_with_judgment_position_->GetZoom() * judgment_zoom);
     }
-    if (m_pActorWithComboPosition != nullptr) {
-      m_pActorWithComboPosition->SetZoom(
-          m_pActorWithComboPosition->GetZoom() * fJudgmentZoom);
+    if (actor_with_combo_position_ != nullptr) {
+      actor_with_combo_position_->SetZoom(
+          actor_with_combo_position_->GetZoom() * judgment_zoom);
     }
   }
 
   // If we're paused, don't update tap or hold note logic, so hold notes can be
   // released during pause.
-  if (m_bPaused) {
+  if (paused_) {
     return;
   }
 
   // update pressed flag
-  const int iNumCols =
-      GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-          ->m_iColsPerPlayer;
+  const int num_cols =
+      GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+          ->cols_per_player_;
   ASSERT_M(
-      iNumCols <= MAX_COLS_PER_PLAYER,
-      ssprintf("%i > %i", iNumCols, MAX_COLS_PER_PLAYER));
-  for (int col = 0; col < iNumCols; ++col) {
-    ASSERT(m_pPlayerState != nullptr);
+      num_cols <= MAX_COLS_PER_PLAYER,
+      ssprintf("%i > %i", num_cols, MAX_COLS_PER_PLAYER));
+  for (int col = 0; col < num_cols; ++col) {
+    ASSERT(player_state_ != nullptr);
 
     // TODO: Remove use of PlayerNumber.
-    std::vector<GameInput> GameI;
-    GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-        ->StyleInputToGameInput(col, m_pPlayerState->m_PlayerNumber, GameI);
+    std::vector<GameInput> game_i;
+    GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+        ->StyleInputToGameInput(col, player_state_->player_number_, game_i);
 
-    bool bIsHoldingButton = INPUTMAPPER->IsBeingPressed(GameI);
+    bool is_holding_button = INPUTMAPPER->IsBeingPressed(game_i);
 
     // TODO: Make this work for non-human-controlled players
-    if (bIsHoldingButton && !GAMESTATE->m_bDemonstrationOrJukebox &&
-        m_pPlayerState->m_PlayerController == PC_HUMAN) {
-      if (m_pNoteField) {
-        m_pNoteField->SetPressed(col);
+    if (is_holding_button && !GAMESTATE->demonstration_or_jukebox_ &&
+        player_state_->player_controller_ == PC_HUMAN) {
+      if (note_field_) {
+        note_field_->SetPressed(col);
       }
     }
   }
 
   // handle Autoplay for rolls
-  if (m_pPlayerState->m_PlayerController != PC_HUMAN) {
-    for (int iTrack = 0; iTrack < m_NoteData.GetNumTracks(); ++iTrack) {
+  if (player_state_->player_controller_ != PC_HUMAN) {
+    for (int i_track = 0; i_track < note_data_.GetNumTracks(); ++i_track) {
       // TODO: Make the CPU miss sometimes.
-      int iHeadRow;
-      if (!m_NoteData.IsHoldNoteAtRow(iTrack, iSongRow, &iHeadRow)) {
-        iHeadRow = iSongRow;
+      int head_row;
+      if (!note_data_.IsHoldNoteAtRow(i_track, song_row, &head_row)) {
+        head_row = song_row;
       }
 
-      const TapNote& tn = m_NoteData.GetTapNote(iTrack, iHeadRow);
-      if (tn.type != TapNoteType_HoldHead ||
-          tn.subType != TapNoteSubType_Roll) {
+      const TapNote& tn = note_data_.GetTapNote(i_track, head_row);
+      if (tn.type_ != TapNoteType_HoldHead ||
+          tn.sub_type_ != TapNoteSubType_Roll) {
         continue;
       }
-      if (tn.HoldResult.hns != HNS_None) {
+      if (tn.hold_result_.hns_ != HNS_None) {
         continue;
       }
-      if (tn.HoldResult.fLife >= 0.5f) {
+      if (tn.hold_result_.life_ >= 0.5f) {
         continue;
       }
 
-      Step(iTrack, iHeadRow, now, false, false);
-      if (m_pPlayerState->m_PlayerController == PC_AUTOPLAY) {
-        STATSMAN->m_CurStageStats.m_bUsedAutoplay = true;
-        if (m_pPlayerStageStats) {
-          m_pPlayerStageStats->m_bDisqualified = true;
+      Step(i_track, head_row, now, false, false);
+      if (player_state_->player_controller_ == PC_AUTOPLAY) {
+        STATSMAN->cur_stage_stats_.used_autoplay_ = true;
+        if (player_stage_stats_) {
+          player_stage_stats_->disqualified_ = true;
         }
       }
     }
@@ -1109,90 +1069,62 @@ void Player::Update(float fDeltaTime) {
 
   // Track held misses
   //
-  // In order to track held misses we have to check whether a note was
-  // held any time during the judgment window before it is judged a miss.
-  // Note: at this point we don't actually know yet whether a note will
-  // be a miss or a hit, so we have to track for all notes whether they
-  // were held at some point before getting judged.
+  // A miss is "held" if the player was physically holding the button at the
+  // note's exact timing point.
   {
-    float largestWindow = 0.0f;
-    const auto& disabledWindows =
-        m_pPlayerState->m_PlayerOptions.GetCurrent().m_twDisabledWindows;
-    if (!disabledWindows[TW_W1]) {
-      largestWindow = std::max(largestWindow, GetWindowSeconds(TW_W1));
-    }
-    if (!disabledWindows[TW_W2]) {
-      largestWindow = std::max(largestWindow, GetWindowSeconds(TW_W2));
-    }
-    if (!disabledWindows[TW_W3]) {
-      largestWindow = std::max(largestWindow, GetWindowSeconds(TW_W3));
-    }
-    if (!disabledWindows[TW_W4]) {
-      largestWindow = std::max(largestWindow, GetWindowSeconds(TW_W4));
-    }
-    if (!disabledWindows[TW_W5]) {
-      largestWindow = std::max(largestWindow, GetWindowSeconds(TW_W5));
-    }
+    const float music_position = player_state_->position_.music_seconds_;
+    const float rate = GAMESTATE->song_options_.GetCurrent().music_rate_;
 
-    // We have to check the unjudged notes that are within the
-    // timing window. Let's find the cutoff point! (lastCheckRow)
-    const float rate = GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
-    const SongPosition songPosition = m_pPlayerState->m_Position;
-    const float musicPosition = songPosition.m_fMusicSeconds +
-                                (songPosition.m_LastBeatUpdate.Ago() * rate);
     // We have to add 1 here, because GetBeatFromElapsedTime() can round down.
-    const int lastCheckRow = BeatToNoteRow(
-        m_Timing->GetBeatFromElapsedTime(
-            musicPosition + (largestWindow * rate)) +
-        1);
+    const int last_check_row =
+        BeatToNoteRow(timing_->GetBeatFromElapsedTime(music_position) + 1);
 
-    // The button being held only counts for the first unjudged
-    // note on a track (== column/arrow direction), so we have to
-    // keep track for which tracks we have already seen an unjudged
-    // note.
-    std::vector<bool> seenTracks(m_NoteData.GetNumTracks(), false);
-
-    for (auto iter = *m_pIterNeedsTapJudging;
-         !iter.IsAtEnd() && iter.Row() <= lastCheckRow; ++iter) {
+    for (auto iter = *iter_needs_tap_judging_;
+         !iter.IsAtEnd() && iter.Row() <= last_check_row; ++iter) {
       TapNote& tn = *iter;
       const int row = iter.Row();
       const int track = iter.Track();
 
+      const float note_position =
+          timing_->GetElapsedTimeFromBeat(NoteRowToBeat(row));
+
+      // Check if we're looking at notes in the future we don't care about.
+      if (note_position > music_position) {
+        break;
+      }
+
+      // Already determined this is held, don't un-mark it.
+      if (tn.result_.held_) {
+        continue;
+      }
+
       // Skip over warp and fake segments
-      if (!m_Timing->IsJudgableAtRow(row)) {
+      if (!timing_->IsJudgableAtRow(row)) {
         continue;
       }
 
       // Held misses only apply to tap notes
-      if (tn.type != TapNoteType_Tap && tn.type != TapNoteType_HoldHead) {
+      if (tn.type_ != TapNoteType_Tap && tn.type_ != TapNoteType_HoldHead) {
         continue;
       }
 
-      const float notePosition =
-          m_Timing->GetElapsedTimeFromBeat(NoteRowToBeat(row));
-      const float offset = std::abs((notePosition - musicPosition) / rate);
-
-      // Skip if we are outside of the largest timing window
-      if (offset > largestWindow) {
+      // Skip notes already judged (e.g. hit notes in a jump).
+      if (!NeedsTapJudging(tn)) {
         continue;
       }
 
-      // Skip the note if there is an earlier note on the same track that still
-      // awaits judgement
-      if (seenTracks[track]) {
-        continue;
+      PlayerNumber pn = player_state_->player_number_;
+      std::vector<GameInput> inputs;
+      GAMESTATE->GetCurrentStyle(pn)->StyleInputToGameInput(track, pn, inputs);
+
+      // Button must have been held continuously since at least the note time
+      // (max time of all inputs mapped to this column).
+      const float secs_since_note = (music_position - note_position) / rate;
+      float max_secs_held = 0.0f;
+      for (const GameInput& gi : inputs) {
+        max_secs_held = std::max(max_secs_held, INPUTMAPPER->GetSecsHeld(gi));
       }
-
-      seenTracks[track] = true;
-
-      if (!tn.result.bHeld) {
-        PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-        std::vector<GameInput> input;
-        GAMESTATE->GetCurrentStyle(pn)->StyleInputToGameInput(track, pn, input);
-
-        tn.result.bHeld =
-            INPUTMAPPER->IsBeingPressed(input, m_pPlayerState->m_mp);
-      }
+      tn.result_.held_ = max_secs_held >= secs_since_note;
     }
   }
 
@@ -1200,37 +1132,37 @@ void Player::Update(float fDeltaTime) {
   {
     // Fast forward to the first that needs hold judging.
     {
-      NoteData::all_tracks_iterator& iter = *m_pIterNeedsHoldJudging;
-      while (!iter.IsAtEnd() && iter.Row() <= iSongRow &&
+      NoteData::all_tracks_iterator& iter = *iter_needs_hold_judging_;
+      while (!iter.IsAtEnd() && iter.Row() <= song_row &&
              !NeedsHoldJudging(*iter)) {
         ++iter;
       }
     }
 
-    std::vector<TrackRowTapNote> vHoldNotesToGradeTogether;
-    int iRowOfLastHoldNote = -1;
-    NoteData::all_tracks_iterator iter = *m_pIterNeedsHoldJudging;  // copy
-    for (; !iter.IsAtEnd() && iter.Row() <= iSongRow; ++iter) {
+    std::vector<TrackRowTapNote> hold_notes_to_grade_together;
+    int row_of_last_hold_note = -1;
+    NoteData::all_tracks_iterator iter = *iter_needs_hold_judging_;  // copy
+    for (; !iter.IsAtEnd() && iter.Row() <= song_row; ++iter) {
       TapNote& tn = *iter;
-      if (tn.type != TapNoteType_HoldHead) {
+      if (tn.type_ != TapNoteType_HoldHead) {
         continue;
       }
 
-      int iTrack = iter.Track();
-      int iRow = iter.Row();
-      TrackRowTapNote trtn = {iTrack, iRow, &tn};
+      int i_track = iter.Track();
+      int i_row = iter.Row();
+      TrackRowTapNote trtn = {i_track, i_row, &tn};
 
       /* All holds must be of the same subType because fLife is handled
        * in different ways depending on the SubType. Handle Rolls one at
        * a time and don't mix with holds. */
-      switch (tn.subType) {
-        DEFAULT_FAIL(tn.subType);
+      switch (tn.sub_type_) {
+        DEFAULT_FAIL(tn.sub_type_);
         case TapNoteSubType_Hold:
           break;
         case TapNoteSubType_Roll: {
           std::vector<TrackRowTapNote> v;
           v.push_back(trtn);
-          UpdateHoldNotes(iSongRow, fDeltaTime, v);
+          UpdateHoldNotes(song_row, delta_time, v);
         }
           continue;  // don't process this below
       }
@@ -1239,23 +1171,23 @@ void Player::Update(float fDeltaTime) {
               break;
       */
 
-      if (iRow != iRowOfLastHoldNote ||
+      if (i_row != row_of_last_hold_note ||
           !JUDGE_HOLD_NOTES_ON_SAME_ROW_TOGETHER) {
-        if (!vHoldNotesToGradeTogether.empty()) {
+        if (!hold_notes_to_grade_together.empty()) {
           // LOG->Trace( ssprintf("UpdateHoldNotes; %i != %i || !judge holds on
           // same row together",iRow,iRowOfLastHoldNote) );
-          UpdateHoldNotes(iSongRow, fDeltaTime, vHoldNotesToGradeTogether);
-          vHoldNotesToGradeTogether.clear();
+          UpdateHoldNotes(song_row, delta_time, hold_notes_to_grade_together);
+          hold_notes_to_grade_together.clear();
         }
       }
-      iRowOfLastHoldNote = iRow;
-      vHoldNotesToGradeTogether.push_back(trtn);
+      row_of_last_hold_note = i_row;
+      hold_notes_to_grade_together.push_back(trtn);
     }
 
-    if (!vHoldNotesToGradeTogether.empty()) {
+    if (!hold_notes_to_grade_together.empty()) {
       // LOG->Trace("UpdateHoldNotes since !vHoldNotesToGradeTogether.empty()");
-      UpdateHoldNotes(iSongRow, fDeltaTime, vHoldNotesToGradeTogether);
-      vHoldNotesToGradeTogether.clear();
+      UpdateHoldNotes(song_row, delta_time, hold_notes_to_grade_together);
+      hold_notes_to_grade_together.clear();
     }
   }
 
@@ -1265,27 +1197,27 @@ void Player::Update(float fDeltaTime) {
     /* We want to send the crossed row message exactly when we cross the
      * row--not .5 before the row. Use a very slow song (around 2 BPM) as a test
      * case: without rounding, autoplay steps early. -glenn */
-    const float fPositionSeconds = m_pPlayerState->m_Position.m_fMusicSeconds -
-                                   PREFSMAN->m_fPadStickSeconds;
-    const float fDisplayedSongBeat =
-        m_pPlayerState->GetDisplayedTiming().GetBeatFromElapsedTime(
-            fPositionSeconds);
-    const int iRowNow = BeatToNoteRowNotRounded(fDisplayedSongBeat);
+    const float position_seconds =
+        player_state_->position_.music_seconds_ - PREFSMAN->pad_stick_seconds_;
+    const float displayed_song_beat =
+        player_state_->GetDisplayedTiming().GetBeatFromElapsedTime(
+            position_seconds);
+    const int row_now = BeatToNoteRowNotRounded(displayed_song_beat);
 
-    if (iRowNow >= 0) {
-      if (GAMESTATE->IsPlayerEnabled(m_pPlayerState)) {
-        if (m_pPlayerState->m_Position.m_bDelay) {
-          if (!m_bDelay) {
-            m_bDelay = true;
+    if (row_now >= 0) {
+      if (GAMESTATE->IsPlayerEnabled(player_state_)) {
+        if (player_state_->position_.delay_) {
+          if (!delay_) {
+            delay_ = true;
           }
         } else {
-          if (m_bDelay) {
-            if (m_pPlayerState->m_PlayerController != PC_HUMAN) {
-              CrossedRows(iRowNow - 1, now);
+          if (delay_) {
+            if (player_state_->player_controller_ != PC_HUMAN) {
+              CrossedRows(row_now - 1, now);
             }
-            m_bDelay = false;
+            delay_ = false;
           }
-          CrossedRows(iRowNow, now);
+          CrossedRows(row_now, now);
         }
       }
     }
@@ -1295,7 +1227,7 @@ void Player::Update(float fDeltaTime) {
   UpdateJudgedRows();
 
   // Check for TapNote misses
-  if (!GAMESTATE->m_bInStepEditor) {
+  if (!GAMESTATE->in_step_editor_) {
     UpdateTapNotesMissedOlderThan(GetMaxStepDistanceSeconds());
   }
   // process transforms that are waiting to be applied
@@ -1305,8 +1237,8 @@ void Player::Update(float fDeltaTime) {
 // Update a group of holds with shared scoring/life. All of these holds will
 // have the same start row.
 void Player::UpdateHoldNotes(
-    int iSongRow, float fDeltaTime, std::vector<TrackRowTapNote>& vTN) {
-  ASSERT(!vTN.empty());
+    int song_row, float delta_time, std::vector<TrackRowTapNote>& v_tn) {
+  ASSERT(!v_tn.empty());
 
   // LOG->Trace("--------------------------------");
   /*
@@ -1314,62 +1246,72 @@ void Player::UpdateHoldNotes(
   LOG->Trace( ssprintf("song row %i, deltaTime = %f",iSongRow,fDeltaTime) );
   */
 
-  int iStartRow = vTN[0].iRow;
-  int iMaxEndRow = INT_MIN;
-  int iFirstTrackWithMaxEndRow = -1;
+  int start_row = v_tn[0].row_;
+  int max_end_row = INT_MIN;
+  int first_track_with_max_end_row = -1;
 
-  TapNoteSubType subType = TapNoteSubType_Invalid;
-  for (const TrackRowTapNote& trtn : vTN) {
-    int iTrack = trtn.iTrack;
-    ASSERT(iStartRow == trtn.iRow);
-    TapNote& tn = *trtn.pTN;
-    int iEndRow = iStartRow + tn.iDuration;
-    if (subType == TapNoteSubType_Invalid) {
-      subType = tn.subType;
+  TapNoteSubType sub_type = TapNoteSubType_Invalid;
+  for (const TrackRowTapNote& trtn : v_tn) {
+    int track = trtn.track_;
+    ASSERT(start_row == trtn.row_);
+    TapNote& tn = *trtn.tn_;
+    int end_row = start_row + tn.duration_;
+    if (sub_type == TapNoteSubType_Invalid) {
+      sub_type = tn.sub_type_;
     }
 
     /* All holds must be of the same subType because fLife is handled
      * in different ways depending on the SubType. */
-    ASSERT(tn.subType == subType);
+    ASSERT(tn.sub_type_ == sub_type);
 
-    if (iEndRow > iMaxEndRow) {
-      iMaxEndRow = iEndRow;
-      iFirstTrackWithMaxEndRow = iTrack;
+    // Routine charts assign each note to a specific player; skip notes
+    // that don't belong to this Player
+    if (tn.pn_ != PLAYER_INVALID && tn.pn_ != player_state_->player_number_) {
+      continue;
+    }
+
+    if (end_row > max_end_row) {
+      max_end_row = end_row;
+      first_track_with_max_end_row = track;
     }
   }
 
-  ASSERT(iFirstTrackWithMaxEndRow != -1);
+  ASSERT(first_track_with_max_end_row != -1);
   // LOG->Trace( ssprintf("start row: %i; max/end row: =
   // %i",iStartRow,iMaxEndRow) ); LOG->Trace( ssprintf("first track with max end
   // row = %i",iFirstTrackWithMaxEndRow) ); LOG->Trace( ssprintf("max end row -
   // start row (in beats) =
   // %f",NoteRowToBeat(iMaxEndRow)-NoteRowToBeat(iStartRow)) );
 
-  for (const TrackRowTapNote& trtn : vTN) {
-    TapNote& tn = *trtn.pTN;
-
+  for (const TrackRowTapNote& trtn : v_tn) {
+    TapNote& tn = *trtn.tn_;
+    // Routine charts assign each note to a specific player; skip notes
+    // that don't belong to this Player
+    if (tn.pn_ != PLAYER_INVALID && tn.pn_ != player_state_->player_number_) {
+      continue;
+    }
     // set hold flags so NoteField can do intelligent drawing
-    tn.HoldResult.bHeld = false;
-    tn.HoldResult.bActive = false;
+    tn.hold_result_.held_ = false;
+    tn.hold_result_.active_ = false;
 
-    int iRow = trtn.iRow;
+    int row = trtn.row_;
     // LOG->Trace( ssprintf("this row: %i",iRow) );
 
     // If the song beat is in the range of this hold:
-    if (iRow <= iSongRow && iRow <= iMaxEndRow) {
+    if (row <= song_row && row <= max_end_row) {
       // LOG->Trace( ssprintf("overlap time before:
       // %f",tn.HoldResult.fOverlappedTime) );
-      tn.HoldResult.fOverlappedTime += fDeltaTime;
+      tn.hold_result_.overlapped_time_ += delta_time;
       // LOG->Trace( ssprintf("overlap time after:
       // %f",tn.HoldResult.fOverlappedTime) );
     } else {
       // LOG->Trace( "overlap time = 0" );
-      tn.HoldResult.fOverlappedTime = 0;
+      tn.hold_result_.overlapped_time_ = 0;
     }
   }
 
-  HoldNoteScore hns = vTN[0].pTN->HoldResult.hns;
-  float fLife = vTN[0].pTN->HoldResult.fLife;
+  HoldNoteScore hns = v_tn[0].tn_->hold_result_.hns_;
+  float life = v_tn[0].tn_->hold_result_.life_;
 
   if (hns != HNS_None)  // if this HoldNote already has a result
   {
@@ -1383,11 +1325,16 @@ void Player::UpdateHoldNotes(
   // %s",HoldNoteScoreToString(hns).c_str()) );
   // LOG->Trace(ssprintf("[Player::UpdateHoldNotes] fLife = %f",fLife));
 
-  bool bSteppedOnHead = true;
-  bool bHeadJudged = true;
-  for (const TrackRowTapNote& trtn : vTN) {
-    TapNote& tn = *trtn.pTN;
-    TapNoteScore tns = tn.result.tns;
+  bool stepped_on_head = true;
+  bool head_judged = true;
+  for (const TrackRowTapNote& trtn : v_tn) {
+    TapNote& tn = *trtn.tn_;
+    TapNoteScore tns = tn.result_.tns_;
+    // Routine charts assign each note to a specific player; skip notes
+    // that don't belong to this Player
+    if (tn.pn_ != PLAYER_INVALID && tn.pn_ != player_state_->player_number_) {
+      continue;
+    }
     // LOG->Trace( ssprintf("[C++] tap note score:
     // %s",StringConversion::ToString(tns).c_str()) );
 
@@ -1398,13 +1345,13 @@ void Player::UpdateHoldNotes(
     // NOTE(teejusb): We want early hits to count as a hit on the hold head
     // otherwise it visually looks weird if you never have a second hit for the
     // arrow.
-    bSteppedOnHead &=
+    stepped_on_head &=
         ((tns != TNS_Miss && tns != TNS_None) ||
-         tn.result.earlyTns !=
+         tn.result_.early_tns_ !=
              TNS_None);  // did they step on the start of this hold?
-    bHeadJudged &=
+    head_judged &=
         (tns != TNS_None ||
-         tn.result.earlyTns !=
+         tn.result_.early_tns_ !=
              TNS_None);  // has this hold really even started yet?
 
     /*
@@ -1416,7 +1363,7 @@ void Player::UpdateHoldNotes(
     */
   }
 
-  bool bInitiatedNote;
+  bool initiated_note;
   if (REQUIRE_STEP_ON_HOLD_HEADS) {
     // XXX HACK: Miniholds (a 64th or 192nd length hold) will not always
     // register as Held, even if you hit the note. This is considered a
@@ -1425,77 +1372,83 @@ void Player::UpdateHoldNotes(
     /*if( iMaxEndRow-iStartRow <= 4 )
             bInitiatedNote = true;
     else*/
-    bInitiatedNote = bSteppedOnHead;
+    initiated_note = stepped_on_head;
   } else {
-    bInitiatedNote = true;
-    bHeadJudged = true;
+    initiated_note = true;
+    head_judged = true;
   }
 
-  bool bIsHoldingButton = true;
-  for (const TrackRowTapNote& trtn : vTN) {
+  bool is_holding_button = true;
+  for (const TrackRowTapNote& trtn : v_tn) {
     /*if this hold is already done, pretend it's always being pressed.
     fixes/masks the phantom hold issue. -FSX*/
     // That interacts badly with !IMMEDIATE_HOLD_LET_GO,
     // causing ALL holds to be judged HNS_Held whether they were or not.
     if (!IMMEDIATE_HOLD_LET_GO ||
-        (iStartRow + trtn.pTN->iDuration) > iSongRow) {
-      int iTrack = trtn.iTrack;
+        (start_row + trtn.tn_->duration_) > song_row) {
+      int track = trtn.track_;
 
       // TODO: Remove use of PlayerNumber.
-      PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
+      PlayerNumber pn = player_state_->player_number_;
 
-      if (m_pPlayerState->m_PlayerController != PC_HUMAN) {
+      if (player_state_->player_controller_ != PC_HUMAN) {
         // TODO: Make the CPU miss sometimes.
-        if (m_pPlayerState->m_PlayerController == PC_AUTOPLAY) {
-          STATSMAN->m_CurStageStats.m_bUsedAutoplay = true;
-          if (m_pPlayerStageStats != nullptr) {
-            m_pPlayerStageStats->m_bDisqualified = true;
+        if (player_state_->player_controller_ == PC_AUTOPLAY) {
+          STATSMAN->cur_stage_stats_.used_autoplay_ = true;
+          if (player_stage_stats_ != nullptr) {
+            player_stage_stats_->disqualified_ = true;
           }
         }
       } else {
-        std::vector<GameInput> GameI;
-        GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-            ->StyleInputToGameInput(iTrack, pn, GameI);
+        std::vector<GameInput> game_i;
+        GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+            ->StyleInputToGameInput(track, pn, game_i);
 
-        bIsHoldingButton &=
-            INPUTMAPPER->IsBeingPressed(GameI, m_pPlayerState->m_mp);
+        is_holding_button &= INPUTMAPPER->IsBeingPressed(game_i);
       }
     }
   }
 
-  if (bInitiatedNote && fLife != 0 && bHeadJudged) {
+  if (initiated_note && life != 0 && head_judged) {
     // LOG->Trace("[Player::UpdateHoldNotes] initiated note, fLife != 0");
     /* This hold note is not judged and we stepped on its head.
      * Update iLastHeldRow. Do this even if we're a little beyond the end
      * of the hold note, to make sure iLastHeldRow is clamped to iEndRow
      * if the hold note is held all the way. */
-    for (const TrackRowTapNote& trtn : vTN) {
-      TapNote& tn = *trtn.pTN;
-      int iEndRow = iStartRow + tn.iDuration;
-
+    for (const TrackRowTapNote& trtn : v_tn) {
+      TapNote& tn = *trtn.tn_;
+      int end_row = start_row + tn.duration_;
+      // Routine charts assign each note to a specific player; skip notes
+      // that don't belong to this Player
+      if (tn.pn_ != PLAYER_INVALID && tn.pn_ != player_state_->player_number_) {
+        continue;
+      }
       // LOG->Trace(ssprintf("trying for min between iSongRow (%i) and iEndRow
       // (%i) (duration %i)",iSongRow,iEndRow,tn.iDuration));
-      tn.HoldResult.iLastHeldRow = std::min(iSongRow, iEndRow);
+      tn.hold_result_.last_held_row_ = std::min(song_row, end_row);
     }
   }
 
   // If the song beat is in the range of this hold:
-  if (iStartRow <= iSongRow && iStartRow <= iMaxEndRow && bHeadJudged) {
-    switch (subType) {
+  if (start_row <= song_row && start_row <= max_end_row && head_judged) {
+    switch (sub_type) {
       case TapNoteSubType_Hold:
-        for (const TrackRowTapNote& trtn : vTN) {
-          TapNote& tn = *trtn.pTN;
-
+        for (const TrackRowTapNote& trtn : v_tn) {
+          TapNote& tn = *trtn.tn_;
+          if (tn.pn_ != PLAYER_INVALID &&
+              tn.pn_ != player_state_->player_number_) {
+            continue;
+          }
           // set hold flag so NoteField can do intelligent drawing
-          tn.HoldResult.bHeld = bIsHoldingButton && bInitiatedNote;
-          tn.HoldResult.bActive = bInitiatedNote;
+          tn.hold_result_.held_ = is_holding_button && initiated_note;
+          tn.hold_result_.active_ = initiated_note;
         }
 
-        if (bInitiatedNote && bIsHoldingButton) {
+        if (initiated_note && is_holding_button) {
           // LOG->Trace("bInitiatedNote && bIsHoldingButton; Increasing hold
           // life to MAX_HOLD_LIFE");
           //  Increase life
-          fLife = MAX_HOLD_LIFE;  // was 1 -aj
+          life = MAX_HOLD_LIFE;  // was 1 -aj
         } else {
           /*
           LOG->Trace("Checklist:");
@@ -1510,48 +1463,52 @@ void Player::UpdateHoldNotes(
                   LOG->Trace("[ ] Holding Button");
           */
 
-          TimingWindow window = m_bTickHolds ? TW_Checkpoint : TW_Hold;
+          TimingWindow window = tick_holds_ ? TW_Checkpoint : TW_Hold;
           // LOG->Trace("fLife before minus: %f",fLife);
-          fLife -= fDeltaTime / GetWindowSeconds(window);
+          life -= delta_time / GetWindowSeconds(window);
           // LOG->Trace("fLife before clamp: %f",fLife);
-          fLife = std::max(0.0f, fLife);
+          life = std::max(0.0f, life);
           // LOG->Trace("fLife after: %f",fLife);
         }
         break;
       case TapNoteSubType_Roll:
-        for (const TrackRowTapNote& trtn : vTN) {
-          TapNote& tn = *trtn.pTN;
-          tn.HoldResult.bHeld = true;
-          tn.HoldResult.bActive = bInitiatedNote;
+        for (const TrackRowTapNote& trtn : v_tn) {
+          TapNote& tn = *trtn.tn_;
+          if (tn.pn_ != PLAYER_INVALID &&
+              tn.pn_ != player_state_->player_number_) {
+            continue;
+          }
+          tn.hold_result_.held_ = true;
+          tn.hold_result_.active_ = initiated_note;
         }
 
         // give positive life in Step(), not here.
 
         // Decrease life
-        fLife -= fDeltaTime / GetWindowSeconds(TW_Roll);
-        fLife = std::max(fLife, 0.0f);  // clamp
+        life -= delta_time / GetWindowSeconds(TW_Roll);
+        life = std::max(life, 0.0f);  // clamp
         break;
       /*
       case TapNoteSubType_Mine:
               break;
       */
       default:
-        FAIL_M(ssprintf("Invalid tap note subtype: %i", subType));
+        FAIL_M(ssprintf("Invalid tap note subtype: %i", sub_type));
     }
   }
 
   // TODO: Cap the active time passed to the score keeper to the actual start
   // time and end time of the hold.
-  if (vTN[0].pTN->HoldResult.bActive) {
-    float fSecondsActiveSinceLastUpdate =
-        fDeltaTime * GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
-    if (m_pPrimaryScoreKeeper) {
-      m_pPrimaryScoreKeeper->HandleHoldActiveSeconds(
-          fSecondsActiveSinceLastUpdate);
+  if (v_tn[0].tn_->hold_result_.active_) {
+    float seconds_active_since_last_update =
+        delta_time * GAMESTATE->song_options_.GetCurrent().music_rate_;
+    if (primary_score_keeper_) {
+      primary_score_keeper_->HandleHoldActiveSeconds(
+          seconds_active_since_last_update);
     }
-    if (m_pSecondaryScoreKeeper) {
-      m_pSecondaryScoreKeeper->HandleHoldActiveSeconds(
-          fSecondsActiveSinceLastUpdate);
+    if (secondary_score_keeper_) {
+      secondary_score_keeper_->HandleHoldActiveSeconds(
+          seconds_active_since_last_update);
     }
   }
 
@@ -1559,8 +1516,8 @@ void Player::UpdateHoldNotes(
   /* Why? If you never step on the head, then it will be left as HNS_None,
    * which doesn't seem correct. */
   if (IMMEDIATE_HOLD_LET_GO) {
-    if (bInitiatedNote && fLife == 0 &&
-        bHeadJudged)  // the player has not pressed the button for a long time!
+    if (initiated_note && life == 0 &&
+        head_judged)  // the player has not pressed the button for a long time!
     {
       // LOG->Trace("LetGo from life == 0 (did initiate hold)");
       hns = HNS_LetGo;
@@ -1568,20 +1525,20 @@ void Player::UpdateHoldNotes(
   }
 
   // score hold notes that have passed
-  if (iSongRow >= iMaxEndRow && bHeadJudged) {
-    bool bLetGoOfHoldNote = false;
+  if (song_row >= max_end_row && head_judged) {
+    bool let_go_of_hold_note = false;
 
     /* Score rolls that end with fLife == 0 as LetGo, even if
      * m_bTickHolds is on. Rolls don't have iCheckpointsMissed set, so,
      * unless we check Life == 0, rolls would always be scored as Held. */
-    bool bAllowHoldCheckpoints;
-    switch (subType) {
-      DEFAULT_FAIL(subType);
+    bool allow_hold_checkpoints;
+    switch (sub_type) {
+      DEFAULT_FAIL(sub_type);
       case TapNoteSubType_Hold:
-        bAllowHoldCheckpoints = true;
+        allow_hold_checkpoints = true;
         break;
       case TapNoteSubType_Roll:
-        bAllowHoldCheckpoints = false;
+        allow_hold_checkpoints = false;
         break;
         /*
         case TapNoteSubType_Mine:
@@ -1590,20 +1547,24 @@ void Player::UpdateHoldNotes(
         */
     }
 
-    if (m_bTickHolds && bAllowHoldCheckpoints) {
+    if (tick_holds_ && allow_hold_checkpoints) {
       // LOG->Trace("(hold checkpoints are allowed and enabled.)");
-      int iCheckpointsHit = 0;
-      int iCheckpointsMissed = 0;
-      for (const TrackRowTapNote& v : vTN) {
-        iCheckpointsHit += v.pTN->HoldResult.iCheckpointsHit;
-        iCheckpointsMissed += v.pTN->HoldResult.iCheckpointsMissed;
+      int checkpoints_hit = 0;
+      int checkpoints_missed = 0;
+      for (const TrackRowTapNote& v : v_tn) {
+        if (v.tn_->pn_ != PLAYER_INVALID &&
+            v.tn_->pn_ != player_state_->player_number_) {
+          continue;
+        }
+        checkpoints_hit += v.tn_->hold_result_.checkpoints_hit_;
+        checkpoints_missed += v.tn_->hold_result_.checkpoints_missed_;
       }
-      bLetGoOfHoldNote = iCheckpointsMissed > 0 || iCheckpointsHit == 0;
+      let_go_of_hold_note = checkpoints_missed > 0 || checkpoints_hit == 0;
 
       // TRICKY: If the hold is so short that it has no checkpoints,
       // then mark it as Held if the head was stepped on.
-      if (iCheckpointsHit == 0 && iCheckpointsMissed == 0) {
-        bLetGoOfHoldNote = !bSteppedOnHead;
+      if (checkpoints_hit == 0 && checkpoints_missed == 0) {
+        let_go_of_hold_note = !stepped_on_head;
       }
 
       /*
@@ -1614,7 +1575,7 @@ void Player::UpdateHoldNotes(
       */
     } else {
       // LOG->Trace("(hold checkpoints disabled.)");
-      bLetGoOfHoldNote = fLife == 0;
+      let_go_of_hold_note = life == 0;
       /*
       if(bLetGoOfHoldNote)
               LOG->Trace("let go of hold note, life is 0");
@@ -1623,19 +1584,23 @@ void Player::UpdateHoldNotes(
       */
     }
 
-    if (bInitiatedNote) {
-      if (!bLetGoOfHoldNote) {
+    if (initiated_note) {
+      if (!let_go_of_hold_note) {
         // LOG->Trace("initiated note and didn't let go");
-        fLife = 1;  // xxx: should be MAX_HOLD_LIFE instead? -aj
+        life = 1;  // xxx: should be MAX_HOLD_LIFE instead? -aj
         hns = HNS_Held;
-        bool bBright = m_pPlayerStageStats &&
-                       m_pPlayerStageStats->m_iCurCombo >
-                           (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD;
-        if (m_pNoteField) {
-          for (const TrackRowTapNote& trtn : vTN) {
-            int iTrack = trtn.iTrack;
-            m_pNoteField->DidHoldNote(
-                iTrack, HNS_Held, bBright);  // bright ghost flash
+        bool bright = player_stage_stats_ &&
+                      player_stage_stats_->cur_combo_ >
+                          (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD;
+        if (note_field_) {
+          for (const TrackRowTapNote& trtn : v_tn) {
+            if (trtn.tn_->pn_ != PLAYER_INVALID &&
+                trtn.tn_->pn_ != player_state_->player_number_) {
+              continue;
+            }
+            int track = trtn.track_;
+            note_field_->DidHoldNote(
+                track, HNS_Held, bright);  // bright ghost flash
           }
         }
       }
@@ -1650,30 +1615,36 @@ void Player::UpdateHoldNotes(
     }
   }
 
-  float fLifeFraction = fLife / MAX_HOLD_LIFE;
+  float life_fraction = life / MAX_HOLD_LIFE;
 
-  for (const TrackRowTapNote& trtn : vTN) {
-    TapNote& tn = *trtn.pTN;
-    tn.HoldResult.fLife = fLife;
-    tn.HoldResult.hns = hns;
+  for (const TrackRowTapNote& trtn : v_tn) {
+    TapNote& tn = *trtn.tn_;
+    // Routine charts assign each note to a specific player; skip notes
+    // that don't belong to this Player
+    if (tn.pn_ != PLAYER_INVALID && tn.pn_ != player_state_->player_number_) {
+      continue;
+    }
+    tn.hold_result_.life_ = life;
+    tn.hold_result_.hns_ = hns;
     // Stop the playing keysound for the hold note.
     // I think this causes crashes too. -aj
     // This can still crash. I think it expects a full game and quit before the
     // preference works: otherwise, it causes problems on holds. At least, that
     // hapened on my Mac. -wolfman2000
 
-    Preference<float>* pVolume =
+    Preference<float>* volume =
         Preference<float>::GetPreferenceByName("SoundVolume");
-    if (pVolume != nullptr) {
-      float fVol = pVolume->Get();
+    if (volume != nullptr) {
+      float vol = volume->Get();
 
-      if (tn.iKeysoundIndex >= 0 &&
-          tn.iKeysoundIndex < (int)m_vKeysounds.size()) {
+      if (tn.keysound_index_ >= 0 &&
+          tn.keysound_index_ < (int)keysounds_.size()) {
         float factor =
-            (tn.subType == TapNoteSubType_Roll ? 2.0f * fLifeFraction
-                                               : 10.0f * fLifeFraction - 8.5f);
-        m_vKeysounds[tn.iKeysoundIndex].SetProperty(
-            "Volume", std::max(0.0f, std::min(1.0f, factor)) * fVol);
+            (tn.sub_type_ == TapNoteSubType_Roll
+                 ? 2.0f * life_fraction
+                 : 10.0f * life_fraction - 8.5f);
+        keysounds_[tn.keysound_index_].SetProperty(
+            "Volume", std::max(0.0f, std::min(1.0f, factor)) * vol);
       }
     }
   }
@@ -1684,8 +1655,13 @@ void Player::UpdateHoldNotes(
 
   if (hns != HNS_None) {
     // LOG->Trace("tap note scoring time.");
-    TapNote& tn = *vTN[0].pTN;
-    SetHoldJudgment(tn, iFirstTrackWithMaxEndRow);
+    TapNote& tn = *v_tn[0].tn_;
+    // Routine charts assign each note to a specific player; skip notes
+    // that don't belong to this Player
+    if (tn.pn_ != PLAYER_INVALID && tn.pn_ != player_state_->player_number_) {
+      return;
+    }
+    SetHoldJudgment(tn, first_track_with_max_end_row);
     HandleHoldScore(tn);
     // LOG->Trace("hold result =
     // %s",StringConversion::ToString(tn.HoldResult.hns).c_str());
@@ -1694,77 +1670,77 @@ void Player::UpdateHoldNotes(
 }
 
 void Player::ApplyWaitingTransforms() {
-  for (unsigned j = 0; j < m_pPlayerState->m_ModsToApply.size(); j++) {
-    const Attack& mod = m_pPlayerState->m_ModsToApply[j];
+  for (unsigned j = 0; j < player_state_->mods_to_apply_.size(); j++) {
+    const Attack& mod = player_state_->mods_to_apply_[j];
     PlayerOptions po;
     // if re-adding noteskin changes, blank out po.m_sNoteSkin. -aj
-    po.FromString(mod.sModifiers);
+    po.FromString(mod.modifiers_);
 
-    float fStartBeat, fEndBeat;
+    float start_beat, end_beat;
     mod.GetRealtimeAttackBeats(
-        GAMESTATE->m_pCurSong, m_pPlayerState, fStartBeat, fEndBeat);
-    fEndBeat = std::min(fEndBeat, m_NoteData.GetLastBeat());
+        GAMESTATE->cur_song_, player_state_, start_beat, end_beat);
+    end_beat = std::min(end_beat, note_data_.GetLastBeat());
 
     LOG->Trace(
-        "Applying transform '%s' from %f to %f to '%s'", mod.sModifiers.c_str(),
-        fStartBeat, fEndBeat,
-        GAMESTATE->m_pCurSong->GetTranslitMainTitle().c_str());
+        "Applying transform '%s' from %f to %f to '%s'", mod.modifiers_.c_str(),
+        start_beat, end_beat,
+        GAMESTATE->cur_song_->GetTranslitMainTitle().c_str());
 
     // if re-adding noteskin changes, this is one place to edit -aj
 
     NoteDataUtil::TransformNoteData(
-        m_NoteData, *m_Timing, po,
-        GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-            ->m_StepsType,
-        BeatToNoteRow(fStartBeat), BeatToNoteRow(fEndBeat));
+        note_data_, *timing_, po,
+        GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+            ->steps_type_,
+        BeatToNoteRow(start_beat), BeatToNoteRow(end_beat));
   }
-  m_pPlayerState->m_ModsToApply.clear();
+  player_state_->mods_to_apply_.clear();
 }
 
 void Player::DrawPrimitives() {
   // TODO: Remove use of PlayerNumber.
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
+  PlayerNumber pn = player_state_->player_number_;
 
   // May have both players in doubles (for battle play); only draw primary
   // player.
-  if (GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-              ->m_StyleType == StyleType_OnePlayerTwoSides &&
+  if (GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+              ->style_type_ == StyleType_OnePlayerTwoSides &&
       pn != GAMESTATE->GetMasterPlayerNumber()) {
     return;
   }
 
-  bool draw_notefield = m_pNoteField && !IsOniDead();
+  bool draw_notefield = note_field_ && !IsOniDead();
 
   const PlayerOptions& curr_options =
-      m_pPlayerState->m_PlayerOptions.GetCurrent();
-  float tilt = curr_options.m_fPerspectiveTilt;
-  float skew = curr_options.m_fSkew;
-  float mini = curr_options.m_fEffects[PlayerOptions::EFFECT_MINI];
+      player_state_->player_options_.GetCurrent();
+  float tilt = curr_options.perspective_tilt_;
+  float skew = curr_options.skew_;
+  float mini = curr_options.effects_[PlayerOptions::EFFECT_MINI];
   float center_y =
       GetY() + (GRAY_ARROWS_Y_STANDARD + GRAY_ARROWS_Y_REVERSE) / 2;
   bool reverse = curr_options.GetReversePercentForColumn(0) > .5;
 
-  if (m_drawing_notefield_board) {
+  if (drawing_notefield_board_) {
     // Ask the Notefield to draw its board primitive before everything else
     // so that things drawn under the field aren't behind the opaque board.
     // -Kyz
     if (draw_notefield) {
       PlayerNoteFieldPositioner poser(
           this, GetX(), tilt, skew, mini, center_y, reverse);
-      m_pNoteField->DrawBoardPrimitive();
+      note_field_->DrawBoardPrimitive();
     }
     return;
   }
 
   // Draw these below everything else.
-  if (COMBO_UNDER_FIELD && curr_options.m_fBlind == 0) {
-    if (m_sprCombo) {
-      m_sprCombo->Draw();
+  if (COMBO_UNDER_FIELD && curr_options.blind_ == 0) {
+    if (spr_combo_) {
+      spr_combo_->Draw();
     }
   }
 
-  if (m_pAttackDisplay) {
-    m_pAttackDisplay->Draw();
+  if (attack_display_) {
+    attack_display_->Draw();
   }
 
   if (TAP_JUDGMENTS_UNDER_FIELD) {
@@ -1778,13 +1754,13 @@ void Player::DrawPrimitives() {
   if (draw_notefield) {
     PlayerNoteFieldPositioner poser(
         this, GetX(), tilt, skew, mini, center_y, reverse);
-    m_pNoteField->Draw();
+    note_field_->Draw();
   }
 
   // m_pNoteField->m_sprBoard->GetVisible()
-  if (!COMBO_UNDER_FIELD && curr_options.m_fBlind == 0) {
-    if (m_sprCombo) {
-      m_sprCombo->Draw();
+  if (!COMBO_UNDER_FIELD && curr_options.blind_ == 0) {
+    if (spr_combo_) {
+      spr_combo_->Draw();
     }
   }
 
@@ -1811,18 +1787,18 @@ void Player::PopPlayerMatrix() {
 }
 
 void Player::DrawNoteFieldBoard() {
-  m_drawing_notefield_board = true;
+  drawing_notefield_board_ = true;
   Draw();
-  m_drawing_notefield_board = false;
+  drawing_notefield_board_ = false;
 }
 
 Player::PlayerNoteFieldPositioner::PlayerNoteFieldPositioner(
     Player* p, float x, float tilt, float skew, float mini, float center_y,
     bool reverse)
-    : player(p) {
-  player->PushPlayerMatrix(x, skew, center_y);
+    : player_(p) {
+  player_->PushPlayerMatrix(x, skew, center_y);
   float reverse_mult = (reverse ? -1 : 1);
-  original_y = player->m_pNoteField->GetY();
+  original_y_ = player_->note_field_->GetY();
   float tilt_degrees = SCALE(tilt, -1.f, +1.f, +30, -30) * reverse_mult;
   float zoom = SCALE(mini, 0.f, 1.f, 1.f, .5f);
   // Something strange going on here.  Notice that the range for tilt's
@@ -1831,55 +1807,55 @@ Player::PlayerNoteFieldPositioner::PlayerNoteFieldPositioner(
   // -Kyz
   if (tilt > 0) {
     zoom *= SCALE(tilt, 0.f, 1.f, 1.f, 0.9f);
-    y_offset = SCALE(tilt, 0.f, 1.f, 0.f, -45.f) * reverse_mult;
+    y_offset_ = SCALE(tilt, 0.f, 1.f, 0.f, -45.f) * reverse_mult;
   } else {
     zoom *= SCALE(tilt, 0.f, -1.f, 1.f, 0.9f);
-    y_offset = SCALE(tilt, 0.f, -1.f, 0.f, -20.f) * reverse_mult;
+    y_offset_ = SCALE(tilt, 0.f, -1.f, 0.f, -20.f) * reverse_mult;
   }
-  player->m_pNoteField->SetY(original_y + y_offset);
-  if (player->m_oitg_zoom_mode) {
-    player->m_pNoteField->SetZoomX(zoom);
-    player->m_pNoteField->SetZoomY(zoom);
+  player_->note_field_->SetY(original_y_ + y_offset_);
+  if (player_->oitg_zoom_mode_) {
+    player_->note_field_->SetZoomX(zoom);
+    player_->note_field_->SetZoomY(zoom);
   } else {
-    player->m_pNoteField->SetZoom(zoom);
+    player_->note_field_->SetZoom(zoom);
   }
-  player->m_pNoteField->SetRotationX(tilt_degrees);
+  player_->note_field_->SetRotationX(tilt_degrees);
 }
 
 Player::PlayerNoteFieldPositioner::~PlayerNoteFieldPositioner() {
-  player->m_pNoteField->SetY(original_y);
-  player->PopPlayerMatrix();
+  player_->note_field_->SetY(original_y_);
+  player_->PopPlayerMatrix();
 }
 
 void Player::DrawTapJudgments() {
-  if (m_pPlayerState->m_PlayerOptions.GetCurrent().m_fBlind > 0) {
+  if (player_state_->player_options_.GetCurrent().blind_ > 0) {
     return;
   }
 
-  if (m_sprJudgment) {
-    m_sprJudgment->Draw();
+  if (spr_judgment_) {
+    spr_judgment_->Draw();
   }
 }
 
 void Player::DrawHoldJudgments() {
-  if (m_pPlayerState->m_PlayerOptions.GetCurrent().m_fBlind > 0) {
+  if (player_state_->player_options_.GetCurrent().blind_ > 0) {
     return;
   }
 
-  for (int c = 0; c < m_NoteData.GetNumTracks(); c++) {
-    if (m_vpHoldJudgment[c]) {
-      m_vpHoldJudgment[c]->Draw();
+  for (int c = 0; c < note_data_.GetNumTracks(); c++) {
+    if (hold_judgment_[c]) {
+      hold_judgment_[c]->Draw();
     }
   }
 }
 
 void Player::ChangeLife(TapNoteScore tns) {
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-  if (m_pLifeMeter) {
-    m_pLifeMeter->ChangeLife(tns);
+  PlayerNumber pn = player_state_->player_number_;
+  if (life_meter_) {
+    life_meter_->ChangeLife(tns);
   }
-  if (m_pCombinedLifeMeter) {
-    m_pCombinedLifeMeter->ChangeLife(pn, tns);
+  if (combined_life_meter_) {
+    combined_life_meter_->ChangeLife(pn, tns);
   }
 
   ChangeLifeRecord();
@@ -1889,21 +1865,21 @@ void Player::ChangeLife(TapNoteScore tns) {
     case TNS_Miss:
     case TNS_CheckpointMiss:
     case TNS_HitMine:
-      ++m_pPlayerState->m_iTapsMissedSinceLastHasteUpdate;
+      ++player_state_->taps_missed_since_last_haste_update_;
       break;
     default:
-      ++m_pPlayerState->m_iTapsHitSinceLastHasteUpdate;
+      ++player_state_->taps_hit_since_last_haste_update_;
       break;
   }
 }
 
 void Player::ChangeLife(HoldNoteScore hns, TapNoteScore tns) {
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-  if (m_pLifeMeter) {
-    m_pLifeMeter->ChangeLife(hns, tns);
+  PlayerNumber pn = player_state_->player_number_;
+  if (life_meter_) {
+    life_meter_->ChangeLife(hns, tns);
   }
-  if (m_pCombinedLifeMeter) {
-    m_pCombinedLifeMeter->ChangeLife(pn, hns, tns);
+  if (combined_life_meter_) {
+    combined_life_meter_->ChangeLife(pn, hns, tns);
   }
 
   ChangeLifeRecord();
@@ -1915,12 +1891,12 @@ void Player::ChangeLife(float delta) {
   // change) to the time of this change, instead of the sharp change that
   // actually occurred. -Kyz
   ChangeLifeRecord();
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-  if (m_pLifeMeter) {
-    m_pLifeMeter->ChangeLife(delta);
+  PlayerNumber pn = player_state_->player_number_;
+  if (life_meter_) {
+    life_meter_->ChangeLife(delta);
   }
-  if (m_pCombinedLifeMeter) {
-    m_pCombinedLifeMeter->ChangeLife(pn, delta);
+  if (combined_life_meter_) {
+    combined_life_meter_->ChangeLife(pn, delta);
   }
   ChangeLifeRecord();
 }
@@ -1931,68 +1907,69 @@ void Player::SetLife(float value) {
   // change) to the time of this change, instead of the sharp change that
   // actually occurred. -Kyz
   ChangeLifeRecord();
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-  if (m_pLifeMeter) {
-    m_pLifeMeter->SetLife(value);
+  PlayerNumber pn = player_state_->player_number_;
+  if (life_meter_) {
+    life_meter_->SetLife(value);
   }
-  if (m_pCombinedLifeMeter) {
-    m_pCombinedLifeMeter->SetLife(pn, value);
+  if (combined_life_meter_) {
+    combined_life_meter_->SetLife(pn, value);
   }
   ChangeLifeRecord();
 }
 
 void Player::ChangeLifeRecord() {
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-  float fLife = -1;
-  if (m_pLifeMeter) {
-    fLife = m_pLifeMeter->GetLife();
-  } else if (m_pCombinedLifeMeter) {
-    fLife = GAMESTATE->m_fTugLifePercentP1;
+  PlayerNumber pn = player_state_->player_number_;
+  float life = -1;
+  if (life_meter_) {
+    life = life_meter_->GetLife();
+  } else if (combined_life_meter_) {
+    life = GAMESTATE->tug_life_percent_p1_;
     if (pn == PLAYER_2) {
-      fLife = 1.0f - fLife;
+      life = 1.0f - life;
     }
   }
-  if (fLife != -1) {
-    if (m_pPlayerStageStats) {
-      m_pPlayerStageStats->SetLifeRecordAt(
-          fLife, STATSMAN->m_CurStageStats.m_fStepsSeconds);
+  if (life != -1) {
+    if (player_stage_stats_) {
+      player_stage_stats_->SetLifeRecordAt(
+          life, STATSMAN->cur_stage_stats_.steps_seconds_);
     }
   }
 }
 
 int Player::GetClosestNoteDirectional(
-    int col, int iStartRow, int iEndRow, bool bAllowGraded,
-    bool bForward) const {
+    int col, int start_row, int end_row, bool allow_graded,
+    bool forward) const {
   NoteData::const_iterator begin, end;
-  m_NoteData.GetTapNoteRange(col, iStartRow, iEndRow, begin, end);
+  note_data_.GetTapNoteRange(col, start_row, end_row, begin, end);
 
-  if (!bForward) {
+  if (!forward) {
     swap(begin, end);
   }
 
   while (begin != end) {
-    if (!bForward) {
+    if (!forward) {
       --begin;
     }
 
     // Is this the row we want?
     do {
       const TapNote& tn = begin->second;
-      if (!m_Timing->IsJudgableAtRow(begin->first)) {
+      if (!timing_->IsJudgableAtRow(begin->first)) {
         break;
       }
       // unsure if autoKeysounds should be excluded. -Wolfman2000
-      if (tn.type == TapNoteType_Empty || tn.type == TapNoteType_AutoKeysound) {
+      if (tn.type_ == TapNoteType_Empty ||
+          tn.type_ == TapNoteType_AutoKeysound) {
         break;
       }
-      if (!bAllowGraded && tn.result.tns != TNS_None) {
+      if (!allow_graded && tn.result_.tns_ != TNS_None) {
         break;
       }
 
       return begin->first;
     } while (0);
 
-    if (bForward) {
+    if (forward) {
       ++begin;
     }
   }
@@ -2002,288 +1979,225 @@ int Player::GetClosestNoteDirectional(
 
 // Find the closest note to fBeat.
 int Player::GetClosestNote(
-    int col, int iNoteRow, int iMaxRowsAhead, int iMaxRowsBehind,
-    bool bAllowGraded) const {
+    int col, int note_row, int max_rows_ahead, int max_rows_behind,
+    bool allow_graded) const {
   // Start at iIndexStartLookingAt and search outward.
-  int iNextIndex = GetClosestNoteDirectional(
-      col, iNoteRow, iNoteRow + iMaxRowsAhead, bAllowGraded, true);
-  int iPrevIndex = GetClosestNoteDirectional(
-      col, iNoteRow - iMaxRowsBehind, iNoteRow, bAllowGraded, false);
+  int next_index = GetClosestNoteDirectional(
+      col, note_row, note_row + max_rows_ahead, allow_graded, true);
+  int prev_index = GetClosestNoteDirectional(
+      col, note_row - max_rows_behind, note_row, allow_graded, false);
 
-  if (iNextIndex == -1 && iPrevIndex == -1) {
+  if (next_index == -1 && prev_index == -1) {
     return -1;
   }
-  if (iNextIndex == -1) {
-    return iPrevIndex;
+  if (next_index == -1) {
+    return prev_index;
   }
-  if (iPrevIndex == -1) {
-    return iNextIndex;
+  if (prev_index == -1) {
+    return next_index;
   }
 
   /* Figure out which row is closer. */
-  if (std::abs(iNoteRow - iNextIndex) > std::abs(iNoteRow - iPrevIndex)) {
-    return iPrevIndex;
+  if (std::abs(note_row - next_index) > std::abs(note_row - prev_index)) {
+    return prev_index;
   } else {
-    return iNextIndex;
-  }
-}
-
-int Player::GetClosestNonEmptyRowDirectional(
-    int iStartRow, int iEndRow, bool /* bAllowGraded */, bool bForward) const {
-  if (bForward) {
-    NoteData::all_tracks_iterator iter =
-        m_NoteData.GetTapNoteRangeAllTracks(iStartRow, iEndRow);
-
-    while (!iter.IsAtEnd()) {
-      if (NoteDataWithScoring::IsRowCompletelyJudged(m_NoteData, iter.Row())) {
-        ++iter;
-        continue;
-      }
-      if (!m_Timing->IsJudgableAtRow(iter.Row())) {
-        ++iter;
-        continue;
-      }
-      return iter.Row();
-    }
-  } else {
-    NoteData::all_tracks_reverse_iterator iter =
-        m_NoteData.GetTapNoteRangeAllTracksReverse(iStartRow, iEndRow);
-
-    while (!iter.IsAtEnd()) {
-      if (NoteDataWithScoring::IsRowCompletelyJudged(m_NoteData, iter.Row())) {
-        ++iter;
-        continue;
-      }
-      return iter.Row();
-    }
-  }
-
-  return -1;
-}
-
-// Find the closest note to fBeat.
-int Player::GetClosestNonEmptyRow(
-    int iNoteRow, int iMaxRowsAhead, int iMaxRowsBehind,
-    bool bAllowGraded) const {
-  // Start at iIndexStartLookingAt and search outward.
-  int iNextRow = GetClosestNonEmptyRowDirectional(
-      iNoteRow, iNoteRow + iMaxRowsAhead, bAllowGraded, true);
-  int iPrevRow = GetClosestNonEmptyRowDirectional(
-      iNoteRow - iMaxRowsBehind, iNoteRow, bAllowGraded, false);
-
-  if (iNextRow == -1 && iPrevRow == -1) {
-    return -1;
-  }
-  if (iNextRow == -1) {
-    return iPrevRow;
-  }
-  if (iPrevRow == -1) {
-    return iNextRow;
-  }
-
-  // Get the current time, previous time, and next time.
-  float fNoteTime = m_pPlayerState->m_Position.m_fMusicSeconds;
-  float fNextTime = m_Timing->GetElapsedTimeFromBeat(NoteRowToBeat(iNextRow));
-  float fPrevTime = m_Timing->GetElapsedTimeFromBeat(NoteRowToBeat(iPrevRow));
-
-  /* Figure out which row is closer. */
-  if (std::abs(fNoteTime - fNextTime) > std::abs(fNoteTime - fPrevTime)) {
-    return iPrevRow;
-  } else {
-    return iNextRow;
+    return next_index;
   }
 }
 
 bool Player::IsOniDead() const {
   // If we're playing on oni and we've died, do nothing.
-  return m_pPlayerState->m_PlayerOptions.GetStage().m_LifeType ==
+  return player_state_->player_options_.GetStage().life_type_ ==
              LifeType_Battery &&
-         m_pPlayerStageStats && m_pPlayerStageStats->m_bFailed;
+         player_stage_stats_ && player_stage_stats_->failed_;
 }
 
 void Player::DoTapScoreNone() {
   Message msg("ScoreNone");
   MESSAGEMAN->Broadcast(msg);
 
-  const unsigned int iOldCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurCombo : 0;
-  const unsigned int iOldMissCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurMissCombo : 0;
+  const unsigned int old_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_combo_ : 0;
+  const unsigned int old_miss_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_miss_combo_ : 0;
 
   /* The only real way to tell if a mine has been scored is if it has
    * disappeared but this only works for hit mines so update the scores for
    * avoided mines here. */
-  if (m_pPrimaryScoreKeeper) {
-    m_pPrimaryScoreKeeper->HandleTapScoreNone();
+  if (primary_score_keeper_) {
+    primary_score_keeper_->HandleTapScoreNone();
   }
-  if (m_pSecondaryScoreKeeper) {
-    m_pSecondaryScoreKeeper->HandleTapScoreNone();
+  if (secondary_score_keeper_) {
+    secondary_score_keeper_->HandleTapScoreNone();
   }
 
-  SendComboMessages(iOldCombo, iOldMissCombo);
+  SendComboMessages(old_combo, old_miss_combo);
 
-  if (m_pLifeMeter) {
-    m_pLifeMeter->HandleTapScoreNone();
+  if (life_meter_) {
+    life_meter_->HandleTapScoreNone();
   }
   // TODO: Remove use of PlayerNumber
   PlayerNumber pn = PLAYER_INVALID;
-  if (m_pCombinedLifeMeter) {
-    m_pCombinedLifeMeter->HandleTapScoreNone(pn);
+  if (combined_life_meter_) {
+    combined_life_meter_->HandleTapScoreNone(pn);
   }
 
   if (PENALIZE_TAP_SCORE_NONE) {
     SetJudgment(
-        BeatToNoteRow(m_pPlayerState->m_Position.m_fSongBeat), -1, TAP_EMPTY,
+        BeatToNoteRow(player_state_->position_.song_beat_), -1, TAP_EMPTY,
         TNS_Miss, 0);
     // the ScoreKeeper will subtract points later.
   }
 }
 
-void Player::ScoreAllActiveHoldsLetGo() {
-  if (PENALIZE_TAP_SCORE_NONE) {
-    const float fSongBeat = m_pPlayerState->m_Position.m_fSongBeat;
-    const int iSongRow = BeatToNoteRow(fSongBeat);
-
-    // Score all active holds to NotHeld
-    for (int iTrack = 0; iTrack < m_NoteData.GetNumTracks(); ++iTrack) {
-      // Since this is being called every frame, let's not check the whole array
-      // every time. Instead, only check 1 beat back.  Even 1 is overkill.
-      const int iStartCheckingAt = std::max(0, iSongRow - BeatToNoteRow(1));
-      NoteData::TrackMap::iterator begin, end;
-      m_NoteData.GetTapNoteRangeInclusive(
-          iTrack, iStartCheckingAt, iSongRow + 1, begin, end);
-      for (; begin != end; ++begin) {
-        TapNote& tn = begin->second;
-        if (tn.HoldResult.bActive) {
-          tn.HoldResult.hns = HNS_LetGo;
-          tn.HoldResult.fLife = 0;
-
-          SetHoldJudgment(tn, iTrack);
-          HandleHoldScore(tn);
-        }
-      }
-    }
-  }
-}
-
 void Player::PlayKeysound(const TapNote& tn, TapNoteScore score) {
   // tap note must have keysound
-  if (tn.iKeysoundIndex >= 0 && tn.iKeysoundIndex < (int)m_vKeysounds.size()) {
+  if (tn.keysound_index_ >= 0 && tn.keysound_index_ < (int)keysounds_.size()) {
     // handle a case for hold notes
-    if (tn.type == TapNoteType_HoldHead) {
+    if (tn.type_ == TapNoteType_HoldHead) {
       // if the hold is not already held
-      if (tn.HoldResult.hns == HNS_None) {
+      if (tn.hold_result_.hns_ == HNS_None) {
         // if the hold is already activated
-        TapNoteScore tns = tn.result.tns;
+        TapNoteScore tns = tn.result_.tns_;
         if (tns != TNS_None && tns != TNS_Miss && score == TNS_None) {
           // the sound must also be already playing
-          if (m_vKeysounds[tn.iKeysoundIndex].IsPlaying()) {
+          if (keysounds_[tn.keysound_index_].IsPlaying()) {
             // if all of these conditions are met, don't play the sound.
             return;
           }
         }
       }
     }
-    m_vKeysounds[tn.iKeysoundIndex].Play(false);
-    Preference<float>* pVolume =
+    keysounds_[tn.keysound_index_].Play(false);
+    Preference<float>* volume =
         Preference<float>::GetPreferenceByName("SoundVolume");
-    float fVol = pVolume->Get();
-    m_vKeysounds[tn.iKeysoundIndex].SetProperty("Volume", fVol);
+    float vol = volume->Get();
+    keysounds_[tn.keysound_index_].SetProperty("Volume", vol);
   }
 }
 
 void Player::Step(
-    int col, int row, const RageTimer& tm, bool bHeld, bool bRelease) {
+    int col, int row, const RageTimer& tm, bool held, bool release) {
   if (IsOniDead()) {
     return;
   }
 
   // Do everything that depends on a RageTimer here;
   // set your breakpoints somewhere after this block.
-  const float fLastBeatUpdate =
-      m_pPlayerState->m_Position.m_LastBeatUpdate.Ago();
-  const float fPositionSeconds =
-      m_pPlayerState->m_Position.m_fMusicSeconds - tm.Ago();
-  const float fTimeSinceStep = tm.Ago();
+  const float last_beat_update =
+      player_state_->position_.last_beat_update_.Ago();
+  const float position_seconds =
+      player_state_->position_.music_seconds_ - tm.Ago();
+  const float time_since_step = tm.Ago();
 
-  float fSongBeat = m_pPlayerState->m_Position.m_fSongBeat;
+  float song_beat = player_state_->position_.song_beat_;
 
-  if (GAMESTATE->m_pCurSong) {
-    fSongBeat = GAMESTATE->m_pCurSong->m_SongTiming.GetBeatFromElapsedTime(
-        fPositionSeconds);
+  if (GAMESTATE->cur_song_) {
+    song_beat = GAMESTATE->cur_song_->song_timing_.GetBeatFromElapsedTime(
+        position_seconds);
 
-    if (GAMESTATE->m_pCurSteps[m_pPlayerState->m_PlayerNumber]) {
-      fSongBeat = m_Timing->GetBeatFromElapsedTime(fPositionSeconds);
+    if (GAMESTATE->cur_steps_[player_state_->player_number_]) {
+      song_beat = timing_->GetBeatFromElapsedTime(position_seconds);
     }
   }
 
-  const int iSongRow = row == -1 ? BeatToNoteRow(fSongBeat) : row;
+  const int song_row = row == -1 ? BeatToNoteRow(song_beat) : row;
+  // If we're playinng on TwoPlayerSharedSides, we need to check player number
+  // to determine which side of the screen we're on.
+  if (GAMESTATE->GetCurrentStyle(player_state_->player_number_)->style_type_ ==
+      StyleType_TwoPlayersSharedSides) {
+    const int step_search_rows =
+        std::max(
+            BeatToNoteRow(timing_->GetBeatFromElapsedTime(
+                player_state_->position_.music_seconds_ + StepSearchDistance)) -
+                song_row,
+            song_row - BeatToNoteRow(timing_->GetBeatFromElapsedTime(
+                           player_state_->position_.music_seconds_ -
+                           StepSearchDistance))) +
+        ROWS_PER_BEAT;
+    int row_of_overlapping_note_or_row = row;
+    if (row == -1) {
+      row_of_overlapping_note_or_row = GetClosestNote(
+          col, song_row, step_search_rows, step_search_rows, false);
+    }
+    if (row_of_overlapping_note_or_row != -1) {
+      NoteData::iterator iter =
+          note_data_.FindTapNote(col, row_of_overlapping_note_or_row);
+      if (iter != note_data_.end(col)) {
+        const TapNote& tn = iter->second;
+        if (tn.pn_ != PLAYER_INVALID &&
+            tn.pn_ != player_state_->player_number_) {
+          return;
+        }
+      }
+    }
+  }
 
-  if (col != -1 && !bRelease) {
+  if (col != -1 && !release) {
     // Update roll life
     // Let's not check the whole array every time.
     // Instead, only check 1 beat back.  Even 1 is overkill.
     // Just update the life here and let Update judge the roll.
-    const int iStartCheckingAt = std::max(0, iSongRow - BeatToNoteRow(1));
+    const int start_checking_at = std::max(0, song_row - BeatToNoteRow(1));
     NoteData::TrackMap::iterator begin, end;
-    m_NoteData.GetTapNoteRangeInclusive(
-        col, iStartCheckingAt, iSongRow + 1, begin, end);
+    note_data_.GetTapNoteRangeInclusive(
+        col, start_checking_at, song_row + 1, begin, end);
     for (; begin != end; ++begin) {
       TapNote& tn = begin->second;
-      if (tn.type != TapNoteType_HoldHead) {
+      if (tn.type_ != TapNoteType_HoldHead) {
         continue;
       }
 
-      switch (tn.subType) {
-        DEFAULT_FAIL(tn.subType);
+      switch (tn.sub_type_) {
+        DEFAULT_FAIL(tn.sub_type_);
         case TapNoteSubType_Hold:
           continue;
         case TapNoteSubType_Roll:
           break;
       }
 
-      const int iRow = begin->first;
+      const int i_row = begin->first;
 
-      HoldNoteScore hns = tn.HoldResult.hns;
+      HoldNoteScore hns = tn.hold_result_.hns_;
       if (hns != HNS_None) {  // if this HoldNote already has a result
         continue;             // we don't need to update the logic for this one
       }
 
       // if they got a bad score or haven't stepped on the corresponding tap yet
-      const TapNoteScore tns = tn.result.tns;
-      bool bInitiatedNote = true;
+      const TapNoteScore tns = tn.result_.tns_;
+      bool initiated_note = true;
       if (REQUIRE_STEP_ON_HOLD_HEADS) {
-        bInitiatedNote =
+        initiated_note =
             ((tns != TNS_None && tns != TNS_Miss) ||
-             tn.result.earlyTns != TNS_None);  // did they step on the start?
+             tn.result_.early_tns_ != TNS_None);  // did they step on the start?
       }
-      const int iEndRow = iRow + tn.iDuration;
+      const int end_row = i_row + tn.duration_;
 
-      if (bInitiatedNote && tn.HoldResult.fLife != 0) {
+      if (initiated_note && tn.hold_result_.life_ != 0) {
         /* This hold note is not judged and we stepped on its head.  Update
          * iLastHeldRow. Do this even if we're a little beyond the end of the
          * hold note, to make sure iLastHeldRow is clamped to iEndRow if the
          * hold note is held all the way. */
         // LOG->Trace("setting iLastHeldRow to min of iSongRow (%i) and iEndRow
         // (%i)",iSongRow,iEndRow);
-        tn.HoldResult.iLastHeldRow = std::min(iSongRow, iEndRow);
+        tn.hold_result_.last_held_row_ = std::min(song_row, end_row);
       }
 
       // If the song beat is in the range of this hold:
-      if (iRow <= iSongRow && iRow <= iEndRow) {
-        if (bInitiatedNote) {
+      if (i_row <= song_row && i_row <= end_row) {
+        if (initiated_note) {
           // Increase life
-          tn.HoldResult.fLife = 1;
+          tn.hold_result_.life_ = 1;
 
           if (ROLL_BODY_INCREMENTS_COMBO &&
-              m_pPlayerState->m_PlayerController != PC_AUTOPLAY) {
+              player_state_->player_controller_ != PC_AUTOPLAY) {
             IncrementCombo();
 
-            bool bBright = m_pPlayerStageStats &&
-                           m_pPlayerStageStats->m_iCurCombo >
-                               (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD;
-            if (m_pNoteField) {
-              m_pNoteField->DidHoldNote(col, HNS_Held, bBright);
+            bool bright = player_stage_stats_ &&
+                          player_stage_stats_->cur_combo_ >
+                              (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD;
+            if (note_field_) {
+              note_field_->DidHoldNote(col, HNS_Held, bright);
             }
           }
         }
@@ -2295,42 +2209,42 @@ void Player::Step(
   // Count calories for this step, unless we're being called because a button
   // is held over a mine or being released.
   // TODO: Move calorie counting into a ScoreKeeper?
-  if (m_pPlayerStageStats && m_pPlayerState && !bHeld && !bRelease) {
+  if (player_stage_stats_ && player_state_ && !held && !release) {
     // TODO: remove use of PlayerNumber
-    PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-    Profile* pProfile = PROFILEMAN->GetProfile(pn);
+    PlayerNumber pn = player_state_->player_number_;
+    Profile* profile = PROFILEMAN->GetProfile(pn);
 
-    int iNumTracksHeld = 0;
-    for (int t = 0; t < m_NoteData.GetNumTracks(); t++) {
-      std::vector<GameInput> GameI;
-      GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-          ->StyleInputToGameInput(t, pn, GameI);
+    int num_tracks_held = 0;
+    for (int t = 0; t < note_data_.GetNumTracks(); t++) {
+      std::vector<GameInput> game_i;
+      GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+          ->StyleInputToGameInput(t, pn, game_i);
       float secs_held = 0.0f;
-      for (size_t i = 0; i < GameI.size(); ++i) {
-        secs_held = std::max(secs_held, INPUTMAPPER->GetSecsHeld(GameI[i]));
+      for (size_t i = 0; i < game_i.size(); ++i) {
+        secs_held = std::max(secs_held, INPUTMAPPER->GetSecsHeld(game_i[i]));
       }
       if (secs_held > 0 && secs_held < m_fTimingWindowJump) {
-        iNumTracksHeld++;
+        num_tracks_held++;
       }
     }
 
-    float fCals = 0;
-    switch (iNumTracksHeld) {
+    float cals = 0;
+    switch (num_tracks_held) {
       case 0:
         // autoplay is on, or this is a computer player
-        iNumTracksHeld = 1;
+        num_tracks_held = 1;
         [[fallthrough]];
       default: {
-        float fCalsFor100Lbs = SCALE(iNumTracksHeld, 1, 2, 0.023f, 0.077f);
-        float fCalsFor200Lbs = SCALE(iNumTracksHeld, 1, 2, 0.041f, 0.133f);
-        fCals = SCALE(
-            pProfile->GetCalculatedWeightPounds(), 100.f, 200.f, fCalsFor100Lbs,
-            fCalsFor200Lbs);
+        float cals_for100_lbs = SCALE(num_tracks_held, 1, 2, 0.023f, 0.077f);
+        float cals_for200_lbs = SCALE(num_tracks_held, 1, 2, 0.041f, 0.133f);
+        cals = SCALE(
+            profile->GetCalculatedWeightPounds(), 100.f, 200.f, cals_for100_lbs,
+            cals_for200_lbs);
       } break;
     }
 
-    m_pPlayerStageStats->m_fCaloriesBurned += fCals;
-    m_pPlayerStageStats->m_iNumControllerSteps++;
+    player_stage_stats_->calories_burned_ += cals;
+    player_stage_stats_->num_controller_steps_++;
   }
 
   // Check for step on a TapNote
@@ -2346,31 +2260,30 @@ void Player::Step(
    * Either option would fundamentally change the grading of two quick notes
    * "jack hammers." Hmm.
    */
-  const int iStepSearchRows =
+  const int step_search_rows =
       std::max(
-          BeatToNoteRow(m_Timing->GetBeatFromElapsedTime(
-              m_pPlayerState->m_Position.m_fMusicSeconds +
-              StepSearchDistance)) -
-              iSongRow,
-          iSongRow - BeatToNoteRow(m_Timing->GetBeatFromElapsedTime(
-                         m_pPlayerState->m_Position.m_fMusicSeconds -
+          BeatToNoteRow(timing_->GetBeatFromElapsedTime(
+              player_state_->position_.music_seconds_ + StepSearchDistance)) -
+              song_row,
+          song_row - BeatToNoteRow(timing_->GetBeatFromElapsedTime(
+                         player_state_->position_.music_seconds_ -
                          StepSearchDistance))) +
       ROWS_PER_BEAT;
-  int iRowOfOverlappingNoteOrRow = row;
+  int row_of_overlapping_note_or_row = row;
   if (row == -1) {
-    iRowOfOverlappingNoteOrRow =
-        GetClosestNote(col, iSongRow, iStepSearchRows, iStepSearchRows, false);
+    row_of_overlapping_note_or_row = GetClosestNote(
+        col, song_row, step_search_rows, step_search_rows, false);
   }
 
   // calculate TapNoteScore
   TapNoteScore score = TNS_None;
 
-  if (iRowOfOverlappingNoteOrRow != -1) {
+  if (row_of_overlapping_note_or_row != -1) {
     // compute the score for this hit
-    float fNoteOffset = 0.0f;
+    float note_offset = 0.0f;
     // we need this later if we are autosyncing
-    const float fStepBeat = NoteRowToBeat(iRowOfOverlappingNoteOrRow);
-    const float fStepSeconds = m_Timing->GetElapsedTimeFromBeat(fStepBeat);
+    const float step_beat = NoteRowToBeat(row_of_overlapping_note_or_row);
+    const float step_seconds = timing_->GetElapsedTimeFromBeat(step_beat);
 
     if (row == -1) {
       // We actually stepped on the note this long ago:
@@ -2379,51 +2292,50 @@ void Player::Step(
       /* GAMESTATE->m_fMusicSeconds is the music time as of
        * GAMESTATE->m_LastBeatUpdate. Figure out what the music time is as of
        * now. */
-      const float fCurrentMusicSeconds =
-          m_pPlayerState->m_Position.m_fMusicSeconds +
-          (fLastBeatUpdate *
-           GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate);
+      const float current_music_seconds =
+          player_state_->position_.music_seconds_ +
+          (last_beat_update *
+           GAMESTATE->song_options_.GetCurrent().music_rate_);
 
       // ... which means it happened at this point in the music:
-      const float fMusicSeconds =
-          fCurrentMusicSeconds -
-          fTimeSinceStep * GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
+      const float music_seconds =
+          current_music_seconds -
+          time_since_step * GAMESTATE->song_options_.GetCurrent().music_rate_;
 
       // The offset from the actual step in seconds:
-      fNoteOffset = (fStepSeconds - fMusicSeconds) /
-                    GAMESTATE->m_SongOptions.GetCurrent()
-                        .m_fMusicRate;  // account for music rate
-                                        /*
-                                        LOG->Trace("step was %.3f ago, music is off by %f: %f vs %f, step was %f
-                                        off",                                   fTimeSinceStep,
-                                        GAMESTATE->m_LastBeatUpdate.Ago()/GAMESTATE->m_SongOptions.m_fMusicRate,
-                                                fStepSeconds, fMusicSeconds, fNoteOffset );
-                                        */
+      note_offset = (step_seconds - music_seconds) /
+                    GAMESTATE->song_options_.GetCurrent()
+                        .music_rate_;  // account for music rate
+                                       /*
+                                       LOG->Trace("step was %.3f ago, music is off by %f: %f vs %f, step was %f
+                                       off",                                   fTimeSinceStep,
+                                       GAMESTATE->m_LastBeatUpdate.Ago()/GAMESTATE->m_SongOptions.m_fMusicRate,
+                                               fStepSeconds, fMusicSeconds, fNoteOffset );
+                                       */
     }
 
-    const float fSecondsFromExact = std::abs(fNoteOffset);
+    const float seconds_from_exact = std::abs(note_offset);
 
-    TapNote tnDummy = TAP_ORIGINAL_TAP;
-    TapNote* pTN = nullptr;
+    TapNote* p_tn = nullptr;
     NoteData::iterator iter =
-        m_NoteData.FindTapNote(col, iRowOfOverlappingNoteOrRow);
-    DEBUG_ASSERT(iter != m_NoteData.end(col));
-    pTN = &iter->second;
+        note_data_.FindTapNote(col, row_of_overlapping_note_or_row);
+    DEBUG_ASSERT(iter != note_data_.end(col));
+    p_tn = &iter->second;
 
-    switch (m_pPlayerState->m_PlayerController) {
+    switch (player_state_->player_controller_) {
       case PC_HUMAN:
-        switch (pTN->type) {
+        switch (p_tn->type_) {
           case TapNoteType_Mine:
             // Stepped too close to mine?
-            if (!bRelease &&
-                (!REQUIRE_STEP_ON_MINES || REQUIRE_STEP_ON_MINES == !bHeld) &&
-                fSecondsFromExact <= GetWindowSeconds(TW_Mine)) {
+            if (!release &&
+                (!REQUIRE_STEP_ON_MINES || REQUIRE_STEP_ON_MINES == !held) &&
+                seconds_from_exact <= GetWindowSeconds(TW_Mine)) {
               score = TNS_HitMine;
             }
             break;
           case TapNoteType_Attack:
-            if (!bRelease && fSecondsFromExact <= GetWindowSeconds(TW_Attack) &&
-                !pTN->result.bHidden) {
+            if (!release && seconds_from_exact <= GetWindowSeconds(TW_Attack) &&
+                !p_tn->result_.hidden_) {
               score = AllowW1() ? TNS_W1 : TNS_W2;  // sentinel
             }
             break;
@@ -2431,21 +2343,20 @@ void Player::Step(
             // oh wow, this was causing the trigger before the hold heads
             // bug. (It was fNoteOffset > 0.f before) -DaisuMaster
             if (!REQUIRE_STEP_ON_HOLD_HEADS &&
-                (fNoteOffset <= GetWindowSeconds(TW_W5) &&
+                (note_offset <= GetWindowSeconds(TW_W5) &&
                  GetWindowSeconds(TW_W5) != 0)) {
               // Set it to the first non-disabled window.
-              const auto& disabledWindows =
-                  m_pPlayerState->m_PlayerOptions.GetCurrent()
-                      .m_twDisabledWindows;
-              if (!disabledWindows[TW_W1]) {
+              const auto& disabled_windows =
+                  player_state_->player_options_.GetCurrent().disabled_windows_;
+              if (!disabled_windows[TW_W1]) {
                 score = TNS_W1;
-              } else if (!disabledWindows[TW_W2]) {
+              } else if (!disabled_windows[TW_W2]) {
                 score = TNS_W2;
-              } else if (!disabledWindows[TW_W3]) {
+              } else if (!disabled_windows[TW_W3]) {
                 score = TNS_W3;
-              } else if (!disabledWindows[TW_W4]) {
+              } else if (!disabled_windows[TW_W4]) {
                 score = TNS_W4;
-              } else if (!disabledWindows[TW_W5]) {
+              } else if (!disabled_windows[TW_W5]) {
                 score = TNS_W5;
               }
 
@@ -2453,28 +2364,27 @@ void Player::Step(
             }
             [[fallthrough]];
           default:
-            if ((pTN->type == TapNoteType_Lift) == bRelease) {
-              const auto& disabledWindows =
-                  m_pPlayerState->m_PlayerOptions.GetCurrent()
-                      .m_twDisabledWindows;
-              if (fSecondsFromExact <= GetWindowSeconds(TW_W1) &&
-                  !disabledWindows[TW_W1]) {
+            if ((p_tn->type_ == TapNoteType_Lift) == release) {
+              const auto& disabled_windows =
+                  player_state_->player_options_.GetCurrent().disabled_windows_;
+              if (seconds_from_exact <= GetWindowSeconds(TW_W1) &&
+                  !disabled_windows[TW_W1]) {
                 score = TNS_W1;
               } else if (
-                  fSecondsFromExact <= GetWindowSeconds(TW_W2) &&
-                  !disabledWindows[TW_W2]) {
+                  seconds_from_exact <= GetWindowSeconds(TW_W2) &&
+                  !disabled_windows[TW_W2]) {
                 score = TNS_W2;
               } else if (
-                  fSecondsFromExact <= GetWindowSeconds(TW_W3) &&
-                  !disabledWindows[TW_W3]) {
+                  seconds_from_exact <= GetWindowSeconds(TW_W3) &&
+                  !disabled_windows[TW_W3]) {
                 score = TNS_W3;
               } else if (
-                  fSecondsFromExact <= GetWindowSeconds(TW_W4) &&
-                  !disabledWindows[TW_W4]) {
+                  seconds_from_exact <= GetWindowSeconds(TW_W4) &&
+                  !disabled_windows[TW_W4]) {
                 score = TNS_W4;
               } else if (
-                  fSecondsFromExact <= GetWindowSeconds(TW_W5) &&
-                  !disabledWindows[TW_W5]) {
+                  seconds_from_exact <= GetWindowSeconds(TW_W5) &&
+                  !disabled_windows[TW_W5]) {
                 score = TNS_W5;
               }
             }
@@ -2484,14 +2394,14 @@ void Player::Step(
 
       case PC_CPU:
       case PC_AUTOPLAY: {
-        score = PlayerAI::GetTapNoteScore(m_pPlayerState);
+        score = PlayerAI::GetTapNoteScore(player_state_);
 
         /* XXX: This doesn't make sense.
          * Step should only be called in autoplay for hit notes. */
 #if 0
 			// GetTapNoteScore always returns TNS_W1 in autoplay.
 			// If the step is far away, don't judge it.
-			if( m_pPlayerState->m_PlayerController == PC_AUTOPLAY &&
+			if( player_state_->player_controller_ == PC_AUTOPLAY &&
 				fSecondsFromExact > GetWindowSeconds(TW_W5) )
 			{
 				score = TNS_None;
@@ -2501,12 +2411,13 @@ void Player::Step(
 
         // TRICKY:  We're asking the AI to judge mines. Consider TNS_W4 and
         // below as "mine was hit" and everything else as "mine was avoided"
-        if (pTN->type == TapNoteType_Mine) {
+        if (p_tn->type_ == TapNoteType_Mine) {
           // The CPU hits a lot of mines. Only consider hitting the
           // first mine for a row. We know we're the first mine if
           // there are are no mines to the left of us.
           for (int t = 0; t < col; t++) {
-            if (m_NoteData.GetTapNote(t, iRowOfOverlappingNoteOrRow).type ==
+            if (note_data_.GetTapNote(t, row_of_overlapping_note_or_row)
+                    .type_ ==
                 TapNoteType_Mine) {  // there's a mine to the left of us
               return;                // avoid
             }
@@ -2514,9 +2425,9 @@ void Player::Step(
 
           // The CPU hits a lot of mines. Make it less likely to hit
           // mines that don't have a tap note on the same row.
-          bool bTapsOnRow =
-              m_NoteData.IsThereATapOrHoldHeadAtRow(iRowOfOverlappingNoteOrRow);
-          TapNoteScore get_to_avoid = bTapsOnRow ? TNS_W3 : TNS_W4;
+          bool taps_on_row = note_data_.IsThereATapOrHoldHeadAtRow(
+              row_of_overlapping_note_or_row);
+          TapNoteScore get_to_avoid = taps_on_row ? TNS_W3 : TNS_W4;
 
           if (score >= get_to_avoid) {
             return;  // avoided
@@ -2525,7 +2436,7 @@ void Player::Step(
           }
         }
 
-        if (pTN->type == TapNoteType_Attack && score > TNS_W4) {
+        if (p_tn->type_ == TapNoteType_Attack && score > TNS_W4) {
           score = TNS_W2;  // sentinel
         }
 
@@ -2545,44 +2456,44 @@ void Player::Step(
         // should be generated based on the TapNoteScore, so that they can
         // logically match up with the current timing windows. -aj
         {
-          float fWindowW1 = GetWindowSeconds(TW_W1);
-          float fWindowW2 = GetWindowSeconds(TW_W2);
-          float fWindowW3 = GetWindowSeconds(TW_W3);
-          float fWindowW4 = GetWindowSeconds(TW_W4);
-          float fWindowW5 = GetWindowSeconds(TW_W5);
+          float window_w1 = GetWindowSeconds(TW_W1);
+          float window_w2 = GetWindowSeconds(TW_W2);
+          float window_w3 = GetWindowSeconds(TW_W3);
+          float window_w4 = GetWindowSeconds(TW_W4);
+          float window_w5 = GetWindowSeconds(TW_W5);
 
           // W1 is the top judgment, there is no overlap.
           if (score == TNS_W1) {
-            fNoteOffset = randomf(-fWindowW1, fWindowW1);
+            note_offset = randomf(-window_w1, window_w1);
           } else {
             // figure out overlap.
-            float fLowerBound = 0.0f;     // negative upper limit
-            float fUpperBound = 0.0f;     // positive lower limit
-            float fCompareWindow = 0.0f;  // filled in here:
+            float lower_bound = 0.0f;     // negative upper limit
+            float upper_bound = 0.0f;     // positive lower limit
+            float compare_window = 0.0f;  // filled in here:
             if (score == TNS_W2) {
-              fLowerBound = -fWindowW1;
-              fUpperBound = fWindowW1;
-              fCompareWindow = fWindowW2;
+              lower_bound = -window_w1;
+              upper_bound = window_w1;
+              compare_window = window_w2;
             } else if (score == TNS_W3) {
-              fLowerBound = -fWindowW2;
-              fUpperBound = fWindowW2;
-              fCompareWindow = fWindowW3;
+              lower_bound = -window_w2;
+              upper_bound = window_w2;
+              compare_window = window_w3;
             } else if (score == TNS_W4) {
-              fLowerBound = -fWindowW3;
-              fUpperBound = fWindowW3;
-              fCompareWindow = fWindowW4;
+              lower_bound = -window_w3;
+              upper_bound = window_w3;
+              compare_window = window_w4;
             } else if (score == TNS_W5) {
-              fLowerBound = -fWindowW4;
-              fUpperBound = fWindowW4;
-              fCompareWindow = fWindowW5;
+              lower_bound = -window_w4;
+              upper_bound = window_w4;
+              compare_window = window_w5;
             }
-            float f1 = randomf(-fCompareWindow, fLowerBound);
-            float f2 = randomf(fUpperBound, fCompareWindow);
+            float f1 = randomf(-compare_window, lower_bound);
+            float f2 = randomf(upper_bound, compare_window);
 
             if (randomf() * 100 >= 50) {
-              fNoteOffset = f1;
+              note_offset = f1;
             } else {
-              fNoteOffset = f2;
+              note_offset = f2;
             }
           }
         }
@@ -2601,38 +2512,38 @@ void Player::Step(
       default:
         FAIL_M(ssprintf(
             "Invalid player controller type: %i",
-            m_pPlayerState->m_PlayerController));
+            player_state_->player_controller_));
     }
 
     // handle attack notes
-    if (pTN->type == TapNoteType_Attack && score == TNS_W2) {
+    if (p_tn->type_ == TapNoteType_Attack && score == TNS_W2) {
       score = TNS_None;  // don't score this as anything
 
-      m_soundAttackLaunch.Play(false);
+      sound_attack_launch_.Play(false);
 
       // put attack in effect
       Attack attack(
           ATTACK_LEVEL_1,
           -1,  // now
-          pTN->fAttackDurationSeconds, pTN->sAttackModifiers, true, false);
+          p_tn->attack_duration_seconds_, p_tn->attack_modifiers_, true, false);
 
       // TODO: Remove use of PlayerNumber
-      PlayerNumber pnToAttack = OPPOSITE_PLAYER[m_pPlayerState->m_PlayerNumber];
-      PlayerState* pPlayerStateToAttack = GAMESTATE->m_pPlayerState[pnToAttack];
-      pPlayerStateToAttack->LaunchAttack(attack);
+      PlayerNumber to_attack = OPPOSITE_PLAYER[player_state_->player_number_];
+      PlayerState* player_state_to_attack = GAMESTATE->player_state_[to_attack];
+      player_state_to_attack->LaunchAttack(attack);
 
       // remove all TapAttacks on this row
-      for (int t = 0; t < m_NoteData.GetNumTracks(); t++) {
+      for (int t = 0; t < note_data_.GetNumTracks(); t++) {
         const TapNote& tn =
-            m_NoteData.GetTapNote(t, iRowOfOverlappingNoteOrRow);
-        if (tn.type == TapNoteType_Attack) {
-          HideNote(t, iRowOfOverlappingNoteOrRow);
+            note_data_.GetTapNote(t, row_of_overlapping_note_or_row);
+        if (tn.type_ == TapNoteType_Attack) {
+          HideNote(t, row_of_overlapping_note_or_row);
         }
       }
     }
 
-    if (m_pPlayerState->m_PlayerController == PC_HUMAN && score >= TNS_W3) {
-      AdjustSync::HandleAutosync(fNoteOffset, fStepSeconds);
+    if (player_state_->player_controller_ == PC_HUMAN && score >= TNS_W3) {
+      AdjustSync::HandleAutosync(note_offset, step_seconds);
     }
 
     // Do game-specific and mode-specific score mapping.
@@ -2642,17 +2553,17 @@ void Player::Step(
     }
 
     if (score != TNS_None) {
-      TapNoteScore minTnsToScore = g_MinTNSToScoreNotes;
-      bool badTns = false;
-      if (minTnsToScore != TNS_None) {
+      TapNoteScore min_tns_to_score = g_MinTNSToScoreNotes;
+      bool bad_tns = false;
+      if (min_tns_to_score != TNS_None) {
         switch (score) {
           case TNS_W1:
           case TNS_W2:
           case TNS_W3:
           case TNS_W4:
           case TNS_W5:
-            if (score < minTnsToScore) {
-              badTns = true;
+            if (score < min_tns_to_score) {
+              bad_tns = true;
             }
             break;
           default:
@@ -2673,24 +2584,24 @@ void Player::Step(
       //    finalized. Otherwise chord cohesion will be broken and players will
       //    incur unnecessary life bar hits. This option is a bit complicated so
       //    for now we'll stick with 1.
-      int iNumTracksWithNotes =
-          m_NoteData.GetNumTracksWithTapOrHoldHead(iRowOfOverlappingNoteOrRow);
-      if (badTns && -fNoteOffset < 0.0f && iNumTracksWithNotes == 1) {
+      int num_tracks_with_notes = note_data_.GetNumTracksWithTapOrHoldHead(
+          row_of_overlapping_note_or_row);
+      if (bad_tns && -note_offset < 0.0f && num_tracks_with_notes == 1) {
         // If a player gets an early way off as well as an early decent, we only
         // want to change the life once.
-        if (pTN->result.earlyTns == TNS_None) {
-          pTN->result.earlyTns = score;
-          pTN->result.fEarlyTapNoteOffset = -fNoteOffset;
+        if (p_tn->result_.early_tns_ == TNS_None) {
+          p_tn->result_.early_tns_ = score;
+          p_tn->result_.early_tap_note_offset_ = -note_offset;
           ChangeLife(score);
           // We don't want to trigger a JudgmentMessage since we use that to
           // indicate "finalized" judgments. We handle that elsewhere so instead
           // we introduce a new EarlyHitMessage to control the instant feedback
           // we want to relay to to the player.
           Message msg("EarlyHit");
-          msg.SetParam("Player", m_pPlayerState->m_PlayerNumber);
+          msg.SetParam("Player", player_state_->player_number_);
           msg.SetParam("TapNoteScore", score);
           msg.SetParam("Column", col);
-          msg.SetParam("TapNoteOffset", -fNoteOffset);
+          msg.SetParam("TapNoteOffset", -note_offset);
           MESSAGEMAN->Broadcast(msg);
         }
       } else {
@@ -2699,38 +2610,38 @@ void Player::Step(
         // Otherwise:
         //   - this should only trigger a judgment and a score change if
         //   	 it's not a miss and the TNS is minTnsToScore or better.
-        if (pTN->result.earlyTns == TNS_None ||
-            (score != TNS_Miss && !badTns)) {
-          pTN->result.tns = score;
-          pTN->result.fTapNoteOffset = -fNoteOffset;
+        if (p_tn->result_.early_tns_ == TNS_None ||
+            (score != TNS_Miss && !bad_tns)) {
+          p_tn->result_.tns_ = score;
+          p_tn->result_.tap_note_offset_ = -note_offset;
+          p_tn->result_.held_ = false;
         }
       }
     }
 
-    m_LastTapNoteScore = score;
-    if (GAMESTATE->GetCurrentGame()->m_bCountNotesSeparately) {
-      if (pTN->type != TapNoteType_Mine) {
-        const bool bBlind =
-            (m_pPlayerState->m_PlayerOptions.GetCurrent().m_fBlind != 0);
+    if (GAMESTATE->GetCurrentGame()->count_notes_separately_) {
+      if (p_tn->type_ != TapNoteType_Mine) {
+        const bool blind =
+            (player_state_->player_options_.GetCurrent().blind_ != 0);
         // XXX: This is the wrong combo for shared players.
         // STATSMAN->m_CurStageStats.m_Player[pn] might work, but could be
         // wrong.
-        const bool bBright = (m_pPlayerStageStats &&
-                              m_pPlayerStageStats->m_iCurCombo >
-                                  (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD) ||
-                             bBlind;
-        if (m_pNoteField) {
-          m_pNoteField->DidTapNote(col, bBlind ? TNS_W1 : score, bBright);
+        const bool bright = (player_stage_stats_ &&
+                             player_stage_stats_->cur_combo_ >
+                                 (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD) ||
+                            blind;
+        if (note_field_) {
+          note_field_->DidTapNote(col, blind ? TNS_W1 : score, bright);
         }
-        if (score >= m_pPlayerState->m_PlayerOptions.GetCurrent()
-                         .m_MinTNSToHideNotes ||
-            bBlind) {
-          HideNote(col, iRowOfOverlappingNoteOrRow);
+        if (score >= player_state_->player_options_.GetCurrent()
+                         .min_tns_to_hide_notes_ ||
+            blind) {
+          HideNote(col, row_of_overlapping_note_or_row);
         }
       }
     } else if (NoteDataWithScoring::IsRowCompletelyJudged(
-                   m_NoteData, iRowOfOverlappingNoteOrRow)) {
-      FlashGhostRow(iRowOfOverlappingNoteOrRow);
+                   note_data_, row_of_overlapping_note_or_row)) {
+      FlashGhostRow(row_of_overlapping_note_or_row);
     }
   }
 
@@ -2738,7 +2649,7 @@ void Player::Step(
     DoTapScoreNone();
   }
 
-  if (!bRelease) {
+  if (!release) {
     /* Search for keyed sounds separately.  Play the nearest note. */
     /* XXX: This isn't quite right. As per the above XXX for
      * iRowOfOverlappingNote, if iRowOfOverlappingNote is set to a previous
@@ -2748,65 +2659,64 @@ void Player::Step(
      * right since it would then play the same (new) keysound twice which would
      * sound wrong even though the notes were judged as being correct, above.
      * Fixing the above problem would fix this one as well. */
-    int iHeadRow;
-    if (iRowOfOverlappingNoteOrRow != -1 && score != TNS_None) {
+    int head_row;
+    if (row_of_overlapping_note_or_row != -1 && score != TNS_None) {
       // just pressing a note, use that row.
       // in other words, iRowOfOverlappingNoteOrRow = iRowOfOverlappingNoteOrRow
-    } else if (m_NoteData.IsHoldNoteAtRow(col, iSongRow, &iHeadRow)) {
+    } else if (note_data_.IsHoldNoteAtRow(col, song_row, &head_row)) {
       // stepping on a hold, use it!
-      iRowOfOverlappingNoteOrRow = iHeadRow;
+      row_of_overlapping_note_or_row = head_row;
     } else {
       // or else find the closest note.
-      iRowOfOverlappingNoteOrRow =
-          GetClosestNote(col, iSongRow, MAX_NOTE_ROW, MAX_NOTE_ROW, true);
+      row_of_overlapping_note_or_row =
+          GetClosestNote(col, song_row, MAX_NOTE_ROW, MAX_NOTE_ROW, true);
     }
-    if (iRowOfOverlappingNoteOrRow != -1) {
+    if (row_of_overlapping_note_or_row != -1) {
       const TapNote& tn =
-          m_NoteData.GetTapNote(col, iRowOfOverlappingNoteOrRow);
+          note_data_.GetTapNote(col, row_of_overlapping_note_or_row);
       PlayKeysound(tn, score);
     }
   }
   // XXX:
-  if (!bRelease) {
-    if (m_pNoteField) {
-      m_pNoteField->Step(col, score);
+  if (!release) {
+    if (note_field_) {
+      note_field_->Step(col, score);
     }
     Message msg("Step");
-    msg.SetParam("PlayerNumber", m_pPlayerState->m_PlayerNumber);
-    msg.SetParam("MultiPlayer", m_pPlayerState->m_mp);
+    msg.SetParam("PlayerNumber", player_state_->player_number_);
     msg.SetParam("Column", col);
     MESSAGEMAN->Broadcast(msg);
     // Backwards compatibility
-    Message msg2(ssprintf("StepP%d", m_pPlayerState->m_PlayerNumber + 1));
+    Message msg2(ssprintf("StepP%d", player_state_->player_number_ + 1));
     MESSAGEMAN->Broadcast(msg2);
   }
 }
 
-void Player::UpdateTapNotesMissedOlderThan(float fMissIfOlderThanSeconds) {
+void Player::UpdateTapNotesMissedOlderThan(float miss_if_older_than_seconds) {
   // LOG->Trace( "Steps::UpdateTapNotesMissedOlderThan(%f)",
   // fMissIfOlderThanThisBeat );
-  int iMissIfOlderThanThisRow;
-  const float fEarliestTime =
-      m_pPlayerState->m_Position.m_fMusicSeconds - fMissIfOlderThanSeconds;
+  int miss_if_older_than_this_row;
+  const float earliest_time =
+      player_state_->position_.music_seconds_ - miss_if_older_than_seconds;
   {
     TimingData::GetBeatArgs beat_info;
-    beat_info.elapsed_time = fEarliestTime;
-    m_Timing->GetBeatAndBPSFromElapsedTime(beat_info);
+    beat_info.elapsed_time_ = earliest_time;
+    timing_->GetBeatAndBPSFromElapsedTime(beat_info);
 
-    iMissIfOlderThanThisRow = BeatToNoteRow(beat_info.beat);
-    if (beat_info.freeze_out || beat_info.delay_out) {
+    miss_if_older_than_this_row = BeatToNoteRow(beat_info.beat_);
+    if (beat_info.freeze_out_ || beat_info.delay_out_) {
       /* If there is a freeze on iMissIfOlderThanThisIndex, include this index
        * too. Otherwise we won't show misses for tap notes on freezes until the
        * freeze finishes. */
-      if (!beat_info.delay_out) {
-        iMissIfOlderThanThisRow++;
+      if (!beat_info.delay_out_) {
+        miss_if_older_than_this_row++;
       }
     }
   }
 
-  NoteData::all_tracks_iterator& iter = *m_pIterNeedsTapJudging;
+  NoteData::all_tracks_iterator& iter = *iter_needs_tap_judging_;
 
-  for (; !iter.IsAtEnd() && iter.Row() < iMissIfOlderThanThisRow; ++iter) {
+  for (; !iter.IsAtEnd() && iter.Row() < miss_if_older_than_this_row; ++iter) {
     TapNote& tn = *iter;
 
     if (!NeedsTapJudging(tn)) {
@@ -2814,27 +2724,27 @@ void Player::UpdateTapNotesMissedOlderThan(float fMissIfOlderThanSeconds) {
     }
 
     // Ignore all notes in WarpSegments or FakeSegments.
-    if (!m_Timing->IsJudgableAtRow(iter.Row())) {
+    if (!timing_->IsJudgableAtRow(iter.Row())) {
       continue;
     }
 
-    if (tn.type == TapNoteType_Mine) {
-      tn.result.tns = TNS_AvoidMine;
+    if (tn.type_ == TapNoteType_Mine) {
+      tn.result_.tns_ = TNS_AvoidMine;
       /* The only real way to tell if a mine has been scored is if it has
        * disappeared but this only works for hit mines so update the scores for
        * avoided mines here. */
-      if (m_pPrimaryScoreKeeper) {
-        m_pPrimaryScoreKeeper->HandleTapScore(tn);
+      if (primary_score_keeper_) {
+        primary_score_keeper_->HandleTapScore(tn);
       }
-      if (m_pSecondaryScoreKeeper) {
-        m_pSecondaryScoreKeeper->HandleTapScore(tn);
+      if (secondary_score_keeper_) {
+        secondary_score_keeper_->HandleTapScore(tn);
       }
     } else {
-      if (tn.result.earlyTns != TNS_None) {
-        tn.result.tns = tn.result.earlyTns;
-        tn.result.fTapNoteOffset = tn.result.fEarlyTapNoteOffset;
+      if (tn.result_.early_tns_ != TNS_None) {
+        tn.result_.tns_ = tn.result_.early_tns_;
+        tn.result_.tap_note_offset_ = tn.result_.early_tap_note_offset_;
       } else {
-        tn.result.tns = TNS_Miss;
+        tn.result_.tns_ = TNS_Miss;
       }
     }
   }
@@ -2842,155 +2752,155 @@ void Player::UpdateTapNotesMissedOlderThan(float fMissIfOlderThanSeconds) {
 
 void Player::UpdateJudgedRows() {
   // Look ahead far enough to catch any rows judged early.
-  const int iEndRow = BeatToNoteRow(m_Timing->GetBeatFromElapsedTime(
-      m_pPlayerState->m_Position.m_fMusicSeconds +
-      GetMaxStepDistanceSeconds()));
-  bool bAllJudged = true;
-  const bool bSeparately = GAMESTATE->GetCurrentGame()->m_bCountNotesSeparately;
+  const int end_row = BeatToNoteRow(timing_->GetBeatFromElapsedTime(
+      player_state_->position_.music_seconds_ + GetMaxStepDistanceSeconds()));
+  bool all_judged = true;
+  const bool separately = GAMESTATE->GetCurrentGame()->count_notes_separately_;
 
   {
-    NoteData::all_tracks_iterator iter = *m_pIterUnjudgedRows;
-    int iLastSeenRow = -1;
-    for (; !iter.IsAtEnd() && iter.Row() <= iEndRow; ++iter) {
-      int iRow = iter.Row();
+    NoteData::all_tracks_iterator iter = *iter_unjudged_rows_;
+    int last_seen_row = -1;
+    for (; !iter.IsAtEnd() && iter.Row() <= end_row; ++iter) {
+      int row = iter.Row();
 
       // Do not judge arrows in WarpSegments or FakeSegments
-      if (!m_Timing->IsJudgableAtRow(iRow)) {
+      if (!timing_->IsJudgableAtRow(row)) {
         continue;
       }
 
-      if (iLastSeenRow != iRow) {
-        iLastSeenRow = iRow;
+      if (last_seen_row != row) {
+        last_seen_row = row;
 
         // crossed a nonempty row
-        if (!NoteDataWithScoring::IsRowCompletelyJudged(m_NoteData, iRow)) {
-          bAllJudged = false;
+        if (!NoteDataWithScoring::IsRowCompletelyJudged(note_data_, row)) {
+          all_judged = false;
           continue;
         }
-        if (bAllJudged) {
-          *m_pIterUnjudgedRows = iter;
+        if (all_judged) {
+          *iter_unjudged_rows_ = iter;
         }
-        if (m_pJudgedRows->JudgeRow(iRow)) {
+        if (judged_rows_->JudgeRow(row)) {
           continue;
         }
-        const TapNoteResult& lastTNR =
-            NoteDataWithScoring::LastTapNoteWithResult(m_NoteData, iRow).result;
+        const TapNoteResult& last_tnr =
+            NoteDataWithScoring::LastTapNoteWithResult(note_data_, row).result_;
 
-        if (lastTNR.tns < TNS_Miss) {
+        if (last_tnr.tns_ < TNS_Miss) {
           continue;
         }
-        if (bSeparately) {
-          for (int iTrack = 0; iTrack < m_NoteData.GetNumTracks(); ++iTrack) {
-            const TapNote& tn = m_NoteData.GetTapNote(iTrack, iRow);
-            if (tn.type == TapNoteType_Empty || tn.type == TapNoteType_Mine ||
-                tn.type == TapNoteType_AutoKeysound) {
+        if (separately) {
+          for (int track = 0; track < note_data_.GetNumTracks(); ++track) {
+            const TapNote& tn = note_data_.GetTapNote(track, row);
+            if (tn.type_ == TapNoteType_Empty || tn.type_ == TapNoteType_Mine ||
+                tn.type_ == TapNoteType_AutoKeysound) {
               continue;
             }
-            SetJudgment(iRow, iTrack, tn);
+            SetJudgment(row, track, tn);
           }
         } else {
           SetJudgment(
-              iRow, m_NoteData.GetFirstTrackWithTapOrHoldHead(iRow),
-              NoteDataWithScoring::LastTapNoteWithResult(m_NoteData, iRow));
+              row, note_data_.GetFirstTrackWithTapOrHoldHead(row),
+              NoteDataWithScoring::LastTapNoteWithResult(note_data_, row));
         }
-        HandleTapRowScore(iRow);
+        HandleTapRowScore(row);
       }
     }
   }
 
   // handle mines.
   {
-    bAllJudged = true;
-    std::set<RageSound*> setSounds;
-    NoteData::all_tracks_iterator iter = *m_pIterUnjudgedMineRows;  // copy
-    int iLastSeenRow = -1;
-    for (; !iter.IsAtEnd() && iter.Row() <= iEndRow; ++iter) {
-      int iRow = iter.Row();
+    all_judged = true;
+    std::set<RageSound*> set_sounds;
+    NoteData::all_tracks_iterator iter = *iter_unjudged_mine_rows_;  // copy
+    int last_seen_row = -1;
+    for (; !iter.IsAtEnd() && iter.Row() <= end_row; ++iter) {
+      int row = iter.Row();
 
       // Do not worry about mines in WarpSegments or FakeSegments
-      if (!m_Timing->IsJudgableAtRow(iRow)) {
+      if (!timing_->IsJudgableAtRow(row)) {
         continue;
       }
 
       TapNote& tn = *iter;
 
-      if (iRow != iLastSeenRow) {
-        iLastSeenRow = iRow;
-        if (bAllJudged) {
-          *m_pIterUnjudgedMineRows = iter;
+      if (row != last_seen_row) {
+        last_seen_row = row;
+        if (all_judged) {
+          *iter_unjudged_mine_rows_ = iter;
         }
       }
 
-      bool bMineNotHidden = tn.type == TapNoteType_Mine && !tn.result.bHidden;
-      if (!bMineNotHidden) {
+      bool mine_not_hidden =
+          tn.type_ == TapNoteType_Mine && !tn.result_.hidden_;
+      if (!mine_not_hidden) {
         continue;
       }
 
-      switch (tn.result.tns) {
-        DEFAULT_FAIL(tn.result.tns);
+      switch (tn.result_.tns_) {
+        DEFAULT_FAIL(tn.result_.tns_);
         case TNS_None:
-          bAllJudged = false;
+          all_judged = false;
           continue;
         case TNS_AvoidMine:
-          SetMineJudgment(tn.result.tns, iter.Track());
-          tn.result.bHidden = true;
+          SetMineJudgment(tn.result_.tns_, iter.Track());
+          tn.result_.hidden_ = true;
           continue;
         case TNS_HitMine:
-          SetMineJudgment(tn.result.tns, iter.Track());
+          SetMineJudgment(tn.result_.tns_, iter.Track());
           break;
       }
-      if (m_pNoteField) {
-        m_pNoteField->DidTapNote(iter.Track(), tn.result.tns, false);
+      if (note_field_) {
+        note_field_->DidTapNote(iter.Track(), tn.result_.tns_, false);
       }
 
-      if (tn.iKeysoundIndex >= 0 &&
-          tn.iKeysoundIndex < (int)m_vKeysounds.size()) {
-        setSounds.insert(&m_vKeysounds[tn.iKeysoundIndex]);
+      if (tn.keysound_index_ >= 0 &&
+          tn.keysound_index_ < (int)keysounds_.size()) {
+        set_sounds.insert(&keysounds_[tn.keysound_index_]);
       } else if (g_bEnableMineSoundPlayback) {
-        setSounds.insert(&m_soundMine);
+        set_sounds.insert(&sound_mine_);
       }
 
       /* Attack Mines:
        * Only difference is these launch an attack rather than affecting
        * the lifebar. All the other mine impacts (score, dance points,
        * etc.) are still applied. */
-      if (m_pPlayerState->m_PlayerOptions.GetCurrent()
-              .m_bTransforms[PlayerOptions::TRANSFORM_ATTACKMINES]) {
-        const float fAttackRunTime = ATTACK_RUN_TIME_MINE;
+      if (player_state_->player_options_.GetCurrent()
+              .transforms_[PlayerOptions::TRANSFORM_ATTACKMINES]) {
+        const float attack_run_time = ATTACK_RUN_TIME_MINE;
 
-        Attack attMineAttack;
-        attMineAttack.sModifiers = ApplyRandomAttack();
-        attMineAttack.fStartSecond = ATTACK_STARTS_NOW;
-        attMineAttack.fSecsRemaining = fAttackRunTime;
+        Attack mine_attack;
+        mine_attack.modifiers_ = ApplyRandomAttack();
+        mine_attack.start_second_ = ATTACK_STARTS_NOW;
+        mine_attack.secs_remaining_ = attack_run_time;
 
-        m_pPlayerState->LaunchAttack(attMineAttack);
+        player_state_->LaunchAttack(mine_attack);
       } else {
-        ChangeLife(tn.result.tns);
+        ChangeLife(tn.result_.tns_);
       }
 
-      if (m_pScoreDisplay) {
-        m_pScoreDisplay->OnJudgment(tn.result.tns);
+      if (score_display_) {
+        score_display_->OnJudgment(tn.result_.tns_);
       }
-      if (m_pSecondaryScoreDisplay) {
-        m_pSecondaryScoreDisplay->OnJudgment(tn.result.tns);
+      if (secondary_score_display_) {
+        secondary_score_display_->OnJudgment(tn.result_.tns_);
       }
 
       // Make sure hit mines affect the dance points.
-      if (m_pPrimaryScoreKeeper) {
-        m_pPrimaryScoreKeeper->HandleTapScore(tn);
+      if (primary_score_keeper_) {
+        primary_score_keeper_->HandleTapScore(tn);
       }
-      if (m_pSecondaryScoreKeeper) {
-        m_pSecondaryScoreKeeper->HandleTapScore(tn);
+      if (secondary_score_keeper_) {
+        secondary_score_keeper_->HandleTapScore(tn);
       }
-      tn.result.bHidden = true;
+      tn.result_.hidden_ = true;
     }
     // If we hit the end of the loop, m_pIterUnjudgedMineRows needs to be
     // updated. -Kyz
-    if ((iter.IsAtEnd() || iLastSeenRow == iEndRow) && bAllJudged) {
-      *m_pIterUnjudgedMineRows = iter;
+    if ((iter.IsAtEnd() || last_seen_row == end_row) && all_judged) {
+      *iter_unjudged_mine_rows_ = iter;
     }
 
-    for (RageSound* sound : setSounds) {
+    for (RageSound* sound : set_sounds) {
       // Only play one copy of each mine sound at a time per player.
       sound->Stop();
       sound->Play(false);
@@ -2998,66 +2908,63 @@ void Player::UpdateJudgedRows() {
   }
 }
 
-void Player::FlashGhostRow(int iRow) {
-  TapNoteScore lastTNS =
-      NoteDataWithScoring::LastTapNoteWithResult(m_NoteData, iRow).result.tns;
-  const bool bBlind =
-      (m_pPlayerState->m_PlayerOptions.GetCurrent().m_fBlind != 0);
-  const bool bBright =
-      (m_pPlayerStageStats && m_pPlayerStageStats->m_iCurCombo >
+void Player::FlashGhostRow(int row) {
+  TapNoteScore last_tns =
+      NoteDataWithScoring::LastTapNoteWithResult(note_data_, row).result_.tns_;
+  const bool blind = (player_state_->player_options_.GetCurrent().blind_ != 0);
+  const bool bright =
+      (player_stage_stats_ && player_stage_stats_->cur_combo_ >
                                   (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD) ||
-      bBlind;
+      blind;
 
-  for (int iTrack = 0; iTrack < m_NoteData.GetNumTracks(); ++iTrack) {
-    const TapNote& tn = m_NoteData.GetTapNote(iTrack, iRow);
+  for (int track = 0; track < note_data_.GetNumTracks(); ++track) {
+    const TapNote& tn = note_data_.GetTapNote(track, row);
 
-    if (tn.type == TapNoteType_Empty || tn.type == TapNoteType_Mine ||
-        tn.type == TapNoteType_Fake || tn.result.bHidden) {
+    if (tn.type_ == TapNoteType_Empty || tn.type_ == TapNoteType_Mine ||
+        tn.type_ == TapNoteType_Fake || tn.result_.hidden_) {
       continue;
     }
-    if (m_pNoteField) {
-      m_pNoteField->DidTapNote(iTrack, lastTNS, bBright);
+    if (note_field_) {
+      note_field_->DidTapNote(track, last_tns, bright);
     }
-    if (lastTNS >=
-            m_pPlayerState->m_PlayerOptions.GetCurrent().m_MinTNSToHideNotes ||
-        bBlind) {
-      HideNote(iTrack, iRow);
+    if (last_tns >= player_state_->player_options_.GetCurrent()
+                        .min_tns_to_hide_notes_ ||
+        blind) {
+      HideNote(track, row);
     }
   }
 }
 
-void Player::CrossedRows(int iLastRowCrossed, const RageTimer& now) {
+void Player::CrossedRows(int last_row_crossed, const RageTimer& now) {
   // LOG->Trace( "Player::CrossedRows   %d    %d", iFirstRowCrossed,
   // iLastRowCrossed );
 
-  NoteData::all_tracks_iterator& iter = *m_pIterUncrossedRows;
-  int iLastSeenRow = -1;
-  for (; !iter.IsAtEnd() && iter.Row() <= iLastRowCrossed; ++iter) {
+  NoteData::all_tracks_iterator& iter = *iter_uncrossed_rows_;
+  int last_seen_row = -1;
+  for (; !iter.IsAtEnd() && iter.Row() <= last_row_crossed; ++iter) {
     // Apply InitialHoldLife.
     TapNote& tn = *iter;
-    int iRow = iter.Row();
-    int iTrack = iter.Track();
-    switch (tn.type) {
+    int row = iter.Row();
+    int track = iter.Track();
+    switch (tn.type_) {
       case TapNoteType_HoldHead: {
-        tn.HoldResult.fLife = INITIAL_HOLD_LIFE;
+        tn.hold_result_.life_ = INITIAL_HOLD_LIFE;
         if (!REQUIRE_STEP_ON_HOLD_HEADS) {
-          PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-          std::vector<GameInput> GameI;
-          GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-              ->StyleInputToGameInput(iTrack, pn, GameI);
-          if (PREFSMAN->m_fPadStickSeconds > 0.f) {
-            for (size_t i = 0; i < GameI.size(); ++i) {
-              float fSecsHeld =
-                  INPUTMAPPER->GetSecsHeld(GameI[i], m_pPlayerState->m_mp);
-              if (fSecsHeld >= PREFSMAN->m_fPadStickSeconds) {
+          PlayerNumber pn = player_state_->player_number_;
+          std::vector<GameInput> game_i;
+          GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+              ->StyleInputToGameInput(track, pn, game_i);
+          if (PREFSMAN->pad_stick_seconds_ > 0.f) {
+            for (size_t i = 0; i < game_i.size(); ++i) {
+              float secs_held = INPUTMAPPER->GetSecsHeld(game_i[i]);
+              if (secs_held >= PREFSMAN->pad_stick_seconds_) {
                 Step(
-                    iTrack, -1, now - PREFSMAN->m_fPadStickSeconds, true,
-                    false);
+                    track, -1, now - PREFSMAN->pad_stick_seconds_, true, false);
               }
             }
           } else {
-            if (INPUTMAPPER->IsBeingPressed(GameI, m_pPlayerState->m_mp)) {
-              Step(iTrack, -1, now, true, false);
+            if (INPUTMAPPER->IsBeingPressed(game_i)) {
+              Step(track, -1, now, true, false);
             }
           }
         }
@@ -3066,20 +2973,19 @@ void Player::CrossedRows(int iLastRowCrossed, const RageTimer& now) {
       case TapNoteType_Mine: {
         // Hold the panel while crossing a mine will cause the mine to explode
         // TODO: Remove use of PlayerNumber.
-        PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-        std::vector<GameInput> GameI;
-        GAMESTATE->GetCurrentStyle(GetPlayerState()->m_PlayerNumber)
-            ->StyleInputToGameInput(iTrack, pn, GameI);
-        if (PREFSMAN->m_fPadStickSeconds > 0.0f) {
-          for (size_t i = 0; i < GameI.size(); ++i) {
-            float fSecsHeld =
-                INPUTMAPPER->GetSecsHeld(GameI[i], m_pPlayerState->m_mp);
-            if (fSecsHeld >= PREFSMAN->m_fPadStickSeconds) {
-              Step(iTrack, -1, now - PREFSMAN->m_fPadStickSeconds, true, false);
+        PlayerNumber pn = player_state_->player_number_;
+        std::vector<GameInput> game_i;
+        GAMESTATE->GetCurrentStyle(GetPlayerState()->player_number_)
+            ->StyleInputToGameInput(track, pn, game_i);
+        if (PREFSMAN->pad_stick_seconds_ > 0.0f) {
+          for (size_t i = 0; i < game_i.size(); ++i) {
+            float secs_held = INPUTMAPPER->GetSecsHeld(game_i[i]);
+            if (secs_held >= PREFSMAN->pad_stick_seconds_) {
+              Step(track, -1, now - PREFSMAN->pad_stick_seconds_, true, false);
             }
           }
-        } else if (INPUTMAPPER->IsBeingPressed(GameI, m_pPlayerState->m_mp)) {
-          Step(iTrack, iRow, now, true, false);
+        } else if (INPUTMAPPER->IsBeingPressed(game_i)) {
+          Step(track, row, now, true, false);
         }
         break;
       }
@@ -3088,14 +2994,14 @@ void Player::CrossedRows(int iLastRowCrossed, const RageTimer& now) {
     }
 
     // check to see if there's a note at the crossed row
-    if (m_pPlayerState->m_PlayerController != PC_HUMAN) {
-      if (tn.type != TapNoteType_Empty && tn.type != TapNoteType_Fake &&
-          tn.type != TapNoteType_AutoKeysound && tn.result.tns == TNS_None &&
-          this->m_Timing->IsJudgableAtRow(iRow)) {
-        Step(iTrack, iRow, now, false, false);
-        if (m_pPlayerState->m_PlayerController == PC_AUTOPLAY) {
-          if (m_pPlayerStageStats) {
-            m_pPlayerStageStats->m_bDisqualified = true;
+    if (player_state_->player_controller_ != PC_HUMAN) {
+      if (tn.type_ != TapNoteType_Empty && tn.type_ != TapNoteType_Fake &&
+          tn.type_ != TapNoteType_AutoKeysound && tn.result_.tns_ == TNS_None &&
+          this->timing_->IsJudgableAtRow(row)) {
+        Step(track, row, now, false, false);
+        if (player_state_->player_controller_ == PC_AUTOPLAY) {
+          if (player_stage_stats_) {
+            player_stage_stats_->disqualified_ = true;
           }
         }
       }
@@ -3104,15 +3010,15 @@ void Player::CrossedRows(int iLastRowCrossed, const RageTimer& now) {
     // TODO: Can we remove the iLastSeenRow logic and the
     // autokeysound for loop, since the iterator in this loop will
     // already be iterating over all of the tracks?
-    if (iRow != iLastSeenRow) {
+    if (row != last_seen_row) {
       // crossed a new not-empty row
-      iLastSeenRow = iRow;
+      last_seen_row = row;
 
       // handle autokeysounds here (if not in the editor).
-      if (!GAMESTATE->m_bInStepEditor) {
-        for (int t = 0; t < m_NoteData.GetNumTracks(); ++t) {
-          const TapNote& tap = m_NoteData.GetTapNote(t, iRow);
-          if (tap.type == TapNoteType_AutoKeysound) {
+      if (!GAMESTATE->in_step_editor_) {
+        for (int t = 0; t < note_data_.GetNumTracks(); ++t) {
+          const TapNote& tap = note_data_.GetTapNote(t, row);
+          if (tap.type_ == TapNoteType_AutoKeysound) {
             PlayKeysound(tap, TNS_None);
           }
         }
@@ -3123,116 +3029,114 @@ void Player::CrossedRows(int iLastRowCrossed, const RageTimer& now) {
   /* Update hold checkpoints
    *
    * TODO: Move this to a separate function. */
-  if (m_bTickHolds && m_pPlayerState->m_PlayerController != PC_AUTOPLAY) {
+  if (tick_holds_ && player_state_->player_controller_ != PC_AUTOPLAY) {
     // Few rows typically cross per update. Easier to check all crossed rows
     // than to calculate from timing segments.
-    for (int r = m_iFirstUncrossedRow; r <= iLastRowCrossed; ++r) {
-      int tickCurrent = m_Timing->GetTickcountAtRow(r);
+    for (int r = first_uncrossed_row_; r <= last_row_crossed; ++r) {
+      int tick_current = timing_->GetTickcountAtRow(r);
 
       // There is a tick count at this row
-      if (tickCurrent > 0 && r % (ROWS_PER_BEAT / tickCurrent) == 0) {
-        std::vector<int> viColsWithHold;
-        int iNumHoldsHeldThisRow = 0;
-        int iNumHoldsMissedThisRow = 0;
+      if (tick_current > 0 && r % (ROWS_PER_BEAT / tick_current) == 0) {
+        std::vector<int> cols_with_hold;
+        int num_holds_held_this_row = 0;
+        int num_holds_missed_this_row = 0;
 
         // start at r-1 so that we consider holds whose end rows are equal to
         // the checkpoint row
-        NoteData::all_tracks_iterator nIter =
-            m_NoteData.GetTapNoteRangeAllTracks(r - 1, r, true);
-        for (; !nIter.IsAtEnd(); ++nIter) {
-          TapNote& tn = *nIter;
-          if (tn.type != TapNoteType_HoldHead) {
+        NoteData::all_tracks_iterator n_iter =
+            note_data_.GetTapNoteRangeAllTracks(r - 1, r, true);
+        for (; !n_iter.IsAtEnd(); ++n_iter) {
+          TapNote& tn = *n_iter;
+          if (tn.type_ != TapNoteType_HoldHead) {
             continue;
           }
 
-          int iTrack = nIter.Track();
-          viColsWithHold.push_back(iTrack);
+          int track = n_iter.Track();
+          cols_with_hold.push_back(track);
 
-          if (tn.HoldResult.fLife > 0) {
-            ++iNumHoldsHeldThisRow;
-            ++tn.HoldResult.iCheckpointsHit;
+          if (tn.hold_result_.life_ > 0) {
+            ++num_holds_held_this_row;
+            ++tn.hold_result_.checkpoints_hit_;
           } else {
-            ++iNumHoldsMissedThisRow;
-            ++tn.HoldResult.iCheckpointsMissed;
+            ++num_holds_missed_this_row;
+            ++tn.hold_result_.checkpoints_missed_;
           }
         }
-        GAMESTATE->SetProcessedTimingData(this->m_Timing);
+        GAMESTATE->SetProcessedTimingData(this->timing_);
 
         // TODO: Find a better way of handling hold checkpoints with other taps.
-        if (!viColsWithHold.empty() &&
+        if (!cols_with_hold.empty() &&
             (CHECKPOINTS_TAPS_SEPARATE_JUDGMENT ||
-             m_NoteData.GetNumTapNotesInRow(r) == 0)) {
+             note_data_.GetNumTapNotesInRow(r) == 0)) {
           HandleHoldCheckpoint(
-              r, iNumHoldsHeldThisRow, iNumHoldsMissedThisRow, viColsWithHold);
+              r, num_holds_held_this_row, num_holds_missed_this_row,
+              cols_with_hold);
         }
       }
     }
   }
 
-  m_iFirstUncrossedRow = iLastRowCrossed + 1;
+  first_uncrossed_row_ = last_row_crossed + 1;
 }
 
 void Player::HandleTapRowScore(unsigned row) {
-  bool bNoCheating = true;
+  bool no_cheating = true;
 #ifdef DEBUG
-  bNoCheating = false;
+  no_cheating = false;
 #endif
 
   // Do not score rows in WarpSegments or FakeSegments
-  if (!m_Timing->IsJudgableAtRow(row)) {
+  if (!timing_->IsJudgableAtRow(row)) {
     return;
   }
 
-  if (GAMESTATE->m_bDemonstrationOrJukebox) {
-    bNoCheating = false;
+  if (GAMESTATE->demonstration_or_jukebox_) {
+    no_cheating = false;
   }
   // don't accumulate points if AutoPlay is on.
-  if (bNoCheating && m_pPlayerState->m_PlayerController == PC_AUTOPLAY) {
+  if (no_cheating && player_state_->player_controller_ == PC_AUTOPLAY) {
     return;
   }
 
-  TapNote lastTap = NoteDataWithScoring::LastTapNoteWithResult(m_NoteData, row);
-  TapNoteScore scoreOfLastTap = lastTap.result.tns;
+  TapNote last_tap =
+      NoteDataWithScoring::LastTapNoteWithResult(note_data_, row);
+  TapNoteScore score_of_last_tap = last_tap.result_.tns_;
   const unsigned int iOldCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurCombo : 0;
-  const unsigned int iOldMissCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurMissCombo : 0;
+      player_stage_stats_ ? player_stage_stats_->cur_combo_ : 0;
+  const unsigned int old_miss_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_miss_combo_ : 0;
 
-  if (scoreOfLastTap == TNS_Miss) {
-    m_LastTapNoteScore = TNS_Miss;
-  }
-
-  for (int track = 0; track < m_NoteData.GetNumTracks(); ++track) {
-    const TapNote& tn = m_NoteData.GetTapNote(track, row);
+  for (int track = 0; track < note_data_.GetNumTracks(); ++track) {
+    const TapNote& tn = note_data_.GetTapNote(track, row);
     // Mines cannot be handled here.
-    if (tn.type == TapNoteType_Empty || tn.type == TapNoteType_Fake ||
-        tn.type == TapNoteType_Mine || tn.type == TapNoteType_AutoKeysound) {
+    if (tn.type_ == TapNoteType_Empty || tn.type_ == TapNoteType_Fake ||
+        tn.type_ == TapNoteType_Mine || tn.type_ == TapNoteType_AutoKeysound) {
       continue;
     }
-    if (m_pPrimaryScoreKeeper) {
-      m_pPrimaryScoreKeeper->HandleTapScore(tn);
+    if (primary_score_keeper_) {
+      primary_score_keeper_->HandleTapScore(tn);
     }
-    if (m_pSecondaryScoreKeeper) {
-      m_pSecondaryScoreKeeper->HandleTapScore(tn);
+    if (secondary_score_keeper_) {
+      secondary_score_keeper_->HandleTapScore(tn);
     }
   }
 
-  if (m_pPrimaryScoreKeeper != nullptr) {
-    m_pPrimaryScoreKeeper->HandleTapRowScore(m_NoteData, row);
+  if (primary_score_keeper_ != nullptr) {
+    primary_score_keeper_->HandleTapRowScore(note_data_, row);
   }
-  if (m_pSecondaryScoreKeeper != nullptr) {
-    m_pSecondaryScoreKeeper->HandleTapRowScore(m_NoteData, row);
+  if (secondary_score_keeper_ != nullptr) {
+    secondary_score_keeper_->HandleTapRowScore(note_data_, row);
   }
 
   const unsigned int iCurCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurCombo : 0;
-  const unsigned int iCurMissCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurMissCombo : 0;
+      player_stage_stats_ ? player_stage_stats_->cur_combo_ : 0;
+  const unsigned int cur_miss_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_miss_combo_ : 0;
 
-  SendComboMessages(iOldCombo, iOldMissCombo);
+  SendComboMessages(iOldCombo, old_miss_combo);
 
-  if (m_pPlayerStageStats) {
-    SetCombo(iCurCombo, iCurMissCombo);
+  if (player_stage_stats_) {
+    SetCombo(iCurCombo, cur_miss_combo);
   }
 
 #define CROSSED(x) (iOldCombo < x && iCurCombo >= x)
@@ -3262,9 +3166,9 @@ void Player::HandleTapRowScore(unsigned row) {
 #undef CROSSED
 
   // new max combo
-  if (m_pPlayerStageStats) {
-    m_pPlayerStageStats->m_iMaxCombo =
-        std::max(m_pPlayerStageStats->m_iMaxCombo, iCurCombo);
+  if (player_stage_stats_) {
+    player_stage_stats_->max_combo_ =
+        std::max(player_stage_stats_->max_combo_, iCurCombo);
   }
 
   /* Use the real current beat, not the beat we've been passed. That's because
@@ -3272,152 +3176,153 @@ void Player::HandleTapRowScore(unsigned row) {
    * a MISS, the beat we're registering is in the past, but the life is changing
    * now. We need to include time from previous songs in a course, so we
    * can't use GAMESTATE->m_fMusicSeconds. Use fStepsSeconds instead. */
-  if (m_pPlayerStageStats) {
-    m_pPlayerStageStats->UpdateComboList(
-        STATSMAN->m_CurStageStats.m_fStepsSeconds, false);
+  if (player_stage_stats_) {
+    player_stage_stats_->UpdateComboList(
+        STATSMAN->cur_stage_stats_.steps_seconds_, false);
   }
 
-  if (m_pScoreDisplay) {
-    if (m_pPlayerStageStats) {
-      m_pScoreDisplay->SetScore(m_pPlayerStageStats->m_iScore);
+  if (score_display_) {
+    if (player_stage_stats_) {
+      score_display_->SetScore(player_stage_stats_->score_);
     }
-    m_pScoreDisplay->OnJudgment(scoreOfLastTap);
+    score_display_->OnJudgment(score_of_last_tap);
   }
-  if (m_pSecondaryScoreDisplay) {
-    if (m_pPlayerStageStats) {
-      m_pSecondaryScoreDisplay->SetScore(m_pPlayerStageStats->m_iScore);
+  if (secondary_score_display_) {
+    if (player_stage_stats_) {
+      secondary_score_display_->SetScore(player_stage_stats_->score_);
     }
-    m_pSecondaryScoreDisplay->OnJudgment(scoreOfLastTap);
+    secondary_score_display_->OnJudgment(score_of_last_tap);
   }
 
   // if earlyTns is set, the life has already been affected for this note.
   // Don't want to change the life again for a re-hit.
-  if (lastTap.result.earlyTns == TNS_None) {
-    ChangeLife(scoreOfLastTap);
+  if (last_tap.result_.early_tns_ == TNS_None) {
+    ChangeLife(score_of_last_tap);
   }
 }
 
 void Player::HandleHoldCheckpoint(
-    int iRow, int iNumHoldsHeldThisRow, int iNumHoldsMissedThisRow,
-    const std::vector<int>& viColsWithHold) {
-  bool bNoCheating = true;
+    int row, int num_holds_held_this_row, int num_holds_missed_this_row,
+    const std::vector<int>& cols_with_hold) {
+  bool no_cheating = true;
 #ifdef DEBUG
-  bNoCheating = false;
+  no_cheating = false;
 #endif
 
   // WarpSegments and FakeSegments aren't judged in any way.
-  if (!m_Timing->IsJudgableAtRow(iRow)) {
+  if (!timing_->IsJudgableAtRow(row)) {
     return;
   }
 
   // don't accumulate combo if AutoPlay is on.
-  if (bNoCheating && m_pPlayerState->m_PlayerController == PC_AUTOPLAY) {
+  if (no_cheating && player_state_->player_controller_ == PC_AUTOPLAY) {
     return;
   }
 
-  const unsigned int iOldCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurCombo : 0;
-  const unsigned int iOldMissCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurMissCombo : 0;
+  const unsigned int old_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_combo_ : 0;
+  const unsigned int old_miss_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_miss_combo_ : 0;
 
-  if (m_pPrimaryScoreKeeper) {
-    m_pPrimaryScoreKeeper->HandleHoldCheckpointScore(
-        m_NoteData, iRow, iNumHoldsHeldThisRow, iNumHoldsMissedThisRow);
+  if (primary_score_keeper_) {
+    primary_score_keeper_->HandleHoldCheckpointScore(
+        note_data_, row, num_holds_held_this_row, num_holds_missed_this_row);
   }
-  if (m_pSecondaryScoreKeeper) {
-    m_pSecondaryScoreKeeper->HandleHoldCheckpointScore(
-        m_NoteData, iRow, iNumHoldsHeldThisRow, iNumHoldsMissedThisRow);
+  if (secondary_score_keeper_) {
+    secondary_score_keeper_->HandleHoldCheckpointScore(
+        note_data_, row, num_holds_held_this_row, num_holds_missed_this_row);
   }
 
-  if (iNumHoldsMissedThisRow == 0) {
+  if (num_holds_missed_this_row == 0) {
     // added for http://ssc.ajworld.net/sm-ssc/bugtracker/view.php?id=16 -aj
-    if (CHECKPOINTS_FLASH_ON_HOLD && m_pNoteField != nullptr) {
-      for (const int& i : viColsWithHold) {
-        bool bBright = m_pPlayerStageStats &&
-                       m_pPlayerStageStats->m_iCurCombo >
-                           (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD;
-        if (m_pNoteField) {
-          m_pNoteField->DidHoldNote(i, HNS_Held, bBright);
+    if (CHECKPOINTS_FLASH_ON_HOLD && note_field_ != nullptr) {
+      for (const int& i : cols_with_hold) {
+        bool bright = player_stage_stats_ &&
+                      player_stage_stats_->cur_combo_ >
+                          (unsigned int)BRIGHT_GHOST_COMBO_THRESHOLD;
+        if (note_field_) {
+          note_field_->DidHoldNote(i, HNS_Held, bright);
         }
       }
     }
   }
 
-  SendComboMessages(iOldCombo, iOldMissCombo);
+  SendComboMessages(old_combo, old_miss_combo);
 
-  if (m_pPlayerStageStats) {
+  if (player_stage_stats_) {
     SetCombo(
-        m_pPlayerStageStats->m_iCurCombo, m_pPlayerStageStats->m_iCurMissCombo);
-    m_pPlayerStageStats->UpdateComboList(
-        STATSMAN->m_CurStageStats.m_fStepsSeconds, false);
+        player_stage_stats_->cur_combo_, player_stage_stats_->cur_miss_combo_);
+    player_stage_stats_->UpdateComboList(
+        STATSMAN->cur_stage_stats_.steps_seconds_, false);
   }
 
   ChangeLife(
-      iNumHoldsMissedThisRow == 0 ? TNS_CheckpointHit : TNS_CheckpointMiss);
+      num_holds_missed_this_row == 0 ? TNS_CheckpointHit : TNS_CheckpointMiss);
 
   SetJudgment(
-      iRow, viColsWithHold[0], TAP_EMPTY,
-      iNumHoldsMissedThisRow == 0 ? TNS_CheckpointHit : TNS_CheckpointMiss, 0);
+      row, cols_with_hold[0], TAP_EMPTY,
+      num_holds_missed_this_row == 0 ? TNS_CheckpointHit : TNS_CheckpointMiss,
+      0);
 }
 
 void Player::HandleHoldScore(const TapNote& tn) {
-  HoldNoteScore holdScore = tn.HoldResult.hns;
-  TapNoteScore tapScore = tn.result.tns;
-  bool bNoCheating = true;
+  HoldNoteScore hold_score = tn.hold_result_.hns_;
+  TapNoteScore tap_score = tn.result_.tns_;
+  bool no_cheating = true;
 #ifdef DEBUG
-  bNoCheating = false;
+  no_cheating = false;
 #endif
 
-  if (GAMESTATE->m_bDemonstrationOrJukebox) {
-    bNoCheating = false;
+  if (GAMESTATE->demonstration_or_jukebox_) {
+    no_cheating = false;
   }
   // don't accumulate points if AutoPlay is on.
-  if (bNoCheating && m_pPlayerState->m_PlayerController == PC_AUTOPLAY) {
+  if (no_cheating && player_state_->player_controller_ == PC_AUTOPLAY) {
     return;
   }
 
-  if (m_pPrimaryScoreKeeper) {
-    m_pPrimaryScoreKeeper->HandleHoldScore(tn);
+  if (primary_score_keeper_) {
+    primary_score_keeper_->HandleHoldScore(tn);
   }
-  if (m_pSecondaryScoreKeeper) {
-    m_pSecondaryScoreKeeper->HandleHoldScore(tn);
-  }
-
-  if (m_pScoreDisplay) {
-    if (m_pPlayerStageStats) {
-      m_pScoreDisplay->SetScore(m_pPlayerStageStats->m_iScore);
-    }
-    m_pScoreDisplay->OnJudgment(holdScore, tapScore);
-  }
-  if (m_pSecondaryScoreDisplay) {
-    if (m_pPlayerStageStats) {
-      m_pSecondaryScoreDisplay->SetScore(m_pPlayerStageStats->m_iScore);
-    }
-    m_pSecondaryScoreDisplay->OnJudgment(holdScore, tapScore);
+  if (secondary_score_keeper_) {
+    secondary_score_keeper_->HandleHoldScore(tn);
   }
 
-  ChangeLife(holdScore, tapScore);
+  if (score_display_) {
+    if (player_stage_stats_) {
+      score_display_->SetScore(player_stage_stats_->score_);
+    }
+    score_display_->OnJudgment(hold_score, tap_score);
+  }
+  if (secondary_score_display_) {
+    if (player_stage_stats_) {
+      secondary_score_display_->SetScore(player_stage_stats_->score_);
+    }
+    secondary_score_display_->OnJudgment(hold_score, tap_score);
+  }
+
+  ChangeLife(hold_score, tap_score);
 }
 
 float Player::GetMaxStepDistanceSeconds() {
-  float fMax = 0;
-  fMax = std::max(fMax, GetWindowSeconds(TW_W5));
-  fMax = std::max(fMax, GetWindowSeconds(TW_W4));
-  fMax = std::max(fMax, GetWindowSeconds(TW_W3));
-  fMax = std::max(fMax, GetWindowSeconds(TW_W2));
-  fMax = std::max(fMax, GetWindowSeconds(TW_W1));
-  fMax = std::max(fMax, GetWindowSeconds(TW_Mine));
-  fMax = std::max(fMax, GetWindowSeconds(TW_Hold));
-  fMax = std::max(fMax, GetWindowSeconds(TW_Roll));
-  fMax = std::max(fMax, GetWindowSeconds(TW_Attack));
-  fMax = std::max(fMax, GetWindowSeconds(TW_Checkpoint));
-  float f = GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate * fMax;
+  float max = 0;
+  max = std::max(max, GetWindowSeconds(TW_W5));
+  max = std::max(max, GetWindowSeconds(TW_W4));
+  max = std::max(max, GetWindowSeconds(TW_W3));
+  max = std::max(max, GetWindowSeconds(TW_W2));
+  max = std::max(max, GetWindowSeconds(TW_W1));
+  max = std::max(max, GetWindowSeconds(TW_Mine));
+  max = std::max(max, GetWindowSeconds(TW_Hold));
+  max = std::max(max, GetWindowSeconds(TW_Roll));
+  max = std::max(max, GetWindowSeconds(TW_Attack));
+  max = std::max(max, GetWindowSeconds(TW_Checkpoint));
+  float f = GAMESTATE->song_options_.GetCurrent().music_rate_ * max;
   return f + m_fMaxInputLatencySeconds;
 }
 
 void Player::FadeToFail() {
-  if (m_pNoteField) {
-    m_pNoteField->FadeToFail();
+  if (note_field_) {
+    note_field_->FadeToFail();
   }
 
   // clear miss combo
@@ -3425,64 +3330,63 @@ void Player::FadeToFail() {
 }
 
 void Player::CacheAllUsedNoteSkins() {
-  if (m_pNoteField) {
-    m_pNoteField->CacheAllUsedNoteSkins();
+  if (note_field_) {
+    note_field_->CacheAllUsedNoteSkins();
   }
 }
 
-void Player::SetMineJudgment(TapNoteScore tns, int iTrack) {
-  if (m_bSendJudgmentAndComboMessages) {
+void Player::SetMineJudgment(TapNoteScore tns, int track) {
+  if (send_judgment_and_combo_messages_) {
     Message msg("Judgment");
-    msg.SetParam("Player", m_pPlayerState->m_PlayerNumber);
+    msg.SetParam("Player", player_state_->player_number_);
     msg.SetParam("TapNoteScore", tns);
-    msg.SetParam("FirstTrack", iTrack);
+    msg.SetParam("FirstTrack", track);
     MESSAGEMAN->Broadcast(msg);
-    if (m_pPlayerStageStats &&
+    if (player_stage_stats_ &&
         ((tns == TNS_AvoidMine && AVOID_MINE_INCREMENTS_COMBO) ||
          (tns == TNS_HitMine && MINE_HIT_INCREMENTS_MISS_COMBO))) {
       SetCombo(
-          m_pPlayerStageStats->m_iCurCombo,
-          m_pPlayerStageStats->m_iCurMissCombo);
+          player_stage_stats_->cur_combo_,
+          player_stage_stats_->cur_miss_combo_);
     }
   }
 }
 
 void Player::SetJudgment(
-    int iRow, int iTrack, const TapNote& tn, TapNoteScore tns,
-    float fTapNoteOffset) {
-  if (m_bSendJudgmentAndComboMessages) {
+    int row, int track, const TapNote& tn, TapNoteScore tns,
+    float tap_note_offset) {
+  if (send_judgment_and_combo_messages_) {
     Message msg("Judgment");
-    msg.SetParam("Player", m_pPlayerState->m_PlayerNumber);
-    msg.SetParam("MultiPlayer", m_pPlayerState->m_mp);
-    msg.SetParam("FirstTrack", iTrack);
+    msg.SetParam("Player", player_state_->player_number_);
+    msg.SetParam("FirstTrack", track);
     msg.SetParam("TapNoteScore", tns);
-    msg.SetParam("Early", fTapNoteOffset < 0.0f);
-    msg.SetParam("TapNoteOffset", tn.result.fTapNoteOffset);
-    msg.SetParam("EarlyTapNoteScore", tn.result.earlyTns);
-    msg.SetParam("EarlyTapNoteOffset", tn.result.fEarlyTapNoteOffset);
+    msg.SetParam("Early", tap_note_offset < 0.0f);
+    msg.SetParam("TapNoteOffset", tn.result_.tap_note_offset_);
+    msg.SetParam("EarlyTapNoteScore", tn.result_.early_tns_);
+    msg.SetParam("EarlyTapNoteOffset", tn.result_.early_tap_note_offset_);
 
     if (tns == TNS_Miss) {
-      msg.SetParam("HeldMiss", tn.result.bHeld);
+      msg.SetParam("HeldMiss", tn.result_.held_);
     }
 
     Lua* L = LUA->Get();
-    lua_createtable(L, 0, m_NoteData.GetNumTracks());  // TapNotes this row
+    lua_createtable(L, 0, note_data_.GetNumTracks());  // TapNotes this row
     lua_createtable(
         L, 0,
-        m_NoteData.GetNumTracks());  // HoldHeads of tracks held at this row.
+        note_data_.GetNumTracks());  // HoldHeads of tracks held at this row.
 
-    for (int iTrackTmp = 0; iTrackTmp < m_NoteData.GetNumTracks();
-         ++iTrackTmp) {
-      NoteData::iterator tnTmp = m_NoteData.FindTapNote(iTrackTmp, iRow);
-      if (tnTmp != m_NoteData.end(iTrackTmp)) {
-        tnTmp->second.PushSelf(L);
-        lua_rawseti(L, -3, iTrackTmp + 1);
+    for (int track_tmp = 0; track_tmp < note_data_.GetNumTracks();
+         ++track_tmp) {
+      NoteData::iterator tmp = note_data_.FindTapNote(track_tmp, row);
+      if (tmp != note_data_.end(track_tmp)) {
+        tmp->second.PushSelf(L);
+        lua_rawseti(L, -3, track_tmp + 1);
       } else {
-        int iHeadRow;
-        if (m_NoteData.IsHoldNoteAtRow(iTrackTmp, iRow, &iHeadRow)) {
-          NoteData::iterator hold = m_NoteData.FindTapNote(iTrackTmp, iHeadRow);
+        int head_row;
+        if (note_data_.IsHoldNoteAtRow(track_tmp, row, &head_row)) {
+          NoteData::iterator hold = note_data_.FindTapNote(track_tmp, head_row);
           hold->second.PushSelf(L);
-          lua_rawseti(L, -2, iTrackTmp + 1);
+          lua_rawseti(L, -2, track_tmp + 1);
         }
       }
     }
@@ -3494,21 +3398,20 @@ void Player::SetJudgment(
   }
 }
 
-void Player::SetHoldJudgment(TapNote& tn, int iTrack) {
-  ASSERT(iTrack < (int)m_vpHoldJudgment.size());
-  if (m_vpHoldJudgment[iTrack]) {
-    m_vpHoldJudgment[iTrack]->SetHoldJudgment(tn.HoldResult.hns);
+void Player::SetHoldJudgment(TapNote& tn, int track) {
+  ASSERT(track < (int)hold_judgment_.size());
+  if (hold_judgment_[track]) {
+    hold_judgment_[track]->SetHoldJudgment(tn.hold_result_.hns_);
   }
 
-  if (m_bSendJudgmentAndComboMessages) {
+  if (send_judgment_and_combo_messages_) {
     Message msg("Judgment");
-    msg.SetParam("Player", m_pPlayerState->m_PlayerNumber);
-    msg.SetParam("MultiPlayer", m_pPlayerState->m_mp);
-    msg.SetParam("FirstTrack", iTrack);
-    msg.SetParam("NumTracks", (int)m_vpHoldJudgment.size());
-    msg.SetParam("TapNoteScore", tn.result.tns);
-    msg.SetParam("HoldNoteScore", tn.HoldResult.hns);
-    msg.SetParam("EarlyTapNoteScore", tn.result.earlyTns);
+    msg.SetParam("Player", player_state_->player_number_);
+    msg.SetParam("FirstTrack", track);
+    msg.SetParam("NumTracks", (int)hold_judgment_.size());
+    msg.SetParam("TapNoteScore", tn.result_.tns_);
+    msg.SetParam("HoldNoteScore", tn.hold_result_.hns_);
+    msg.SetParam("EarlyTapNoteScore", tn.result_.early_tns_);
 
     Lua* L = LUA->Get();
     tn.PushSelf(L);
@@ -3519,47 +3422,47 @@ void Player::SetHoldJudgment(TapNote& tn, int iTrack) {
   }
 }
 
-void Player::SetCombo(unsigned int iCombo, unsigned int iMisses) {
-  if (!m_bSeenComboYet)  // first update, don't set bIsMilestone=true
+void Player::SetCombo(unsigned int iCombo, unsigned int misses) {
+  if (!seen_combo_yet_)  // first update, don't set bIsMilestone=true
   {
-    m_bSeenComboYet = true;
-    m_iLastSeenCombo = iCombo;
+    seen_combo_yet_ = true;
+    last_seen_combo_ = iCombo;
   }
 
-  bool b25Milestone = false;
-  bool b50Milestone = false;
-  bool b100Milestone = false;
-  bool b250Milestone = false;
-  bool b1000Milestone = false;
+  bool b25_milestone = false;
+  bool b50_milestone = false;
+  bool b100_milestone = false;
+  bool b250_milestone = false;
+  bool b1000_milestone = false;
 
 #define MILESTONE_CHECK(amount) \
-  ((iCombo / amount) > (m_iLastSeenCombo / amount))
-  if (m_iLastSeenCombo < 600) {
-    b25Milestone = MILESTONE_CHECK(25);
-    b50Milestone = MILESTONE_CHECK(50);
-    b100Milestone = MILESTONE_CHECK(100);
-    b250Milestone = MILESTONE_CHECK(250);
-    b1000Milestone = MILESTONE_CHECK(1000);
+  ((iCombo / amount) > (last_seen_combo_ / amount))
+  if (last_seen_combo_ < 600) {
+    b25_milestone = MILESTONE_CHECK(25);
+    b50_milestone = MILESTONE_CHECK(50);
+    b100_milestone = MILESTONE_CHECK(100);
+    b250_milestone = MILESTONE_CHECK(250);
+    b1000_milestone = MILESTONE_CHECK(1000);
   } else {
-    b1000Milestone = MILESTONE_CHECK(1000);
+    b1000_milestone = MILESTONE_CHECK(1000);
   }
 #undef MILESTONE_CHECK
 
-  m_iLastSeenCombo = iCombo;
+  last_seen_combo_ = iCombo;
 
-  if (b25Milestone) {
+  if (b25_milestone) {
     this->PlayCommand("TwentyFiveMilestone");
   }
-  if (b50Milestone) {
+  if (b50_milestone) {
     this->PlayCommand("FiftyMilestone");
   }
-  if (b100Milestone) {
+  if (b100_milestone) {
     this->PlayCommand("HundredMilestone");
   }
-  if (b250Milestone) {
+  if (b250_milestone) {
     this->PlayCommand("TwoHundredFiftyMilestone");
   }
-  if (b1000Milestone) {
+  if (b1000_milestone) {
     this->PlayCommand("ThousandMilestone");
   }
 
@@ -3575,72 +3478,73 @@ void Player::SetCombo(unsigned int iCombo, unsigned int iMisses) {
    *
    *	TODO: Add a metric that determines Course combo colors logic?
    *	Or possibly move the logic to a Lua function? -aj */
-  bool bPastBeginning = false;
+  bool past_beginning = false;
   if (GAMESTATE->IsCourseMode()) {
-    int iSongIndexStartColoring =
-        GAMESTATE->m_pCurCourse->GetEstimatedNumStages();
-    iSongIndexStartColoring = static_cast<int>(
-        std::floor(iSongIndexStartColoring * PERCENT_UNTIL_COLOR_COMBO));
-    bPastBeginning = GAMESTATE->GetCourseSongIndex() >= iSongIndexStartColoring;
+    int song_index_start_coloring =
+        GAMESTATE->cur_course_->GetEstimatedNumStages();
+    song_index_start_coloring = static_cast<int>(
+        std::floor(song_index_start_coloring * PERCENT_UNTIL_COLOR_COMBO));
+    past_beginning =
+        GAMESTATE->GetCourseSongIndex() >= song_index_start_coloring;
   } else {
-    bPastBeginning = m_pPlayerState->m_Position.m_fMusicSeconds >
-                     GAMESTATE->m_pCurSong->m_fMusicLengthSeconds *
-                         PERCENT_UNTIL_COLOR_COMBO;
+    past_beginning =
+        player_state_->position_.music_seconds_ >
+        GAMESTATE->cur_song_->music_length_seconds_ * PERCENT_UNTIL_COLOR_COMBO;
   }
 
-  if (m_bSendJudgmentAndComboMessages) {
+  if (send_judgment_and_combo_messages_) {
     Message msg("Combo");
     if (iCombo) {
       msg.SetParam("Combo", iCombo);
     }
-    if (iMisses) {
-      msg.SetParam("Misses", iMisses);
+    if (misses) {
+      msg.SetParam("Misses", misses);
     }
-    if (bPastBeginning && m_pPlayerStageStats->FullComboOfScore(TNS_W1)) {
+    if (past_beginning && player_stage_stats_->FullComboOfScore(TNS_W1)) {
       msg.SetParam("FullComboW1", true);
     }
-    if (bPastBeginning && m_pPlayerStageStats->FullComboOfScore(TNS_W2)) {
+    if (past_beginning && player_stage_stats_->FullComboOfScore(TNS_W2)) {
       msg.SetParam("FullComboW2", true);
     }
-    if (bPastBeginning && m_pPlayerStageStats->FullComboOfScore(TNS_W3)) {
+    if (past_beginning && player_stage_stats_->FullComboOfScore(TNS_W3)) {
       msg.SetParam("FullComboW3", true);
     }
-    if (bPastBeginning && m_pPlayerStageStats->FullComboOfScore(TNS_W4)) {
+    if (past_beginning && player_stage_stats_->FullComboOfScore(TNS_W4)) {
       msg.SetParam("FullComboW4", true);
     }
     this->HandleMessage(msg);
   }
 }
 
-void Player::IncrementComboOrMissCombo(bool bComboOrMissCombo) {
-  const unsigned int iOldCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurCombo : 0;
-  const unsigned int iOldMissCombo =
-      m_pPlayerStageStats ? m_pPlayerStageStats->m_iCurMissCombo : 0;
+void Player::IncrementComboOrMissCombo(bool combo_or_miss_combo) {
+  const unsigned int old_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_combo_ : 0;
+  const unsigned int old_miss_combo =
+      player_stage_stats_ ? player_stage_stats_->cur_miss_combo_ : 0;
 
-  if (m_pPlayerStageStats) {
-    if (bComboOrMissCombo) {
-      m_pPlayerStageStats->m_iCurCombo++;
-      m_pPlayerStageStats->m_iCurMissCombo = 0;
+  if (player_stage_stats_) {
+    if (combo_or_miss_combo) {
+      player_stage_stats_->cur_combo_++;
+      player_stage_stats_->cur_miss_combo_ = 0;
     } else {
-      m_pPlayerStageStats->m_iCurCombo = 0;
-      m_pPlayerStageStats->m_iCurMissCombo++;
+      player_stage_stats_->cur_combo_ = 0;
+      player_stage_stats_->cur_miss_combo_++;
     }
     SetCombo(
-        m_pPlayerStageStats->m_iCurCombo, m_pPlayerStageStats->m_iCurMissCombo);
+        player_stage_stats_->cur_combo_, player_stage_stats_->cur_miss_combo_);
   }
 
-  SendComboMessages(iOldCombo, iOldMissCombo);
+  SendComboMessages(old_combo, old_miss_combo);
 }
 
 std::string Player::ApplyRandomAttack() {
-  if (GAMESTATE->m_RandomAttacks.size() < 1) {
+  if (GAMESTATE->random_attacks_.size() < 1) {
     return "";
   }
 
-  int iAttackToUse = RandomInt(GAMESTATE->m_RandomAttacks.size());
+  int attack_to_use = RandomInt(GAMESTATE->random_attacks_.size());
 
-  return GAMESTATE->m_RandomAttacks[iAttackToUse];
+  return GAMESTATE->random_attacks_[attack_to_use];
 }
 
 // lua start
@@ -3650,44 +3554,44 @@ std::string Player::ApplyRandomAttack() {
 class LunaPlayer : public Luna<Player> {
  public:
   static int SetLife(T* p, lua_State* L) {
-    if (p->m_inside_lua_set_life) {
+    if (p->inside_lua_set_life_) {
       luaL_error(
           L,
           "Do not call SetLife from inside LifeChangedMessageCommand because "
           "SetLife causes a LifeChangedMessageCommand.");
     }
-    p->m_inside_lua_set_life = true;
+    p->inside_lua_set_life_ = true;
     p->SetLife(FArg(1));
-    p->m_inside_lua_set_life = false;
+    p->inside_lua_set_life_ = false;
     COMMON_RETURN_SELF;
   }
   static int ChangeLife(T* p, lua_State* L) {
-    if (p->m_inside_lua_set_life) {
+    if (p->inside_lua_set_life_) {
       luaL_error(
           L,
           "Do not call ChangeLife from inside LifeChangedMessageCommand "
           "because ChangeLife causes a LifeChangedMessageCommand.");
     }
-    p->m_inside_lua_set_life = true;
+    p->inside_lua_set_life_ = true;
     p->ChangeLife(FArg(1));
-    p->m_inside_lua_set_life = false;
+    p->inside_lua_set_life_ = false;
     COMMON_RETURN_SELF;
   }
   static int SetActorWithJudgmentPosition(T* p, lua_State* L) {
-    Actor* pActor = Luna<Actor>::check(L, 1);
-    p->SetActorWithJudgmentPosition(pActor);
+    Actor* actor = Luna<Actor>::check(L, 1);
+    p->SetActorWithJudgmentPosition(actor);
     COMMON_RETURN_SELF;
   }
   static int SetActorWithComboPosition(T* p, lua_State* L) {
-    Actor* pActor = Luna<Actor>::check(L, 1);
-    p->SetActorWithComboPosition(pActor);
+    Actor* actor = Luna<Actor>::check(L, 1);
+    p->SetActorWithComboPosition(actor);
     COMMON_RETURN_SELF;
   }
   static int GetPlayerTimingData(T* p, lua_State* L) {
     p->GetPlayerTimingData().PushSelf(L);
     return 1;
   }
-  GET_SET_BOOL_METHOD(oitg_zoom_mode, m_oitg_zoom_mode);
+  GET_SET_BOOL_METHOD(oitg_zoom_mode, oitg_zoom_mode_);
 
   LunaPlayer() {
     ADD_METHOD(SetLife);

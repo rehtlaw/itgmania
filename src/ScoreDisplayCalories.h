@@ -14,9 +14,9 @@ class ScoreDisplayCalories : public RollingNumbers {
   ScoreDisplayCalories();
   ~ScoreDisplayCalories();
 
-  virtual void Update(float fDelta);
+  virtual void Update(float delta);
 
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
   virtual ScoreDisplayCalories* Copy() const;
 
   virtual void HandleMessage(const Message& msg);
@@ -27,8 +27,8 @@ class ScoreDisplayCalories : public RollingNumbers {
   virtual void PushSelf(lua_State* L);
 
  private:
-  PlayerNumber m_PlayerNumber;
-  std::string m_sMessageOnStep;
+  PlayerNumber player_number_;
+  std::string message_on_step_;
 };
 
 #endif

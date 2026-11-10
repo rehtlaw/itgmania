@@ -19,7 +19,7 @@
 #include "RageUtil.h"
 #include "archutils/Win32/ErrorStrings.h"
 
-REGISTER_SOUND_DRIVER_CLASS(WaveOut);
+REGISTER_SOUND_DRIVER_CLASS2("WaveOut-legacy", WaveOut);
 
 namespace {
 // We want to target a specific latency (118 ms) to ensure a consistent
@@ -33,22 +33,22 @@ constexpr int kChannels = 2;
 constexpr int kBlockSizeFrames = 512;
 constexpr int kBytesPerFrame = kChannels * 2;  // 16 bit
 
-inline int CalculateNumBlocks(int sampleRate) {
-  return (sampleRate * kTargetLatency + (1000 * kBlockSizeFrames - 1)) /
+inline int CalculateNumBlocks(int sample_rate) {
+  return (sample_rate * kTargetLatency + (1000 * kBlockSizeFrames - 1)) /
          (1000 * kBlockSizeFrames);
 }
 }  // namespace
 
-static std::string wo_ssprintf(MMRESULT err, const char* szFmt, ...) {
-  char szBuf[MAXERRORLENGTH];
-  waveOutGetErrorText(err, szBuf, MAXERRORLENGTH);
+static std::string wo_ssprintf(MMRESULT err, const char* fmt, ...) {
+  char buf[MAXERRORLENGTH];
+  waveOutGetErrorText(err, buf, MAXERRORLENGTH);
 
   va_list va;
-  va_start(va, szFmt);
-  std::string s = vssprintf(szFmt, va);
+  va_start(va, fmt);
+  std::string s = vssprintf(fmt, va);
   va_end(va);
 
-  return s += ssprintf("(%s)", szBuf);
+  return s += ssprintf("(%s)", buf);
 }
 
 int RageSoundDriver_WaveOut::MixerThread_start(void* p) {
@@ -124,7 +124,7 @@ int64_t RageSoundDriver_WaveOut::GetPosition() const {
 }
 
 RageSoundDriver_WaveOut::RageSoundDriver_WaveOut()
-    : MixingThread(),
+    : mixing_thread_(),
       waveout_handle_(nullptr),
       soundevent_handle_(CreateEvent(nullptr, false, true, nullptr)),
       wo_buffers_{},
@@ -138,7 +138,7 @@ RageSoundDriver_WaveOut::RageSoundDriver_WaveOut()
 
 std::string RageSoundDriver_WaveOut::Init() {
   wo_init_success_ = false;
-  wo_samplerate_ = PREFSMAN->m_iSoundPreferredSampleRate;
+  wo_samplerate_ = PREFSMAN->sound_preferred_sample_rate_;
   if (wo_samplerate_ == 0) {
     wo_samplerate_ = FALLBACK_SAMPLE_RATE;
   }
@@ -165,21 +165,21 @@ std::string RageSoundDriver_WaveOut::Init() {
   fmt.nBlockAlign = fmt.nChannels * fmt.wBitsPerSample / 8;
   fmt.nAvgBytesPerSec = fmt.nSamplesPerSec * fmt.nBlockAlign;
 
-  std::vector<UINT> deviceIds;
-  if (!PREFSMAN->m_iSoundDevice.Get().empty()) {
-    std::vector<std::string> portNames;
-    split(PREFSMAN->m_iSoundDevice.Get(), ",", portNames, true);
-    for (const std::string& device : portNames) {
+  std::vector<UINT> device_ids;
+  if (!PREFSMAN->sound_device_.Get().empty()) {
+    std::vector<std::string> port_names;
+    split(PREFSMAN->sound_device_.Get(), ",", port_names, true);
+    for (const std::string& device : port_names) {
       int id = StringToInt(device, /*pos=*/0, /*base=*/10, /*exceptVal=*/-1);
       if (id != -1) {
-        deviceIds.push_back(id);
+        device_ids.push_back(id);
       }
     }
   }
-  deviceIds.push_back(WAVE_MAPPER);  // Fallback to WAVE_MAPPER
+  device_ids.push_back(WAVE_MAPPER);  // Fallback to WAVE_MAPPER
 
   MMRESULT ret = MMSYSERR_ERROR;
-  for (UINT id : deviceIds) {
+  for (UINT id : device_ids) {
     ret = waveOutOpen(
         &waveout_handle_, id, &fmt, (DWORD_PTR)soundevent_handle_, NULL,
         CALLBACK_EVENT);
@@ -210,8 +210,8 @@ std::string RageSoundDriver_WaveOut::Init() {
   SetDecodeBufferSize(wo_frames_per_block_ * 3 / 2);
   StartDecodeThread();
 
-  MixingThread.SetName("Mixer thread");
-  MixingThread.Create(MixerThread_start, this);
+  mixing_thread_.SetName("Mixer thread");
+  mixing_thread_.Create(MixerThread_start, this);
 
   wo_init_success_ = true;
   return std::string();
@@ -219,11 +219,11 @@ std::string RageSoundDriver_WaveOut::Init() {
 
 RageSoundDriver_WaveOut::~RageSoundDriver_WaveOut() {
   /* Signal the mixing thread to quit. */
-  if (MixingThread.IsCreated()) {
+  if (mixing_thread_.IsCreated()) {
     wo_shutdown_ = true;
     SetEvent(soundevent_handle_);
     LOG->Trace("Shutting down mixer thread ...");
-    MixingThread.Wait();
+    mixing_thread_.Wait();
     LOG->Trace("Mixer thread shut down.");
   }
 

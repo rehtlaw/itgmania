@@ -51,13 +51,14 @@ enum Code {
   CODE_CLOSE_CURRENT_FOLDER,
   CODE_NEXT_OPLIST,
   CODE_PREV_OPLIST,
+  CODE_OPERATOR_MENU,
   NUM_Code  // leave this at the end
 };
 
 class CodeDetector {
  public:
   static void RefreshCacheItems(
-      std::string sClass =
+      std::string s_class =
           "");  // call this before checking codes, but call infrequently
   static bool EnteredPrevSteps(GameController controller);
   static bool EnteredNextSteps(GameController controller);
@@ -70,9 +71,6 @@ class CodeDetector {
   static bool EnteredCloseFolder(GameController controller);
   static bool EnteredPrevOpList(GameController controller);
   static bool EnteredNextOpList(GameController controller);
-
-  // todo: move to PlayerOptions.h -aj
-  void ChangeScrollSpeed(GameController controller, bool bIncrement);
 };
 
 #endif

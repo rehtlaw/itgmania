@@ -23,18 +23,16 @@
 #include <algorithm>
 #include <climits>
 #include <string>
-#include <vector>
 
-#include "EnumHelper.h"
 #include "GameState.h"
 #include "NoteData.h"
 #include "NoteTypes.h"
 #include "PlayerNumber.h"
+#include "RageLog.h"
 #include "RageSoundManager.h"
 #include "RageSoundReader_Chain.h"
 #include "RageSoundReader_Extend.h"
 #include "RageSoundReader_FileReader.h"
-#include "RageSoundReader_Merge.h"
 #include "RageSoundReader_Pan.h"
 #include "RageSoundReader_PitchChange.h"
 #include "RageSoundReader_PostBuffering.h"
@@ -43,330 +41,140 @@
 #include "Song.h"
 #include "global.h"
 
-void AutoKeysounds::Load(PlayerNumber pn, const NoteData& ndAutoKeysoundsOnly) {
-  m_ndAutoKeysoundsOnly[pn] = ndAutoKeysoundsOnly;
+void AutoKeysounds::Load(PlayerNumber pn, const NoteData& auto_keysounds_only) {
+  auto_keysounds_only_[pn] = auto_keysounds_only;
 }
 
-void AutoKeysounds::LoadAutoplaySoundsInto(RageSoundReader_Chain* pChain) {
+void AutoKeysounds::LoadAutoplaySoundsInto(RageSoundReader_Chain* chain) {
   //
   // Load sounds.
   //
-  Song* pSong = GAMESTATE->m_pCurSong;
-  std::string sSongDir = pSong->GetSongDir();
+  Song* song = GAMESTATE->cur_song_;
+  std::string song_dir = song->GetSongDir();
 
   /*
    * Add all current autoplay sounds in both players to the chain.
    */
-  int iNumTracks =
-      m_ndAutoKeysoundsOnly[GAMESTATE->GetMasterPlayerNumber()].GetNumTracks();
-  for (int t = 0; t < iNumTracks; t++) {
-    int iRow = -1;
+  int num_tracks =
+      auto_keysounds_only_[GAMESTATE->GetMasterPlayerNumber()].GetNumTracks();
+  for (int t = 0; t < num_tracks; t++) {
+    int row = -1;
     for (;;) {
       /* Find the next row that either player has a note on. */
-      int iNextRow = INT_MAX;
+      int next_row = INT_MAX;
       FOREACH_EnabledPlayer(pn) {
         // XXX Hack. Enabled players need not have their own note data.
-        if (t >= m_ndAutoKeysoundsOnly[pn].GetNumTracks()) {
+        if (t >= auto_keysounds_only_[pn].GetNumTracks()) {
           continue;
         }
-        int iNextRowForPlayer = iRow;
+        int next_row_for_player = row;
         /* XXX: If a BMS file only has one tap note per track,
          * this will prevent any keysounds from loading.
          * This leads to failure later on.
          * We need a better way to prevent this. */
-        if (m_ndAutoKeysoundsOnly[pn].GetNextTapNoteRowForTrack(
-                t, iNextRowForPlayer)) {
-          iNextRow = std::min(iNextRow, iNextRowForPlayer);
+        if (auto_keysounds_only_[pn].GetNextTapNoteRowForTrack(
+                t, next_row_for_player)) {
+          next_row = std::min(next_row, next_row_for_player);
         }
       }
 
-      if (iNextRow == INT_MAX) {
+      if (next_row == INT_MAX) {
         break;
       }
-      iRow = iNextRow;
+      row = next_row;
 
       TapNote tn[NUM_PLAYERS];
       FOREACH_EnabledPlayer(pn) tn[pn] =
-          m_ndAutoKeysoundsOnly[pn].GetTapNote(t, iRow);
+          auto_keysounds_only_[pn].GetTapNote(t, row);
 
       FOREACH_EnabledPlayer(pn) {
         if (tn[pn] == TAP_EMPTY) {
           continue;
         }
 
-        ASSERT(tn[pn].type == TapNoteType_AutoKeysound);
-        if (tn[pn].iKeysoundIndex >= 0) {
-          std::string sKeysoundFilePath =
-              sSongDir + pSong->m_vsKeysoundFile[tn[pn].iKeysoundIndex];
-          float fSeconds =
-              GAMESTATE->m_pCurSteps[pn]
+        ASSERT(tn[pn].type_ == TapNoteType_AutoKeysound);
+        if (tn[pn].keysound_index_ >= 0) {
+          std::string keysound_file_path =
+              song_dir + song->keysound_file_[tn[pn].keysound_index_];
+          float seconds =
+              GAMESTATE->cur_steps_[pn]
                   ->GetTimingData()
-                  ->GetElapsedTimeFromBeatNoOffset(NoteRowToBeat(iRow)) +
+                  ->GetElapsedTimeFromBeatNoOffset(NoteRowToBeat(row)) +
               SOUNDMAN->GetPlayLatency();
 
-          float fPan = 0;
+          float pan = 0;
           // If two players are playing, pan the keysounds to each player's
           // respective side
           if (GAMESTATE->GetNumPlayersEnabled() == 2) {
-            fPan = (pn == PLAYER_1) ? -1.0f : +1.0f;
+            pan = (pn == PLAYER_1) ? -1.0f : +1.0f;
           }
-          int iIndex = pChain->LoadSound(sKeysoundFilePath);
-          pChain->AddSound(iIndex, fSeconds, fPan);
+          int index = chain->LoadSound(keysound_file_path);
+          chain->AddSound(index, seconds, pan);
         }
       }
     }
   }
 }
 
-void AutoKeysounds::LoadTracks(
-    const Song* pSong, RageSoundReader*& pShared, RageSoundReader*& pPlayer1,
-    RageSoundReader*& pPlayer2) {
-  // If we have two players, prefer a three-track sound; otherwise prefer a
-  // two-track sound.
-  // bool bTwoPlayers = GAMESTATE->GetNumPlayersEnabled() == 2;
+void AutoKeysounds::LoadTracks(RageSoundReader*& shared) {
+  shared = nullptr;
 
-  pPlayer1 = nullptr;
-  pPlayer2 = nullptr;
-  pShared = nullptr;
-
-  std::vector<std::string> vsMusicFile;
-  const std::string sMusicPath =
-      GAMESTATE->m_pCurSteps[GAMESTATE->GetMasterPlayerNumber()]
-          ->GetMusicPath();
-
-  if (!sMusicPath.empty()) {
-    vsMusicFile.push_back(sMusicPath);
+  const std::string music_path =
+      GAMESTATE->cur_steps_[GAMESTATE->GetMasterPlayerNumber()]->GetMusicPath();
+  if (music_path.empty()) {
+    return;
   }
 
-  FOREACH_ENUM(InstrumentTrack, it) {
-    if (it == InstrumentTrack_Guitar) {
-      continue;
-    }
-    if (pSong->HasInstrumentTrack(it)) {
-      vsMusicFile.push_back(pSong->GetInstrumentTrackPath(it));
-    }
+  std::string error;
+  RageSoundReader* song_reader =
+      RageSoundReader_FileReader::OpenFile(music_path, error);
+  if (song_reader == nullptr) {
+    LOG->Warn(
+        "Couldn't open music file %s: %s", music_path.c_str(), error.c_str());
+    return;
   }
 
-  std::vector<RageSoundReader*> vpSounds;
-  for (const std::string& s : vsMusicFile) {
-    std::string sError;
-    RageSoundReader* pSongReader =
-        RageSoundReader_FileReader::OpenFile(s, sError);
-    vpSounds.push_back(pSongReader);
-  }
-
-  if (vpSounds.size() == 1) {
-    RageSoundReader* pSongReader = vpSounds[0];
-
-    // Load the buffering filter before the effects filters, so effects aren't
-    // delayed.
-    pSongReader = new RageSoundReader_Extend(pSongReader);
-    pSongReader = new RageSoundReader_ThreadedBuffer(pSongReader);
-    pShared = pSongReader;
-  } else if (!vpSounds.empty()) {
-    RageSoundReader_Merge* pMerge = new RageSoundReader_Merge;
-
-    for (RageSoundReader* so : vpSounds) {
-      pMerge->AddSound(so);
-    }
-    pMerge->Finish(SOUNDMAN->GetDriverSampleRate());
-
-    RageSoundReader* pSongReader = pMerge;
-
-    // Load the buffering filter before the effects filters, so effects aren't
-    // delayed.
-    pSongReader = new RageSoundReader_Extend(pSongReader);
-    pSongReader = new RageSoundReader_ThreadedBuffer(pSongReader);
-    pShared = pSongReader;
-  }
-
-  if (pSong->HasInstrumentTrack(InstrumentTrack_Guitar)) {
-    std::string sError;
-    RageSoundReader* pGuitarTrackReader = RageSoundReader_FileReader::OpenFile(
-        pSong->GetInstrumentTrackPath(InstrumentTrack_Guitar), sError);
-    // Load the buffering filter before the effects filters, so effects aren't
-    // delayed.
-    pGuitarTrackReader = new RageSoundReader_Extend(pGuitarTrackReader);
-    pGuitarTrackReader = new RageSoundReader_ThreadedBuffer(pGuitarTrackReader);
-    pPlayer1 = pGuitarTrackReader;
-  }
-
-  return;
-
-  // if( pSongReader->GetNumChannels() <= 2 )
-  //{
-  //	/* If we only have one track, return it as the shared track. */
-  //	pShared = pSongReader;
-  //	return;
-  // }
-
-  // TODO: Make this work for player 2, and for 2 players
-
-  /* The code below is used to split the main sound stream into per-player
-   * sounds. The results of this method doesn't seem interesting enough to
-   * bother supporting this. */
-
-  // RageSoundSplitter Splitter( pSongReader );
-
-  // RageSoundReader_Split *pMainSound = Splitter.CreateSound();
-  // pMainSound->AddSourceChannelToSound( 0, 0 );
-  // if( pSongReader->GetNumChannels() >= 2 ) // stereo
-  //	pMainSound->AddSourceChannelToSound( 1, 1 );
-  // pShared = pMainSound;
-
-  // RageSoundReader_Split *pLeadSound = Splitter.CreateSound();
-  // pLeadSound->AddSourceChannelToSound( 2, 0 );
-  // if( pSongReader->GetNumChannels() >= 4 ) // stereo
-  //	pLeadSound->AddSourceChannelToSound( 3, 1 );
-  // pPlayer1 = pLeadSound;
-
-  // if( pSongReader->GetNumChannels() >= 5 )
-  //{
-  //	if( bTwoPlayers )
-  //	{
-  //		RageSoundReader_Split *pSecondarySound = Splitter.CreateSound();
-  //		pSecondarySound->AddSourceChannelToSound( 4, 0 );
-  //		if( pSongReader->GetNumChannels() >= 6 )
-  //			pSecondarySound->AddSourceChannelToSound( 5, 1 ); //
-  // stereo 		else
-  // pSecondarySound->AddSourceChannelToSound( 4, 1 ); // mono 		pPlayer2
-  // =
-  // pSecondarySound;
-  //	}
-  //	else
-  //	{
-  //		/* We have a secondary track, but we only have one player.  Mix
-  // it into
-  //		 * the background track. */
-  //		pMainSound->AddSourceChannelToSound( 4, 0 );
-  //		if( pSongReader->GetNumChannels() >= 6 )
-  //			pMainSound->AddSourceChannelToSound( 5, 1 ); // stereo
-  //		else
-  //			pMainSound->AddSourceChannelToSound( 4, 1 ); // mono
-  //	}
-
-  //}
-  // else if( bTwoPlayers )
-  //{
-  //	/* We have two players, but only two tracks.  Use the same track for
-  // both
-  //	 * players. */
-  //	pPlayer2 = pPlayer1->Copy();
-  //	pPlayer1->SetProperty( "Balance", -1.0f );
-  //	pPlayer2->SetProperty( "Balance", +1.0f );
-  //}
+  // Load the buffering filter before the effects filters, so effects aren't
+  // delayed.
+  song_reader = new RageSoundReader_Extend(song_reader);
+  song_reader = new RageSoundReader_ThreadedBuffer(song_reader);
+  shared = song_reader;
 }
 
 void AutoKeysounds::FinishLoading() {
-  m_sSound.Unload();
+  sound_.Unload();
 
-  Song* pSong = GAMESTATE->m_pCurSong;
+  Song* song = GAMESTATE->cur_song_;
 
-  std::vector<RageSoundReader*> apSounds;
-  LoadTracks(pSong, m_pSharedSound, m_pPlayerSounds[0], m_pPlayerSounds[1]);
+  LoadTracks(shared_sound_);
 
   // Load autoplay sounds, if any.
   {
-    RageSoundReader_Chain* pChain = new RageSoundReader_Chain;
-    pChain->SetPreferredSampleRate(SOUNDMAN->GetDriverSampleRate());
-    LoadAutoplaySoundsInto(pChain);
+    RageSoundReader_Chain* chain = new RageSoundReader_Chain;
+    chain->SetPreferredSampleRate(SOUNDMAN->GetDriverSampleRate());
+    LoadAutoplaySoundsInto(chain);
 
-    if (pChain->GetNumSounds() > 0 || !m_pSharedSound) {
-      if (m_pSharedSound) {
-        int iIndex = pChain->LoadSound(m_pSharedSound);
-        pChain->AddSound(iIndex, 0.0f, 0);
+    if (chain->GetNumSounds() > 0 || !shared_sound_) {
+      if (shared_sound_) {
+        int index = chain->LoadSound(shared_sound_);
+        chain->AddSound(index, 0.0f, 0);
       }
-      pChain->Finish();
-      m_pSharedSound = new RageSoundReader_Extend(pChain);
+      chain->Finish();
+      shared_sound_ = new RageSoundReader_Extend(chain);
     } else {
-      delete pChain;
+      delete chain;
     }
   }
   ASSERT_M(
-      m_pSharedSound != nullptr,
-      ssprintf(
-          "No keysounds were loaded for the song %s!",
-          pSong->m_sMainTitle.c_str()));
+      shared_sound_ != nullptr, ssprintf(
+                                    "No keysounds were loaded for the song %s!",
+                                    song->main_title_.c_str()));
 
-  m_pSharedSound = new RageSoundReader_PitchChange(m_pSharedSound);
-  m_pSharedSound = new RageSoundReader_PostBuffering(m_pSharedSound);
-  m_pSharedSound = new RageSoundReader_Pan(m_pSharedSound);
-  apSounds.push_back(m_pSharedSound);
+  shared_sound_ = new RageSoundReader_PitchChange(shared_sound_);
+  shared_sound_ = new RageSoundReader_PostBuffering(shared_sound_);
+  shared_sound_ = new RageSoundReader_Pan(shared_sound_);
 
-  if (m_pPlayerSounds[0] != nullptr) {
-    m_pPlayerSounds[0] = new RageSoundReader_PitchChange(m_pPlayerSounds[0]);
-    m_pPlayerSounds[0] = new RageSoundReader_PostBuffering(m_pPlayerSounds[0]);
-    m_pPlayerSounds[0] = new RageSoundReader_Pan(m_pPlayerSounds[0]);
-    apSounds.push_back(m_pPlayerSounds[0]);
-  }
-
-  if (m_pPlayerSounds[1] != nullptr) {
-    m_pPlayerSounds[1] = new RageSoundReader_PitchChange(m_pPlayerSounds[1]);
-    m_pPlayerSounds[1] = new RageSoundReader_PostBuffering(m_pPlayerSounds[1]);
-    m_pPlayerSounds[1] = new RageSoundReader_Pan(m_pPlayerSounds[1]);
-    apSounds.push_back(m_pPlayerSounds[1]);
-  }
-
-  if (GAMESTATE->GetNumPlayersEnabled() == 1 &&
-      GAMESTATE->GetMasterPlayerNumber() == PLAYER_2) {
-    std::swap(m_pPlayerSounds[PLAYER_1], m_pPlayerSounds[PLAYER_2]);
-  }
-
-  if (apSounds.size() > 1) {
-    RageSoundReader_Merge* pMerge = new RageSoundReader_Merge;
-
-    for (RageSoundReader* ps : apSounds) {
-      pMerge->AddSound(ps);
-    }
-
-    pMerge->Finish(SOUNDMAN->GetDriverSampleRate());
-
-    m_pChain = pMerge;
-  } else {
-    ASSERT(!apSounds.empty());
-    m_pChain = apSounds[0];
-  }
-
-  m_sSound.LoadSoundReader(m_pChain);
-}
-
-void AutoKeysounds::Update(float fDelta) {
-  // Play keysounds for crossed rows.
-  /*
-          bool bCrossedABeat = false;
-          {
-                  float fPositionSeconds = GAMESTATE->m_fMusicSeconds;
-                  float fSongBeat =
-     GAMESTATE->m_pCurSong->GetBeatFromElapsedTime( fPositionSeconds );
-
-                  int iRowNow = BeatToNoteRowNotRounded( fSongBeat );
-                  iRowNow = std::max( 0, iRowNow );
-                  static int iRowLastCrossed = 0;
-
-                  float fBeatLast = std::round(NoteRowToBeat(iRowLastCrossed));
-                  float fBeatNow = std::round(NoteRowToBeat(iRowNow));
-
-                  bCrossedABeat = fBeatLast != fBeatNow;
-
-                  FOREACH_EnabledPlayer( pn )
-                  {
-                          const NoteData &nd = m_ndAutoKeysoundsOnly[pn];
-
-                          for( int t=0; t<nd.GetNumTracks(); t++ )
-                          {
-                                  FOREACH_NONEMPTY_ROW_IN_TRACK_RANGE( nd, t, r,
-     iRowLastCrossed+1, iRowNow )
-                                  {
-                                          const TapNote &tn = nd.GetTapNote( t,
-     r ); ASSERT( tn.type == TapNoteType_AutoKeysound ); if( tn.bKeysound )
-                                                  m_vKeysounds[tn.iKeysoundIndex].Play();
-                                  }
-                          }
-                  }
-
-                  iRowLastCrossed = iRowNow;
-          }
-  */
+  sound_.LoadSoundReader(shared_sound_);
 }
 
 /*

@@ -11,51 +11,51 @@
 #include "RageUtil/Regex.h"
 
 RageTexture::RageTexture(RageTextureID name)
-    : m_iRefCount(1),
-      m_bWasUsed(false),
-      m_ID(name),
-      m_iSourceWidth(0),
-      m_iSourceHeight(0),
-      m_iTextureWidth(0),
-      m_iTextureHeight(0),
-      m_iImageWidth(0),
-      m_iImageHeight(0),
-      m_iFramesWide(1),
-      m_iFramesHigh(1) {}
+    : ref_count_(1),
+      was_used_(false),
+      id_(name),
+      source_width_(0),
+      source_height_(0),
+      texture_width_(0),
+      texture_height_(0),
+      image_width_(0),
+      image_height_(0),
+      frames_wide_(1),
+      frames_high_(1) {}
 
 RageTexture::~RageTexture() {}
 
 void RageTexture::CreateFrameRects() {
   GetFrameDimensionsFromFileName(
-      GetID().filename, &m_iFramesWide, &m_iFramesHigh, m_iSourceWidth,
-      m_iSourceHeight);
+      GetID().filename_, &frames_wide_, &frames_high_, source_width_,
+      source_height_);
 
   // Fill in the m_FrameRects with the bounds of each frame in the animation.
-  m_TextureCoordRects.clear();
-  m_TextureCoordRects.reserve(
-      static_cast<size_t>(m_iFramesWide * m_iFramesHigh));
+  texture_coord_rects_.clear();
+  texture_coord_rects_.reserve(
+      static_cast<size_t>(frames_wide_ * frames_high_));
 
-  float frameWidth =
-      (m_iImageWidth / static_cast<float>(m_iTextureWidth)) / m_iFramesWide;
-  float frameHeight =
-      (m_iImageHeight / static_cast<float>(m_iTextureHeight)) / m_iFramesHigh;
+  float frame_width =
+      (image_width_ / static_cast<float>(texture_width_)) / frames_wide_;
+  float frame_height =
+      (image_height_ / static_cast<float>(texture_height_)) / frames_high_;
 
-  for (int j = 0; j < m_iFramesHigh; j++)  // traverse along Y
+  for (int j = 0; j < frames_high_; j++)  // traverse along Y
   {
-    float top = j * frameHeight;
-    float bottom = (j + 1) * frameHeight;
+    float top = j * frame_height;
+    float bottom = (j + 1) * frame_height;
 
-    for (int i = 0; i < m_iFramesWide;
+    for (int i = 0; i < frames_wide_;
          i++)  // traverse along X (important that this is the inner loop)
     {
-      float left = i * frameWidth;
-      float right = (i + 1) * frameWidth;
+      float left = i * frame_width;
+      float right = (i + 1) * frame_width;
 
       RectF frect(
           left, top, right,
           bottom);  // these will all be in the range [0.0,1.0]
-      m_TextureCoordRects.push_back(frect);  // the index of this array element
-                                             // will be (i + j*m_iFramesWide)
+      texture_coord_rects_.push_back(frect);  // the index of this array element
+                                              // will be (i + j*m_iFramesWide)
 
       // LOG->Trace( "Adding frect%d %f %f %f %f", (i + j*m_iFramesWide),
       // frect.left, frect.top, frect.right, frect.bottom );
@@ -64,19 +64,19 @@ void RageTexture::CreateFrameRects() {
 }
 
 void RageTexture::GetFrameDimensionsFromFileName(
-    std::string sPath, int* piFramesWide, int* piFramesHigh, int source_width,
+    std::string path, int* frames_wide, int* frames_high, int source_width,
     int source_height) {
   static Regex match(" ([0-9]+)x([0-9]+)([\\. ]|$)");
-  std::vector<std::string> asMatch;
-  if (!match.Compare(sPath, asMatch)) {
-    *piFramesWide = *piFramesHigh = 1;
+  std::vector<std::string> as_match;
+  if (!match.Compare(path, as_match)) {
+    *frames_wide = *frames_high = 1;
     return;
   }
   // Check for nonsense values.  Some people might not intend the hint. -Kyz
-  int maybe_width = StringToInt(asMatch[0]);
-  int maybe_height = StringToInt(asMatch[1]);
+  int maybe_width = StringToInt(as_match[0]);
+  int maybe_height = StringToInt(as_match[1]);
   if (maybe_width <= 0 || maybe_height <= 0) {
-    *piFramesWide = *piFramesHigh = 1;
+    *frames_wide = *frames_high = 1;
     return;
   }
   // Font.cpp uses this function, but can't pass in a texture size.  Other
@@ -84,16 +84,16 @@ void RageTexture::GetFrameDimensionsFromFileName(
   // makes no sense. -Kyz
   if (source_width > 0 && source_height > 0) {
     if (maybe_width > source_width || maybe_height > source_height) {
-      *piFramesWide = *piFramesHigh = 1;
+      *frames_wide = *frames_high = 1;
       return;
     }
   }
-  *piFramesWide = maybe_width;
-  *piFramesHigh = maybe_height;
+  *frames_wide = maybe_width;
+  *frames_high = maybe_height;
 }
 
-const RectF* RageTexture::GetTextureCoordRect(int iFrameNo) const {
-  return &m_TextureCoordRects[iFrameNo % GetNumFrames()];
+const RectF* RageTexture::GetTextureCoordRect(int frame_no) const {
+  return &texture_coord_rects_[frame_no % GetNumFrames()];
 }
 
 // lua start
@@ -115,11 +115,11 @@ class LunaRageTexture : public Luna<RageTexture> {
     COMMON_RETURN_SELF;
   }
   static int GetTextureCoordRect(T* p, lua_State* L) {
-    const RectF* pRect = p->GetTextureCoordRect(IArg(1));
-    lua_pushnumber(L, pRect->left);
-    lua_pushnumber(L, pRect->top);
-    lua_pushnumber(L, pRect->right);
-    lua_pushnumber(L, pRect->bottom);
+    const RectF* rect = p->GetTextureCoordRect(IArg(1));
+    lua_pushnumber(L, rect->left_);
+    lua_pushnumber(L, rect->top_);
+    lua_pushnumber(L, rect->right_);
+    lua_pushnumber(L, rect->bottom_);
     return 4;
   }
   static int GetNumFrames(T* p, lua_State* L) {
@@ -136,7 +136,7 @@ class LunaRageTexture : public Luna<RageTexture> {
   DEFINE_METHOD(GetTextureHeight, GetTextureHeight());
   DEFINE_METHOD(GetImageWidth, GetImageWidth());
   DEFINE_METHOD(GetImageHeight, GetImageHeight());
-  DEFINE_METHOD(GetPath, GetID().filename);
+  DEFINE_METHOD(GetPath, GetID().filename_);
 
   LunaRageTexture() {
     ADD_METHOD(position);

@@ -49,13 +49,13 @@ XToLocalizedString(SongSort);
 StringToX(SongSort);
 
 struct OldStyleStringToSongSortMapHolder {
-  std::map<std::string, SongSort> conversion_map;
+  std::map<std::string, SongSort> conversion_map_;
 
   OldStyleStringToSongSortMapHolder() {
-    conversion_map["best"] = SongSort_MostPlays;
-    conversion_map["worst"] = SongSort_FewestPlays;
-    conversion_map["gradebest"] = SongSort_TopGrades;
-    conversion_map["gradeworst"] = SongSort_LowestGrades;
+    conversion_map_["best"] = SongSort_MostPlays;
+    conversion_map_["worst"] = SongSort_FewestPlays;
+    conversion_map_["gradebest"] = SongSort_TopGrades;
+    conversion_map_["gradeworst"] = SongSort_LowestGrades;
   }
 };
 
@@ -65,9 +65,9 @@ SongSort OldStyleStringToSongSort(const std::string& ss) {
   std::string s2 = ss;
   MakeLower(s2);
   std::map<std::string, SongSort>::iterator diff =
-      OldStyleStringToSongSortMapHolder_converter.conversion_map.find(s2);
+      OldStyleStringToSongSortMapHolder_converter.conversion_map_.find(s2);
   if (diff !=
-      OldStyleStringToSongSortMapHolder_converter.conversion_map.end()) {
+      OldStyleStringToSongSortMapHolder_converter.conversion_map_.end()) {
     return diff->second;
   }
   return SongSort_Invalid;
@@ -87,156 +87,125 @@ const int MAX_BOTTOM_RANGE = 10;
 // "Course","IncludeBeginnerSteps" );
 
 std::string CourseEntry::GetTextDescription() const {
-  std::vector<std::string> vsEntryDescription;
-  Song* pSong = songID.ToSong();
-  if (pSong) {
-    vsEntryDescription.push_back(pSong->GetTranslitFullTitle());
+  std::vector<std::string> entry_description;
+  Song* song = song_id_.ToSong();
+  if (song) {
+    entry_description.push_back(song->GetTranslitFullTitle());
   } else {
-    vsEntryDescription.push_back("Random");
+    entry_description.push_back("Random");
   }
-  if (songCriteria.m_vsGroupNames.size() > 0) {
-    vsEntryDescription.push_back(
-        "Groups: " + join(",", songCriteria.m_vsGroupNames));
+  if (song_criteria_.group_names_.size() > 0) {
+    entry_description.push_back(
+        "Groups: " + join(",", song_criteria_.group_names_));
   }
-  if (songCriteria.m_bUseSongGenreAllowedList) {
-    vsEntryDescription.push_back(
-        join(",", songCriteria.m_vsSongGenreAllowedList));
+  if (song_criteria_.use_song_genre_allowed_list_) {
+    entry_description.push_back(
+        join(",", song_criteria_.song_genre_allowed_list_));
   }
-  if (songCriteria.m_vsArtistNames.size() > 0) {
-    vsEntryDescription.push_back(
-        "Artists: " + join(",", songCriteria.m_vsArtistNames));
+  if (song_criteria_.artist_names_.size() > 0) {
+    entry_description.push_back(
+        "Artists: " + join(",", song_criteria_.artist_names_));
   }
-  if (stepsCriteria.m_difficulty != Difficulty_Invalid &&
-      stepsCriteria.m_difficulty != Difficulty_Medium) {
-    vsEntryDescription.push_back(
-        CourseDifficultyToLocalizedString(stepsCriteria.m_difficulty));
+  if (steps_criteria_.difficulty_ != Difficulty_Invalid &&
+      steps_criteria_.difficulty_ != Difficulty_Medium) {
+    entry_description.push_back(
+        CourseDifficultyToLocalizedString(steps_criteria_.difficulty_));
   }
-  if (stepsCriteria.m_iLowMeter != -1) {
-    vsEntryDescription.push_back(
-        ssprintf("Low meter: %d", stepsCriteria.m_iLowMeter));
+  if (steps_criteria_.low_meter_ != -1) {
+    entry_description.push_back(
+        ssprintf("Low meter: %d", steps_criteria_.low_meter_));
   }
-  if (stepsCriteria.m_iHighMeter != -1) {
-    vsEntryDescription.push_back(
-        ssprintf("High meter: %d", stepsCriteria.m_iHighMeter));
+  if (steps_criteria_.high_meter_ != -1) {
+    entry_description.push_back(
+        ssprintf("High meter: %d", steps_criteria_.high_meter_));
   }
-  if (songCriteria.m_fMinBPM != -1) {
-    vsEntryDescription.push_back(
-        ssprintf("Min BPM: %.3f", songCriteria.m_fMinBPM));
+  if (song_criteria_.min_bpm_ != -1) {
+    entry_description.push_back(
+        ssprintf("Min BPM: %.3f", song_criteria_.min_bpm_));
   }
-  if (songCriteria.m_fMaxBPM != -1) {
-    vsEntryDescription.push_back(
-        ssprintf("Max BPM: %.3f", songCriteria.m_fMaxBPM));
+  if (song_criteria_.max_bpm_ != -1) {
+    entry_description.push_back(
+        ssprintf("Max BPM: %.3f", song_criteria_.max_bpm_));
   }
-  if (songCriteria.m_fMinDurationSeconds != -1) {
-    vsEntryDescription.push_back(ssprintf(
-        "Min Duration: %.3f seconds", songCriteria.m_fMinDurationSeconds));
+  if (song_criteria_.min_duration_seconds_ != -1) {
+    entry_description.push_back(ssprintf(
+        "Min Duration: %.3f seconds", song_criteria_.min_duration_seconds_));
   }
-  if (songCriteria.m_fMaxDurationSeconds != -1) {
-    vsEntryDescription.push_back(ssprintf(
-        "Max Duration: %.3f seconds", songCriteria.m_fMaxDurationSeconds));
-  }
-
-  if (songSort != SongSort_Randomize) {
-    vsEntryDescription.push_back(
-        "Sort: " + SongSortToLocalizedString(songSort));
-  }
-  if (songSort != SongSort_Randomize && iChooseIndex != -1) {
-    vsEntryDescription.push_back(
-        "Choose " + FormatNumberAndSuffix(iChooseIndex + 1) + " match");
-  }
-  int iNumModChanges = GetNumModChanges();
-  if (iNumModChanges != 0) {
-    vsEntryDescription.push_back(ssprintf("%d mod changes", iNumModChanges));
-  }
-  if (fGainSeconds != 0) {
-    vsEntryDescription.push_back(ssprintf("Low meter: %.0f", fGainSeconds));
+  if (song_criteria_.max_duration_seconds_ != -1) {
+    entry_description.push_back(ssprintf(
+        "Max Duration: %.3f seconds", song_criteria_.max_duration_seconds_));
   }
 
-  std::string s = join(",", vsEntryDescription);
+  if (song_sort_ != SongSort_Randomize) {
+    entry_description.push_back(
+        "Sort: " + SongSortToLocalizedString(song_sort_));
+  }
+  if (song_sort_ != SongSort_Randomize && choose_index_ != -1) {
+    entry_description.push_back(
+        "Choose " + FormatNumberAndSuffix(choose_index_ + 1) + " match");
+  }
+  int num_mod_changes = GetNumModChanges();
+  if (num_mod_changes != 0) {
+    entry_description.push_back(ssprintf("%d mod changes", num_mod_changes));
+  }
+  if (gain_seconds_ != 0) {
+    entry_description.push_back(ssprintf("Low meter: %.0f", gain_seconds_));
+  }
+
+  std::string s = join(",", entry_description);
   return s;
 }
 
 int CourseEntry::GetNumModChanges() const {
-  int iNumModChanges = 0;
-  if (!sModifiers.empty()) {
-    iNumModChanges++;
+  int num_mod_changes = 0;
+  if (!modifiers_.empty()) {
+    num_mod_changes++;
   }
-  iNumModChanges += attacks.size();
-  return iNumModChanges;
+  num_mod_changes += attacks_.size();
+  return num_mod_changes;
 }
 
 Course::Course()
-    : m_bIsAutogen(false),
-      m_sPath(""),
-      m_sMainTitle(""),
-      m_sMainTitleTranslit(""),
-      m_sSubTitle(""),
-      m_sSubTitleTranslit(""),
-      m_sScripter(""),
-      m_sDescription(""),
-      m_sBannerPath(""),
-      m_sBackgroundPath(""),
-      m_sCDTitlePath(""),
-      m_sGroupName(""),
-      m_bRepeat(false),
-      m_fGoalSeconds(0),
-      m_bShuffle(false),
-      m_iLives(-1),
-      m_bSortByMeter(false),
-      m_bIncomplete(false),
-      m_vEntries(),
-      m_SortOrder_TotalDifficulty(0),
-      m_SortOrder_Ranking(0),
-      m_LoadedFromProfile(ProfileSlot_Invalid),
-      m_TrailCache(),
-      m_iTrailCacheSeed(0),
-      m_RadarCache(),
-      m_setStyles() {
+    : is_autogen_(false),
+      path_(""),
+      main_title_(""),
+      main_title_translit_(""),
+      sub_title_(""),
+      sub_title_translit_(""),
+      scripter_(""),
+      description_(""),
+      banner_path_(""),
+      background_path_(""),
+      group_name_(""),
+      repeat_(false),
+      goal_seconds_(0),
+      shuffle_(false),
+      lives_(-1),
+      sort_by_meter_(false),
+      incomplete_(false),
+      entries_(),
+      sort_order_total_difficulty_(0),
+      sort_order_ranking_(0),
+      loaded_from_profile_(ProfileSlot_Invalid),
+      trail_cache_(),
+      trail_cache_seed_(0),
+      radar_cache_(),
+      set_styles_() {
   FOREACH_ENUM(Difficulty, dc)
-  m_iCustomMeter[dc] = -1;
+  custom_meter_[dc] = -1;
 }
 
 CourseType Course::GetCourseType() const {
-  if (m_bRepeat) {
+  if (repeat_) {
     return COURSE_TYPE_ENDLESS;
   }
-  if (m_iLives > 0) {
+  if (lives_ > 0) {
     return COURSE_TYPE_ONI;
   }
-  if (!m_vEntries.empty() && m_vEntries[0].fGainSeconds > 0) {
+  if (!entries_.empty() && entries_[0].gain_seconds_ > 0) {
     return COURSE_TYPE_SURVIVAL;
   }
   return COURSE_TYPE_NONSTOP;
-}
-
-void Course::SetCourseType(CourseType ct) {
-  if (GetCourseType() == ct) {
-    return;
-  }
-
-  m_bRepeat = false;
-  m_iLives = -1;
-  if (!m_vEntries.empty()) {
-    m_vEntries[0].fGainSeconds = 0;
-  }
-
-  switch (ct) {
-    default:
-      FAIL_M(ssprintf("Invalid course type: %i", ct));
-    case COURSE_TYPE_NONSTOP:
-      break;
-    case COURSE_TYPE_ONI:
-      m_iLives = 4;
-      break;
-    case COURSE_TYPE_ENDLESS:
-      m_bRepeat = true;
-      break;
-    case COURSE_TYPE_SURVIVAL:
-      if (!m_vEntries.empty()) {
-        m_vEntries[0].fGainSeconds = 120;
-      }
-      break;
-  }
 }
 
 PlayMode Course::GetPlayMode() const {
@@ -257,50 +226,49 @@ PlayMode Course::GetPlayMode() const {
 
 void Course::RevertFromDisk() {
   // trying to catch invalid an Course
-  ASSERT(!m_sPath.empty());
+  ASSERT(!path_.empty());
 
-  CourseLoaderCRS::LoadFromCRSFile(m_sPath, *this);
+  CourseLoaderCRS::LoadFromCRSFile(path_, *this);
 }
 
 std::string Course::GetCacheFilePath() const {
-  return SongCacheIndex::GetCacheFilePath("Courses", m_sPath);
+  return SongCacheIndex::GetCacheFilePath("Courses", path_);
 }
 
 void Course::Init() {
-  m_bIsAutogen = false;
-  m_sPath = "";
+  is_autogen_ = false;
+  path_ = "";
 
-  m_sMainTitle = "";
-  m_sMainTitleTranslit = "";
-  m_sSubTitle = "";
-  m_sSubTitleTranslit = "";
-  m_sScripter = "";
-  m_sDescription = "";
+  main_title_ = "";
+  main_title_translit_ = "";
+  sub_title_ = "";
+  sub_title_translit_ = "";
+  scripter_ = "";
+  description_ = "";
 
-  m_sBannerPath = "";
-  m_sBackgroundPath = "";
-  m_sCDTitlePath = "";
-  m_sGroupName = "";
+  banner_path_ = "";
+  background_path_ = "";
+  group_name_ = "";
 
-  m_bRepeat = false;
-  m_fGoalSeconds = 0;
-  m_bShuffle = false;
+  repeat_ = false;
+  goal_seconds_ = 0;
+  shuffle_ = false;
 
-  m_iLives = -1;
+  lives_ = -1;
   FOREACH_ENUM(Difficulty, dc)
-  m_iCustomMeter[dc] = -1;
-  m_bSortByMeter = false;
+  custom_meter_[dc] = -1;
+  sort_by_meter_ = false;
 
-  m_vEntries.clear();
+  entries_.clear();
 
-  m_SortOrder_TotalDifficulty = 0;
-  m_SortOrder_Ranking = 0;
+  sort_order_total_difficulty_ = 0;
+  sort_order_ranking_ = 0;
 
-  m_LoadedFromProfile = ProfileSlot_Invalid;
-  m_bIncomplete = false;
-  m_TrailCache.clear();
-  m_iTrailCacheSeed = 0;
-  m_RadarCache.clear();
+  loaded_from_profile_ = ProfileSlot_Invalid;
+  incomplete_ = false;
+  trail_cache_.clear();
+  trail_cache_seed_ = 0;
+  radar_cache_.clear();
 }
 
 bool Course::IsPlayableIn(StepsType st) const {
@@ -316,48 +284,48 @@ bool Course::IsPlayableIn(StepsType st) const {
 }
 
 struct SortTrailEntry {
-  TrailEntry entry;
-  int SortMeter;
+  TrailEntry entry_;
+  int sort_meter_;
 
-  SortTrailEntry() : entry(), SortMeter(0) {}
+  SortTrailEntry() : entry_(), sort_meter_(0) {}
 
   bool operator<(const SortTrailEntry& rhs) const {
-    return SortMeter < rhs.SortMeter;
+    return sort_meter_ < rhs.sort_meter_;
   }
 };
 
 std::string Course::GetDisplayMainTitle() const {
-  if (!PREFSMAN->m_bShowNativeLanguage) {
+  if (!PREFSMAN->show_native_language_) {
     return GetTranslitMainTitle();
   }
-  return m_sMainTitle;
+  return main_title_;
 }
 
 std::string Course::GetDisplaySubTitle() const {
-  if (!PREFSMAN->m_bShowNativeLanguage) {
+  if (!PREFSMAN->show_native_language_) {
     return GetTranslitSubTitle();
   }
-  return m_sSubTitle;
+  return sub_title_;
 }
 
 std::string Course::GetDisplayFullTitle() const {
-  std::string sTitle = GetDisplayMainTitle();
-  std::string sSubTitle = GetDisplaySubTitle();
+  std::string title = GetDisplayMainTitle();
+  std::string sub_title = GetDisplaySubTitle();
 
-  if (!sSubTitle.empty()) {
-    sTitle += " " + sSubTitle;
+  if (!sub_title.empty()) {
+    title += " " + sub_title;
   }
-  return sTitle;
+  return title;
 }
 
 std::string Course::GetTranslitFullTitle() const {
-  std::string sTitle = GetTranslitMainTitle();
-  std::string sSubTitle = GetTranslitSubTitle();
+  std::string title = GetTranslitMainTitle();
+  std::string sub_title = GetTranslitSubTitle();
 
-  if (!sSubTitle.empty()) {
-    sTitle += " " + sSubTitle;
+  if (!sub_title.empty()) {
+    title += " " + sub_title;
   }
-  return sTitle;
+  return title;
 }
 
 /* This is called by many simple functions, like Course::GetTotalSeconds, and
@@ -368,20 +336,20 @@ Trail* Course::GetTrail(StepsType st, CourseDifficulty cd) const {
   ASSERT(cd != Difficulty_Invalid);
 
   // Check to see if the Trail cache is out of date
-  if (m_iTrailCacheSeed != GAMESTATE->m_iStageSeed) {
+  if (trail_cache_seed_ != GAMESTATE->stage_seed_) {
     RegenerateNonFixedTrails();
-    m_iTrailCacheSeed = GAMESTATE->m_iStageSeed;
+    trail_cache_seed_ = GAMESTATE->stage_seed_;
   }
 
   // Look in the Trail cache
   {
-    TrailCache_t::iterator it = m_TrailCache.find(CacheEntry(st, cd));
-    if (it != m_TrailCache.end()) {
+    TrailCache_t::iterator it = trail_cache_.find(CacheEntry(st, cd));
+    if (it != trail_cache_.end()) {
       CacheData& cache = it->second;
-      if (cache.null) {
+      if (cache.null_) {
         return nullptr;
       }
-      return &cache.trail;
+      return &cache.trail_;
     }
   }
 
@@ -391,26 +359,26 @@ Trail* Course::GetTrail(StepsType st, CourseDifficulty cd) const {
 Trail* Course::GetTrailForceRegenCache(
     StepsType st, CourseDifficulty cd) const {
   // Construct a new Trail, add it to the cache, then return it.
-  CacheData& cache = m_TrailCache[CacheEntry(st, cd)];
-  Trail& trail = cache.trail;
+  CacheData& cache = trail_cache_[CacheEntry(st, cd)];
+  Trail& trail = cache.trail_;
   trail.Init();
   if (!GetTrailSorted(st, cd, trail)) {
     // This course difficulty doesn't exist.
-    cache.null = true;
+    cache.null_ = true;
     return nullptr;
   }
 
   // If we have cached RadarValues for this trail, insert them.
   {
-    RadarCache_t::const_iterator it = m_RadarCache.find(CacheEntry(st, cd));
-    if (it != m_RadarCache.end()) {
+    RadarCache_t::const_iterator it = radar_cache_.find(CacheEntry(st, cd));
+    if (it != radar_cache_.end()) {
       const RadarValues& rv = it->second;
       trail.SetRadarValues(rv);
     }
   }
 
-  cache.null = false;
-  return &cache.trail;
+  cache.null_ = false;
+  return &cache.trail_;
 }
 
 bool Course::GetTrailSorted(
@@ -419,39 +387,39 @@ bool Course::GetTrailSorted(
     return false;
   }
 
-  if (this->m_bSortByMeter) {
+  if (this->sort_by_meter_) {
     /* Sort according to Difficulty_Medium, since the order of songs
      * must not change across difficulties. */
-    Trail SortTrail;
+    Trail sort_trail;
     if (cd == Difficulty_Medium) {
-      SortTrail = trail;
+      sort_trail = trail;
     } else {
-      bool bOK = GetTrailUnsorted(st, Difficulty_Medium, SortTrail);
+      bool ok = GetTrailUnsorted(st, Difficulty_Medium, sort_trail);
 
       /* If we have any other difficulty, we must have Difficulty_Medium. */
-      ASSERT(bOK);
+      ASSERT(ok);
     }
     ASSERT_M(
-        trail.m_vEntries.size() == SortTrail.m_vEntries.size(),
+        trail.entries_.size() == sort_trail.entries_.size(),
         ssprintf(
-            "%i %i", int(trail.m_vEntries.size()),
-            int(SortTrail.m_vEntries.size())));
+            "%i %i", int(trail.entries_.size()),
+            int(sort_trail.entries_.size())));
 
     std::vector<SortTrailEntry> entries;
-    for (unsigned i = 0; i < trail.m_vEntries.size(); ++i) {
+    for (unsigned i = 0; i < trail.entries_.size(); ++i) {
       SortTrailEntry ste;
-      ste.entry = trail.m_vEntries[i];
-      ste.SortMeter = SortTrail.m_vEntries[i].pSteps->GetMeter();
+      ste.entry_ = trail.entries_[i];
+      ste.sort_meter_ = sort_trail.entries_[i].steps_->GetMeter();
       entries.push_back(ste);
     }
 
     stable_sort(entries.begin(), entries.end());
-    for (unsigned i = 0; i < trail.m_vEntries.size(); ++i) {
-      trail.m_vEntries[i] = entries[i].entry;
+    for (unsigned i = 0; i < trail.entries_.size(); ++i) {
+      trail.entries_[i] = entries[i].entry_;
     }
   }
 
-  if (trail.m_vEntries.empty()) {
+  if (trail.entries_.empty()) {
     return false;
   }
   return true;
@@ -459,22 +427,22 @@ bool Course::GetTrailSorted(
 
 // TODO: Move Course initialization after PROFILEMAN is created
 static void CourseSortSongs(
-    SongSort sort, std::vector<Song*>& vpPossibleSongs, RandomGen& rnd) {
+    SongSort sort, std::vector<Song*>& possible_songs, RandomGen& rnd) {
   switch (sort) {
     case SongSort_Randomize:
-      std::shuffle(vpPossibleSongs.begin(), vpPossibleSongs.end(), rnd);
+      std::shuffle(possible_songs.begin(), possible_songs.end(), rnd);
       break;
     case SongSort_MostPlays:
       if (PROFILEMAN) {
         SongUtil::SortSongPointerArrayByNumPlays(
-            vpPossibleSongs, PROFILEMAN->GetMachineProfile(),
+            possible_songs, PROFILEMAN->GetMachineProfile(),
             true);  // descending
       }
       break;
     case SongSort_FewestPlays:
       if (PROFILEMAN) {
         SongUtil::SortSongPointerArrayByNumPlays(
-            vpPossibleSongs, PROFILEMAN->GetMachineProfile(),
+            possible_songs, PROFILEMAN->GetMachineProfile(),
             false);  // ascending
       }
       break;
@@ -486,14 +454,14 @@ static void CourseSortSongs(
       if (PROFILEMAN &&
           GAMESTATE->GetMasterPlayerNumber() != PlayerNumber_Invalid) {
         SongUtil::SortSongPointerArrayByGrades(
-            vpPossibleSongs, true);  // descending
+            possible_songs, true);  // descending
       }
       break;
     case SongSort_LowestGrades:
       if (PROFILEMAN &&
           GAMESTATE->GetMasterPlayerNumber() != PlayerNumber_Invalid) {
         SongUtil::SortSongPointerArrayByGrades(
-            vpPossibleSongs, false);  // ascending
+            possible_songs, false);  // ascending
       }
       break;
     default:
@@ -506,11 +474,9 @@ static void CourseSortSongs(
 
 namespace {
 struct SongIsEqual {
-  const Song* m_pSong;
-  SongIsEqual(const Song* pSong) : m_pSong(pSong) {}
-  bool operator()(const SongAndSteps& sas) const {
-    return sas.pSong == m_pSong;
-  }
+  const Song* song_;
+  SongIsEqual(const Song* song) : song_(song) {}
+  bool operator()(const SongAndSteps& sas) const { return sas.song_ == song_; }
 };
 }  // namespace
 
@@ -534,105 +500,102 @@ bool Course::GetTrailUnsorted(
 
   // Construct a new Trail, add it to the cache, then return it.
   // Different seed for each course, but the same for the whole round:
-  RandomGen rnd(GAMESTATE->m_iStageSeed + GetHashForString(m_sMainTitle));
+  RandomGen rnd(GAMESTATE->stage_seed_ + GetHashForString(main_title_));
 
   std::vector<CourseEntry> tmp_entries;
-  if (m_bShuffle) {
+  if (shuffle_) {
     /* Always randomize the same way per round.  Otherwise, the displayed course
      * will change every time it's viewed, and the displayed order will have no
      * bearing on what you'll actually play. */
-    tmp_entries = m_vEntries;
+    tmp_entries = entries_;
     std::shuffle(tmp_entries.begin(), tmp_entries.end(), rnd);
   }
 
-  const std::vector<CourseEntry>& entries =
-      m_bShuffle ? tmp_entries : m_vEntries;
+  const std::vector<CourseEntry>& entries = shuffle_ ? tmp_entries : entries_;
 
-  // This can take some time, so don't fill it out unless we need it.
-  std::vector<Song*> vSongsByMostPlayed;
-  std::vector<Song*> AllSongsShuffled;
-
-  trail.m_StepsType = st;
-  trail.m_CourseType = GetCourseType();
-  trail.m_CourseDifficulty = cd;
-  trail.m_vEntries.reserve(entries.size());
+  trail.steps_type_ = st;
+  trail.course_type_ = GetCourseType();
+  trail.course_difficulty_ = cd;
+  trail.entries_.reserve(entries.size());
 
   // Set to true if CourseDifficulty is able to change something.
-  bool bCourseDifficultyIsSignificant = (cd == Difficulty_Medium);
+  bool course_difficulty_is_significant = (cd == Difficulty_Medium);
 
   // Resolve each entry to a Song and Steps.
-  if (trail.m_CourseType == COURSE_TYPE_ENDLESS) {
+  if (trail.course_type_ == COURSE_TYPE_ENDLESS) {
     GetTrailUnsortedEndless(
-        entries, trail, st, cd, rnd, bCourseDifficultyIsSignificant);
+        entries, trail, st, cd, rnd, course_difficulty_is_significant);
   } else {
-    std::vector<SongAndSteps> vSongAndSteps;
+    std::vector<SongAndSteps> song_and_steps;
     for (auto e = entries.begin(); e != entries.end(); ++e) {
       SongAndSteps resolved;  // fill this in
-      SongCriteria soc = e->songCriteria;
+      SongCriteria soc = e->song_criteria_;
 
-      Song* pSong = e->songID.ToSong();
-      if (pSong) {
-        soc.m_bUseSongAllowedList = true;
-        soc.m_vpSongAllowedList.push_back(pSong);
+      Song* song = e->song_id_.ToSong();
+      if (song) {
+        soc.use_song_allowed_list_ = true;
+        soc.song_allowed_list_.push_back(song);
       }
-      soc.m_Tutorial = SongCriteria::Tutorial_No;
-      soc.m_Locked = SongCriteria::Locked_Unlocked;
-      if (!soc.m_bUseSongAllowedList) {
-        soc.m_iMaxStagesForSong = 1;
+      soc.tutorial_ = SongCriteria::Tutorial_No;
+      soc.locked_ = SongCriteria::Locked_Unlocked;
+      if (!soc.use_song_allowed_list_) {
+        soc.max_stages_for_song_ = 1;
       }
 
-      StepsCriteria stc = e->stepsCriteria;
-      stc.m_st = st;
-      stc.m_Locked = StepsCriteria::Locked_Unlocked;
+      StepsCriteria stc = e->steps_criteria_;
+      stc.st_ = st;
+      stc.locked_ = StepsCriteria::Locked_Unlocked;
 
-      const bool bSameSongCriteria =
-          e != entries.begin() && (e - 1)->songCriteria == soc;
-      const bool bSameStepsCriteria =
-          e != entries.begin() && (e - 1)->stepsCriteria == stc;
+      const bool same_song_criteria =
+          e != entries.begin() && (e - 1)->song_criteria_ == soc;
+      const bool same_steps_criteria =
+          e != entries.begin() && (e - 1)->steps_criteria_ == stc;
 
-      if (pSong) {
-        vSongAndSteps.clear();
-        StepsUtil::GetAllMatching(pSong, stc, vSongAndSteps);
+      if (song) {
+        song_and_steps.clear();
+        StepsUtil::GetAllMatching(song, stc, song_and_steps);
       } else if (
-          vSongAndSteps.empty() || !(bSameSongCriteria && bSameStepsCriteria)) {
-        vSongAndSteps.clear();
-        StepsUtil::GetAllMatching(soc, stc, vSongAndSteps);
+          song_and_steps.empty() ||
+          !(same_song_criteria && same_steps_criteria)) {
+        song_and_steps.clear();
+        StepsUtil::GetAllMatching(soc, stc, song_and_steps);
       }
 
       // It looks bad to have the same song 2x in a row in a randomly generated
       // course. Don't allow the same song to be played 2x in a row, unless
       // there's only one song in vpPossibleSongs.
-      if (trail.m_vEntries.size() > 0 && vSongAndSteps.size() > 1) {
-        const TrailEntry& teLast = trail.m_vEntries.back();
-        RemoveIf(vSongAndSteps, SongIsEqual(teLast.pSong));
+      if (trail.entries_.size() > 0 && song_and_steps.size() > 1) {
+        const TrailEntry& last = trail.entries_.back();
+        RemoveIf(song_and_steps, SongIsEqual(last.song_));
       }
 
       // if there are no songs to choose from, abort this CourseEntry
-      if (vSongAndSteps.empty()) {
+      if (song_and_steps.empty()) {
         continue;
       }
 
-      std::vector<Song*> vpSongs;
+      std::vector<Song*> songs;
       typedef std::vector<Steps*> StepsVector;
-      std::map<Song*, StepsVector> mapSongToSteps;
+      std::map<Song*, StepsVector> map_song_to_steps;
       for (std::vector<SongAndSteps>::const_iterator sas =
-               vSongAndSteps.begin();
-           sas != vSongAndSteps.end(); ++sas) {
-        StepsVector& v = mapSongToSteps[sas->pSong];
+               song_and_steps.begin();
+           sas != song_and_steps.end(); ++sas) {
+        StepsVector& v = map_song_to_steps[sas->song_];
 
-        v.push_back(sas->pSteps);
+        v.push_back(sas->steps_);
         if (v.size() == 1) {
-          vpSongs.push_back(sas->pSong);
+          songs.push_back(sas->song_);
         }
       }
 
-      CourseSortSongs(e->songSort, vpSongs, rnd);
+      CourseSortSongs(e->song_sort_, songs, rnd);
 
-      ASSERT(e->iChooseIndex >= 0);
-      if (e->iChooseIndex < int(vSongAndSteps.size())) {
-        resolved.pSong = vpSongs[e->iChooseIndex];
-        const std::vector<Steps*>& mappedSongs = mapSongToSteps[resolved.pSong];
-        resolved.pSteps = mappedSongs[RandomInt(mappedSongs.size())];
+      ASSERT(e->choose_index_ >= 0);
+      if (e->choose_index_ < int(song_and_steps.size())) {
+        resolved.song_ = songs[e->choose_index_];
+        const std::vector<Steps*>& mapped_songs =
+            map_song_to_steps[resolved.song_];
+        resolved.steps_ = mapped_songs[RandomInt(mapped_songs.size())];
       } else {
         continue;
       }
@@ -640,10 +603,10 @@ bool Course::GetTrailUnsorted(
       /* If we're not COURSE_DIFFICULTY_REGULAR, then we should be choosing
        * steps that are either easier or harder than the base difficulty.  If no
        * such steps exist, then just use the one we already have. */
-      Difficulty dc = resolved.pSteps->GetDifficulty();
-      int iLowMeter = e->stepsCriteria.m_iLowMeter;
-      int iHighMeter = e->stepsCriteria.m_iHighMeter;
-      if (cd != Difficulty_Medium && !e->bNoDifficult) {
+      Difficulty dc = resolved.steps_->GetDifficulty();
+      int low_meter = e->steps_criteria_.low_meter_;
+      int high_meter = e->steps_criteria_.high_meter_;
+      if (cd != Difficulty_Medium && !e->no_difficult_) {
         Difficulty new_dc = (Difficulty)(dc + cd - Difficulty_Medium);
         new_dc = std::clamp(
             new_dc, (Difficulty)0, (Difficulty)(Difficulty_Edit - 1));
@@ -665,15 +628,15 @@ bool Course::GetTrailUnsorted(
         }
         */
 
-        bool bChangedDifficulty = false;
+        bool changed_difficulty = false;
         if (new_dc != dc) {
-          Steps* pNewSteps =
-              SongUtil::GetStepsByDifficulty(resolved.pSong, st, new_dc);
-          if (pNewSteps) {
+          Steps* new_steps =
+              SongUtil::GetStepsByDifficulty(resolved.song_, st, new_dc);
+          if (new_steps) {
             dc = new_dc;
-            resolved.pSteps = pNewSteps;
-            bChangedDifficulty = true;
-            bCourseDifficultyIsSignificant = true;
+            resolved.steps_ = new_steps;
+            changed_difficulty = true;
+            course_difficulty_is_significant = true;
           }
         }
 
@@ -684,56 +647,56 @@ bool Course::GetTrailUnsorted(
          * choose based on the original range, bump the steps based on course
          * difficulty, and then retroactively tweak the low_meter/high_meter so
          * course displays line up. */
-        if (e->stepsCriteria.m_difficulty == Difficulty_Invalid &&
-            bChangedDifficulty) {
+        if (e->steps_criteria_.difficulty_ == Difficulty_Invalid &&
+            changed_difficulty) {
           /* Minimum and maximum to add to make the meter range contain the
            * actual meter: */
-          int iMinDist = resolved.pSteps->GetMeter() - iHighMeter;
-          int iMaxDist = resolved.pSteps->GetMeter() - iLowMeter;
+          int min_dist = resolved.steps_->GetMeter() - high_meter;
+          int max_dist = resolved.steps_->GetMeter() - low_meter;
 
           /* Clamp the possible adjustments to try to avoid going under 1 or
            * over MAX_BOTTOM_RANGE. */
-          iMinDist = std::min(std::max(iMinDist, -iLowMeter + 1), iMaxDist);
-          iMaxDist = std::max(
-              std::min(iMaxDist, MAX_BOTTOM_RANGE - iHighMeter), iMinDist);
+          min_dist = std::min(std::max(min_dist, -low_meter + 1), max_dist);
+          max_dist = std::max(
+              std::min(max_dist, MAX_BOTTOM_RANGE - high_meter), min_dist);
 
-          int iAdd;
-          if (iMaxDist == iMinDist) {
-            iAdd = iMaxDist;
+          int add;
+          if (max_dist == min_dist) {
+            add = max_dist;
           } else {
-            iAdd = std::floor((iMinDist + iMaxDist) / 2);
+            add = std::floor((min_dist + max_dist) / 2);
           }
-          iLowMeter += iAdd;
-          iHighMeter += iAdd;
+          low_meter += add;
+          high_meter += add;
         }
       }
 
       TrailEntry te;
-      te.pSong = resolved.pSong;
-      te.pSteps = resolved.pSteps;
-      te.Modifiers = e->sModifiers;
-      te.Attacks = e->attacks;
-      te.bSecret = e->bSecret;
-      te.iLowMeter = iLowMeter;
-      te.iHighMeter = iHighMeter;
+      te.song_ = resolved.song_;
+      te.steps_ = resolved.steps_;
+      te.modifiers_ = e->modifiers_;
+      te.attacks_ = e->attacks_;
+      te.secret_ = e->secret_;
+      te.low_meter_ = low_meter;
+      te.high_meter_ = high_meter;
 
       /* If we chose based on meter (not difficulty), then store
        * Difficulty_Invalid, so other classes can tell that we used meter. */
-      if (e->stepsCriteria.m_difficulty == Difficulty_Invalid) {
-        te.dc = Difficulty_Invalid;
+      if (e->steps_criteria_.difficulty_ == Difficulty_Invalid) {
+        te.dc_ = Difficulty_Invalid;
       } else {
         /* Otherwise, store the actual difficulty we got
          * (post-course-difficulty). This may or may not be the same as
          * e.difficulty. */
-        te.dc = dc;
+        te.dc_ = dc;
       }
-      trail.m_vEntries.push_back(te);
+      trail.entries_.push_back(te);
 
       // LOG->Trace( "Chose: %s, %d", te.pSong->GetSongDir().c_str(),
       // te.pSteps->GetMeter() );
 
       if (IsAnEdit() && MAX_SONGS_IN_EDIT_COURSE > 0 &&
-          int(trail.m_vEntries.size()) >= MAX_SONGS_IN_EDIT_COURSE) {
+          int(trail.entries_.size()) >= MAX_SONGS_IN_EDIT_COURSE) {
         break;
       }
     }
@@ -744,133 +707,134 @@ bool Course::GetTrailUnsorted(
    * empty data. XXX: How can we do this cleanly, without propagating lots of
    * otherwise unnecessary data (course entry types, m_bShuffle) to Trail, or
    * storing a Course pointer in Trail (yuck)? */
-  if (!AllSongsAreFixed() || m_bShuffle) {
-    trail.m_bRadarValuesCached = true;
-    trail.m_CachedRadarValues = RadarValues();
+  if (!AllSongsAreFixed() || shuffle_) {
+    trail.radar_values_cached_ = true;
+    trail.cached_radar_values_ = RadarValues();
   }
 
   /* If we have a manually-entered meter for this difficulty, use it. */
-  if (m_iCustomMeter[cd] != -1) {
-    trail.m_iSpecifiedMeter = m_iCustomMeter[cd];
+  if (custom_meter_[cd] != -1) {
+    trail.specified_meter_ = custom_meter_[cd];
   }
 
   /* If the course difficulty never actually changed anything, then this
    * difficulty is equivalent to Difficulty_Medium; it doesn't exist. */
-  return bCourseDifficultyIsSignificant && trail.m_vEntries.size() > 0;
+  return course_difficulty_is_significant && trail.entries_.size() > 0;
 }
 
 void Course::GetTrailUnsortedEndless(
     const std::vector<CourseEntry>& entries, Trail& trail, StepsType& st,
     CourseDifficulty& cd, RandomGen& rnd,
-    bool& bCourseDifficultyIsSignificant) const {
+    bool& course_difficulty_is_significant) const {
   typedef std::vector<Steps*> StepsVector;
 
-  std::set<Song*> alreadySelected;
-  Song* lastSongSelected = nullptr;
-  std::vector<SongAndSteps> vSongAndSteps;
+  std::set<Song*> already_selected;
+  Song* last_song_selected = nullptr;
+  std::vector<SongAndSteps> song_and_steps;
   for (auto e = entries.begin(); e != entries.end(); ++e) {
     SongAndSteps resolved;  // fill this in
-    SongCriteria soc = e->songCriteria;
+    SongCriteria soc = e->song_criteria_;
 
-    Song* pSong = e->songID.ToSong();
-    if (pSong) {
-      soc.m_bUseSongAllowedList = true;
-      soc.m_vpSongAllowedList.push_back(pSong);
+    Song* song = e->song_id_.ToSong();
+    if (song) {
+      soc.use_song_allowed_list_ = true;
+      soc.song_allowed_list_.push_back(song);
     }
-    soc.m_Tutorial = SongCriteria::Tutorial_No;
-    soc.m_Locked = SongCriteria::Locked_Unlocked;
-    if (!soc.m_bUseSongAllowedList) {
-      soc.m_iMaxStagesForSong = 1;
+    soc.tutorial_ = SongCriteria::Tutorial_No;
+    soc.locked_ = SongCriteria::Locked_Unlocked;
+    if (!soc.use_song_allowed_list_) {
+      soc.max_stages_for_song_ = 1;
     }
 
-    StepsCriteria stc = e->stepsCriteria;
-    stc.m_st = st;
-    stc.m_Locked = StepsCriteria::Locked_Unlocked;
+    StepsCriteria stc = e->steps_criteria_;
+    stc.st_ = st;
+    stc.locked_ = StepsCriteria::Locked_Unlocked;
 
-    const bool bSameSongCriteria =
-        e != entries.begin() && (e - 1)->songCriteria == soc;
-    const bool bSameStepsCriteria =
-        e != entries.begin() && (e - 1)->stepsCriteria == stc;
+    const bool same_song_criteria =
+        e != entries.begin() && (e - 1)->song_criteria_ == soc;
+    const bool same_steps_criteria =
+        e != entries.begin() && (e - 1)->steps_criteria_ == stc;
 
     // If we're doing the same wildcard search as last entry,
     // we can just reuse the vSongAndSteps vector.
-    if (pSong) {
-      vSongAndSteps.clear();
-      StepsUtil::GetAllMatchingEndless(pSong, stc, vSongAndSteps);
+    if (song) {
+      song_and_steps.clear();
+      StepsUtil::GetAllMatchingEndless(song, stc, song_and_steps);
     } else if (
-        vSongAndSteps.empty() || !(bSameSongCriteria && bSameStepsCriteria)) {
-      vSongAndSteps.clear();
-      StepsUtil::GetAllMatching(soc, stc, vSongAndSteps);
+        song_and_steps.empty() ||
+        !(same_song_criteria && same_steps_criteria)) {
+      song_and_steps.clear();
+      StepsUtil::GetAllMatching(soc, stc, song_and_steps);
     }
 
     // if there are no songs to choose from, abort this CourseEntry
-    if (vSongAndSteps.empty()) {
+    if (song_and_steps.empty()) {
       continue;
     }
 
     // if we're doing a RANDOM wildcard search, try to avoid repetition
-    if (vSongAndSteps.size() > 1 &&
-        e->songSort == SongSort::SongSort_Randomize) {
+    if (song_and_steps.size() > 1 &&
+        e->song_sort_ == SongSort::SongSort_Randomize) {
       // Make a backup of the steplist so we can revert if we overfilter
-      std::vector<SongAndSteps> revertList = vSongAndSteps;
+      std::vector<SongAndSteps> revert_list = song_and_steps;
       // Filter candidate list via blacklist
-      RemoveIf(vSongAndSteps, [&](const SongAndSteps& ss) {
+      RemoveIf(song_and_steps, [&](const SongAndSteps& ss) {
         return std::find(
-                   alreadySelected.begin(), alreadySelected.end(), ss.pSong) !=
-               alreadySelected.end();
+                   already_selected.begin(), already_selected.end(),
+                   ss.song_) != already_selected.end();
       });
       // If every candidate is in the blacklist, pick random song that wasn't
       // played last (Repeat songs may still occur if song after this is fixed;
       // this algorithm doesn't look ahead)
-      if (vSongAndSteps.empty()) {
-        vSongAndSteps = revertList;
-        RemoveIf(vSongAndSteps, SongIsEqual(lastSongSelected));
+      if (song_and_steps.empty()) {
+        song_and_steps = revert_list;
+        RemoveIf(song_and_steps, SongIsEqual(last_song_selected));
 
         // If the song that was played last was the only candidate, give up pick
         // randomly
-        if (vSongAndSteps.empty()) {
-          vSongAndSteps = revertList;
+        if (song_and_steps.empty()) {
+          song_and_steps = revert_list;
         }
       }
     }
 
-    std::vector<Song*> vpSongs;
-    std::map<Song*, StepsVector> songStepMap;
+    std::vector<Song*> songs;
+    std::map<Song*, StepsVector> song_step_map;
     // Build list of songs for sorting, and mapping of songs to steps
     // simultaneously
-    for (auto& ss : vSongAndSteps) {
-      StepsVector& stepsForSong = songStepMap[ss.pSong];
+    for (auto& ss : song_and_steps) {
+      StepsVector& steps_for_song = song_step_map[ss.song_];
       // If we haven't noted this song yet, add it to the song list
-      if (stepsForSong.size() == 0) {
-        vpSongs.push_back(ss.pSong);
+      if (steps_for_song.size() == 0) {
+        songs.push_back(ss.song_);
       }
 
-      stepsForSong.push_back(ss.pSteps);
+      steps_for_song.push_back(ss.steps_);
     }
 
-    ASSERT(e->iChooseIndex >= 0);
+    ASSERT(e->choose_index_ >= 0);
     // If we're trying to pick BEST100 when only 99 songs exist,
     // we have a problem, so bail out
-    if (static_cast<size_t>(e->iChooseIndex) >= vpSongs.size()) {
+    if (static_cast<size_t>(e->choose_index_) >= songs.size()) {
       continue;
     }
 
     // Otherwise, pick random steps corresponding to the selected song
-    CourseSortSongs(e->songSort, vpSongs, rnd);
-    resolved.pSong = vpSongs[e->iChooseIndex];
-    const std::vector<Steps*>& songSteps = songStepMap[resolved.pSong];
-    resolved.pSteps = songSteps[RandomInt(songSteps.size())];
+    CourseSortSongs(e->song_sort_, songs, rnd);
+    resolved.song_ = songs[e->choose_index_];
+    const std::vector<Steps*>& song_steps = song_step_map[resolved.song_];
+    resolved.steps_ = song_steps[RandomInt(song_steps.size())];
 
-    lastSongSelected = resolved.pSong;
-    alreadySelected.emplace(resolved.pSong);
+    last_song_selected = resolved.song_;
+    already_selected.emplace(resolved.song_);
 
     /* If we're not COURSE_DIFFICULTY_REGULAR, then we should be choosing steps
      * that are either easier or harder than the base difficulty.  If no such
      * steps exist, then just use the one we already have. */
-    Difficulty dc = resolved.pSteps->GetDifficulty();
-    int iLowMeter = e->stepsCriteria.m_iLowMeter;
-    int iHighMeter = e->stepsCriteria.m_iHighMeter;
-    if (cd != Difficulty_Medium && !e->bNoDifficult) {
+    Difficulty dc = resolved.steps_->GetDifficulty();
+    int low_meter = e->steps_criteria_.low_meter_;
+    int high_meter = e->steps_criteria_.high_meter_;
+    if (cd != Difficulty_Medium && !e->no_difficult_) {
       Difficulty new_dc = (Difficulty)(dc + cd - Difficulty_Medium);
       if (dc != Difficulty_Medium) {
         new_dc = cd;
@@ -895,15 +859,15 @@ void Course::GetTrailUnsortedEndless(
       }
       */
 
-      bool bChangedDifficulty = false;
+      bool changed_difficulty = false;
       if (new_dc != dc) {
-        Steps* pNewSteps =
-            SongUtil::GetStepsByDifficulty(resolved.pSong, st, new_dc);
-        if (pNewSteps) {
+        Steps* new_steps =
+            SongUtil::GetStepsByDifficulty(resolved.song_, st, new_dc);
+        if (new_steps) {
           dc = new_dc;
-          resolved.pSteps = pNewSteps;
-          bChangedDifficulty = true;
-          bCourseDifficultyIsSignificant = true;
+          resolved.steps_ = new_steps;
+          changed_difficulty = true;
+          course_difficulty_is_significant = true;
         }
       }
 
@@ -914,93 +878,93 @@ void Course::GetTrailUnsortedEndless(
        * choose based on the original range, bump the steps based on course
        * difficulty, and then retroactively tweak the low_meter/high_meter so
        * course displays line up. */
-      if (e->stepsCriteria.m_difficulty == Difficulty_Invalid &&
-          bChangedDifficulty) {
+      if (e->steps_criteria_.difficulty_ == Difficulty_Invalid &&
+          changed_difficulty) {
         /* Minimum and maximum to add to make the meter range contain the actual
          * meter: */
-        int iMinDist = resolved.pSteps->GetMeter() - iHighMeter;
-        int iMaxDist = resolved.pSteps->GetMeter() - iLowMeter;
+        int min_dist = resolved.steps_->GetMeter() - high_meter;
+        int max_dist = resolved.steps_->GetMeter() - low_meter;
 
         /* Clamp the possible adjustments to try to avoid going under 1 or over
          * MAX_BOTTOM_RANGE. */
-        iMinDist = std::min(std::max(iMinDist, -iLowMeter + 1), iMaxDist);
-        iMaxDist = std::max(
-            std::min(iMaxDist, MAX_BOTTOM_RANGE - iHighMeter), iMinDist);
+        min_dist = std::min(std::max(min_dist, -low_meter + 1), max_dist);
+        max_dist = std::max(
+            std::min(max_dist, MAX_BOTTOM_RANGE - high_meter), min_dist);
 
-        int iAdd;
-        if (iMaxDist == iMinDist) {
-          iAdd = iMaxDist;
+        int add;
+        if (max_dist == min_dist) {
+          add = max_dist;
         } else {
-          iAdd = std::floor((iMinDist + iMaxDist) / 2);
+          add = std::floor((min_dist + max_dist) / 2);
         }
-        iLowMeter += iAdd;
-        iHighMeter += iAdd;
+        low_meter += add;
+        high_meter += add;
       }
     }
 
     TrailEntry te;
-    te.pSong = resolved.pSong;
-    te.pSteps = resolved.pSteps;
-    te.Modifiers = e->sModifiers;
-    te.Attacks = e->attacks;
-    te.bSecret = e->bSecret;
-    te.iLowMeter = iLowMeter;
-    te.iHighMeter = iHighMeter;
+    te.song_ = resolved.song_;
+    te.steps_ = resolved.steps_;
+    te.modifiers_ = e->modifiers_;
+    te.attacks_ = e->attacks_;
+    te.secret_ = e->secret_;
+    te.low_meter_ = low_meter;
+    te.high_meter_ = high_meter;
 
     /* If we chose based on meter (not difficulty), then store
      * Difficulty_Invalid, so other classes can tell that we used meter. */
-    if (e->stepsCriteria.m_difficulty == Difficulty_Invalid) {
-      te.dc = Difficulty_Invalid;
+    if (e->steps_criteria_.difficulty_ == Difficulty_Invalid) {
+      te.dc_ = Difficulty_Invalid;
     } else {
       /* Otherwise, store the actual difficulty we got (post-course-difficulty).
        * This may or may not be the same as e.difficulty. */
-      te.dc = dc;
+      te.dc_ = dc;
     }
 
-    trail.m_vEntries.push_back(te);
+    trail.entries_.push_back(te);
     // LOG->Trace( "Chose: %s, %d", te.pSong->GetSongDir().c_str(),
     // te.pSteps->GetMeter() );
 
     if (IsAnEdit() && MAX_SONGS_IN_EDIT_COURSE > 0 &&
-        int(trail.m_vEntries.size()) >= MAX_SONGS_IN_EDIT_COURSE) {
+        int(trail.entries_.size()) >= MAX_SONGS_IN_EDIT_COURSE) {
       break;
     }
   }
 }
 
-void Course::GetTrails(std::vector<Trail*>& AddTo, StepsType st) const {
+void Course::GetTrails(std::vector<Trail*>& add_to, StepsType st) const {
   FOREACH_ShownCourseDifficulty(cd) {
-    Trail* pTrail = GetTrail(st, cd);
-    if (pTrail == nullptr) {
+    Trail* trail = GetTrail(st, cd);
+    if (trail == nullptr) {
       continue;
     }
-    AddTo.push_back(pTrail);
+    add_to.push_back(trail);
   }
 }
 
-void Course::GetAllTrails(std::vector<Trail*>& AddTo) const {
-  std::vector<StepsType> vStepsTypesToShow;
-  GAMEMAN->GetStepsTypesForGame(GAMESTATE->m_pCurGame, vStepsTypesToShow);
-  for (const StepsType& st : vStepsTypesToShow) {
-    GetTrails(AddTo, st);
+void Course::GetAllTrails(std::vector<Trail*>& add_to) const {
+  std::vector<StepsType> steps_types_to_show;
+  GAMEMAN->GetStepsTypesForGame(GAMESTATE->cur_game_, steps_types_to_show);
+  for (const StepsType& st : steps_types_to_show) {
+    GetTrails(add_to, st);
   }
 }
 
 int Course::GetMeter(StepsType st, CourseDifficulty cd) const {
-  if (m_iCustomMeter[cd] != -1) {
-    return m_iCustomMeter[cd];
+  if (custom_meter_[cd] != -1) {
+    return custom_meter_[cd];
   }
-  const Trail* pTrail = GetTrail(st);
-  if (pTrail != nullptr) {
-    return pTrail->GetMeter();
+  const Trail* trail = GetTrail(st);
+  if (trail != nullptr) {
+    return trail->GetMeter();
   }
   return 0;
 }
 
 bool Course::HasMods() const {
   return std::any_of(
-      m_vEntries.begin(), m_vEntries.end(),
-      [](const CourseEntry& e) { return !e.attacks.empty(); });
+      entries_.begin(), entries_.end(),
+      [](const CourseEntry& e) { return !e.attacks_.empty(); });
 }
 
 bool Course::HasTimedMods() const {
@@ -1008,12 +972,12 @@ bool Course::HasTimedMods() const {
   // HasTimedMods now searches for bGlobal in the attacks; if one of
   // them is false, it has timed mods. Also returning false will probably
   // take longer than expected. -aj
-  for (const CourseEntry& e : m_vEntries) {
-    if (e.attacks.empty()) {
+  for (const CourseEntry& e : entries_) {
+    if (e.attacks_.empty()) {
       continue;
     }
-    if (std::any_of(e.attacks.begin(), e.attacks.end(), [](const Attack& a) {
-          return !a.bGlobal;
+    if (std::any_of(e.attacks_.begin(), e.attacks_.end(), [](const Attack& a) {
+          return !a.global_;
         })) {
       return true;
     }
@@ -1023,30 +987,30 @@ bool Course::HasTimedMods() const {
 
 bool Course::AllSongsAreFixed() const {
   return std::all_of(
-      m_vEntries.begin(), m_vEntries.end(),
+      entries_.begin(), entries_.end(),
       [](const CourseEntry& e) { return e.IsFixedSong(); });
 }
 
-const Style* Course::GetCourseStyle(const Game* pGame, int iNumPlayers) const {
-  std::vector<const Style*> vpStyles;
-  GAMEMAN->GetCompatibleStyles(pGame, iNumPlayers, vpStyles);
+const Style* Course::GetCourseStyle(const Game* game, int num_players) const {
+  std::vector<const Style*> styles;
+  GAMEMAN->GetCompatibleStyles(game, num_players, styles);
 
-  for (const Style* pStyle : vpStyles) {
-    for (const std::string& style : m_setStyles) {
-      if (!CompareNoCase(style, pStyle->m_szName)) {
-        return pStyle;
+  for (const Style* p_style : styles) {
+    for (const std::string& style : set_styles_) {
+      if (!CompareNoCase(style, p_style->name_)) {
+        return p_style;
       }
     }
   }
   return nullptr;
 }
 
-void Course::InvalidateTrailCache() { m_TrailCache.clear(); }
+void Course::InvalidateTrailCache() { trail_cache_.clear(); }
 
-void Course::Invalidate(const Song* pStaleSong) {
-  for (const CourseEntry& e : m_vEntries) {
-    Song* pSong = e.songID.ToSong();
-    if (pSong == pStaleSong)  // a fixed entry that references the stale Song
+void Course::Invalidate(const Song* stale_song) {
+  for (const CourseEntry& e : entries_) {
+    Song* song = e.song_id_.ToSong();
+    if (song == stale_song)  // a fixed entry that references the stale Song
     {
       RevertFromDisk();
       return;
@@ -1059,14 +1023,14 @@ void Course::Invalidate(const Song* pStaleSong) {
   // songs to be chosen.
   FOREACH_ENUM(StepsType, st) {
     FOREACH_ShownCourseDifficulty(cd) {
-      TrailCache_t::iterator it = m_TrailCache.find(CacheEntry(st, cd));
-      if (it == m_TrailCache.end()) {
+      TrailCache_t::iterator it = trail_cache_.find(CacheEntry(st, cd));
+      if (it == trail_cache_.end()) {
         continue;
       }
       CacheData& cache = it->second;
-      if (!cache.null) {
-        if (GetTrail(st, cd)->ContainsSong(pStaleSong)) {
-          m_TrailCache.erase(it);
+      if (!cache.null_) {
+        if (GetTrail(st, cd)->ContainsSong(stale_song)) {
+          trail_cache_.erase(it);
         }
       }
     }
@@ -1082,7 +1046,7 @@ void Course::RegenerateNonFixedTrails() const {
     return;
   }
 
-  for (const auto& e : m_TrailCache) {
+  for (const auto& e : trail_cache_) {
     const CacheEntry& ce = e.first;
     GetTrailForceRegenCache(ce.first, ce.second);
   }
@@ -1090,17 +1054,17 @@ void Course::RegenerateNonFixedTrails() const {
 
 RageColor Course::GetColor() const {
   // FIXME: Calculate the meter.
-  int iMeter = 5;
+  int meter = 5;
 
-  switch (PREFSMAN->m_CourseSortOrder) {
+  switch (PREFSMAN->course_sort_order_) {
     case COURSE_SORT_PREFERRED:
       return SORT_PREFERRED_COLOR;  // This will also be used for autogen'd
                                     // courses in some cases.
 
     case COURSE_SORT_SONGS:
-      if (m_vEntries.size() >= 7) {
+      if (entries_.size() >= 7) {
         return SORT_LEVEL2_COLOR;
-      } else if (m_vEntries.size() >= 4) {
+      } else if (entries_.size() >= 4) {
         return SORT_LEVEL4_COLOR;
       } else {
         return SORT_LEVEL5_COLOR;
@@ -1109,11 +1073,11 @@ RageColor Course::GetColor() const {
     case COURSE_SORT_METER:
       if (!AllSongsAreFixed()) {
         return SORT_LEVEL1_COLOR;
-      } else if (iMeter > 9) {
+      } else if (meter > 9) {
         return SORT_LEVEL2_COLOR;
-      } else if (iMeter >= 7) {
+      } else if (meter >= 7) {
         return SORT_LEVEL3_COLOR;
-      } else if (iMeter >= 5) {
+      } else if (meter >= 5) {
         return SORT_LEVEL4_COLOR;
       } else {
         return SORT_LEVEL5_COLOR;
@@ -1123,35 +1087,35 @@ RageColor Course::GetColor() const {
       if (!AllSongsAreFixed()) {
         return SORT_LEVEL1_COLOR;
       }
-      if (m_SortOrder_TotalDifficulty >= 40) {
+      if (sort_order_total_difficulty_ >= 40) {
         return SORT_LEVEL2_COLOR;
       }
-      if (m_SortOrder_TotalDifficulty >= 30) {
+      if (sort_order_total_difficulty_ >= 30) {
         return SORT_LEVEL3_COLOR;
       }
-      if (m_SortOrder_TotalDifficulty >= 20) {
+      if (sort_order_total_difficulty_ >= 20) {
         return SORT_LEVEL4_COLOR;
       } else {
         return SORT_LEVEL5_COLOR;
       }
 
     case COURSE_SORT_RANK:
-      if (m_SortOrder_Ranking == 3) {
+      if (sort_order_ranking_ == 3) {
         return SORT_LEVEL1_COLOR;
-      } else if (m_SortOrder_Ranking == 2) {
+      } else if (sort_order_ranking_ == 2) {
         return SORT_LEVEL3_COLOR;
-      } else if (m_SortOrder_Ranking == 1) {
+      } else if (sort_order_ranking_ == 1) {
         return SORT_LEVEL5_COLOR;
       } else {
         return SORT_LEVEL4_COLOR;
       }
     default:
       FAIL_M(ssprintf(
-          "Invalid course sort %d.", int(PREFSMAN->m_CourseSortOrder)));
+          "Invalid course sort %d.", int(PREFSMAN->course_sort_order_)));
   }
 }
 
-bool Course::GetTotalSeconds(StepsType st, float& fSecondsOut) const {
+bool Course::GetTotalSeconds(StepsType st, float& seconds_out) const {
   if (!AllSongsAreFixed()) {
     return false;
   }
@@ -1169,16 +1133,16 @@ bool Course::GetTotalSeconds(StepsType st, float& fSecondsOut) const {
     }
   }
 
-  fSecondsOut = trail->GetLengthSeconds();
+  seconds_out = trail->GetLengthSeconds();
   return true;
 }
 
 bool Course::CourseHasBestOrWorst() const {
-  for (const CourseEntry& e : m_vEntries) {
-    if (e.songSort == SongSort_MostPlays && e.iChooseIndex != -1) {
+  for (const CourseEntry& e : entries_) {
+    if (e.song_sort_ == SongSort_MostPlays && e.choose_index_ != -1) {
       return true;
     }
-    if (e.songSort == SongSort_FewestPlays && e.iChooseIndex != -1) {
+    if (e.song_sort_ == SongSort_FewestPlays && e.choose_index_ != -1) {
       return true;
     }
   }
@@ -1187,23 +1151,23 @@ bool Course::CourseHasBestOrWorst() const {
 }
 
 std::string Course::GetBannerPath() const {
-  if (m_sBannerPath.empty()) {
+  if (banner_path_.empty()) {
     return std::string();
   }
-  if (m_sBannerPath[0] == '/') {
-    return m_sBannerPath;
+  if (banner_path_[0] == '/') {
+    return banner_path_;
   }
-  return Dirname(m_sPath) + m_sBannerPath;
+  return Dirname(path_) + banner_path_;
 }
 
 std::string Course::GetBackgroundPath() const {
-  if (m_sBackgroundPath.empty()) {
+  if (background_path_.empty()) {
     return std::string();
   }
-  if (m_sBackgroundPath[0] == '/') {
-    return m_sBackgroundPath;
+  if (background_path_[0] == '/') {
+    return background_path_;
   }
-  return Dirname(m_sPath) + m_sBackgroundPath;
+  return Dirname(path_) + background_path_;
 }
 
 bool Course::HasBanner() const {
@@ -1215,33 +1179,32 @@ bool Course::HasBackground() const {
 }
 
 void Course::UpdateCourseStats(StepsType st) {
-  m_SortOrder_TotalDifficulty = 0;
+  sort_order_total_difficulty_ = 0;
 
   // courses with random/players best-worst songs should go at the end
-  for (unsigned i = 0; i < m_vEntries.size(); i++) {
-    Song* pSong = m_vEntries[i].songID.ToSong();
-    if (pSong != nullptr) {
+  for (unsigned i = 0; i < entries_.size(); i++) {
+    Song* song = entries_[i].song_id_.ToSong();
+    if (song != nullptr) {
       continue;
     }
 
-    if (m_SortOrder_Ranking == 2) {
-      m_SortOrder_Ranking = 3;
+    if (sort_order_ranking_ == 2) {
+      sort_order_ranking_ = 3;
     }
-    m_SortOrder_TotalDifficulty = INT_MAX;
+    sort_order_total_difficulty_ = INT_MAX;
     return;
   }
 
-  const Trail* pTrail = GetTrail(st, Difficulty_Medium);
+  const Trail* trail = GetTrail(st, Difficulty_Medium);
 
-  m_SortOrder_TotalDifficulty +=
-      pTrail != nullptr ? pTrail->GetTotalMeter() : 0;
+  sort_order_total_difficulty_ += trail != nullptr ? trail->GetTotalMeter() : 0;
 
   // OPTIMIZATION: Ranking info isn't dependent on style, so call it
   // sparingly. It's handled on startup and when themes change.
 
   LOG->Trace(
-      "%s: Total feet: %d", this->m_sMainTitle.c_str(),
-      m_SortOrder_TotalDifficulty);
+      "%s: Total feet: %d", this->main_title_.c_str(),
+      sort_order_total_difficulty_);
 }
 
 bool Course::IsRanking() const {
@@ -1250,7 +1213,7 @@ bool Course::IsRanking() const {
   split(THEME->GetMetric("ScreenRanking", "CoursesToShow"), ",", rankingsongs);
 
   for (unsigned i = 0; i < rankingsongs.size(); i++) {
-    if (EqualsNoCase(rankingsongs[i], m_sPath)) {
+    if (EqualsNoCase(rankingsongs[i], path_)) {
       return true;
     }
   }
@@ -1258,25 +1221,15 @@ bool Course::IsRanking() const {
   return false;
 }
 
-const CourseEntry* Course::FindFixedSong(const Song* pSong) const {
-  for (const CourseEntry& entry : m_vEntries) {
-    Song* lSong = entry.songID.ToSong();
-    if (pSong == lSong) {
+const CourseEntry* Course::FindFixedSong(const Song* p_song) const {
+  for (const CourseEntry& entry : entries_) {
+    Song* l_song = entry.song_id_.ToSong();
+    if (p_song == l_song) {
       return &entry;
     }
   }
 
   return nullptr;
-}
-
-void Course::GetAllCachedTrails(std::vector<Trail*>& out) {
-  TrailCache_t::iterator it;
-  for (it = m_TrailCache.begin(); it != m_TrailCache.end(); ++it) {
-    CacheData& cd = it->second;
-    if (!cd.null) {
-      out.push_back(&cd.trail);
-    }
-  }
 }
 
 bool Course::ShowInDemonstrationAndRanking() const {
@@ -1291,36 +1244,36 @@ void Course::CalculateRadarValues() {
       // For courses that aren't fixed, the radar values are meaningless.
       // Makes non-fixed courses have unknown radar values.
       if (AllSongsAreFixed()) {
-        Trail* pTrail = GetTrail(st, cd);
-        if (pTrail == nullptr) {
+        Trail* trail = GetTrail(st, cd);
+        if (trail == nullptr) {
           continue;
         }
-        RadarValues rv = pTrail->GetRadarValues();
-        m_RadarCache[CacheEntry(st, cd)] = rv;
+        RadarValues rv = trail->GetRadarValues();
+        radar_cache_[CacheEntry(st, cd)] = rv;
       } else {
-        m_RadarCache[CacheEntry(st, cd)] = RadarValues();
+        radar_cache_[CacheEntry(st, cd)] = RadarValues();
       }
     }
   }
 }
 
-bool Course::Matches(std::string sGroup, std::string sCourse) const {
-  if (sGroup.size() && CompareNoCase(sGroup, this->m_sGroupName) != 0) {
+bool Course::Matches(std::string group, std::string course) const {
+  if (group.size() && CompareNoCase(group, this->group_name_) != 0) {
     return false;
   }
 
-  std::string sFile = m_sPath;
-  if (!sFile.empty()) {
-    Replace(sFile, "\\", "/");
+  std::string file = path_;
+  if (!file.empty()) {
+    Replace(file, "\\", "/");
     std::vector<std::string> bits;
-    split(sFile, "/", bits);
-    const std::string& sLastBit = bits[bits.size() - 1];
-    if (EqualsNoCase(sCourse, sLastBit)) {
+    split(file, "/", bits);
+    const std::string& last_bit = bits[bits.size() - 1];
+    if (EqualsNoCase(course, last_bit)) {
       return true;
     }
   }
 
-  if (EqualsNoCase(sCourse, this->GetTranslitFullTitle())) {
+  if (EqualsNoCase(course, this->GetTranslitFullTitle())) {
     return true;
   }
 
@@ -1334,18 +1287,18 @@ bool Course::Matches(std::string sGroup, std::string sCourse) const {
 class LunaCourseEntry : public Luna<CourseEntry> {
  public:
   static int GetSong(T* p, lua_State* L) {
-    if (p->songID.ToSong()) {
-      p->songID.ToSong()->PushSelf(L);
+    if (p->song_id_.ToSong()) {
+      p->song_id_.ToSong()->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
     return 1;
   }
-  DEFINE_METHOD(IsSecret, bSecret);
+  DEFINE_METHOD(IsSecret, secret_);
   DEFINE_METHOD(IsFixedSong, IsFixedSong());
-  DEFINE_METHOD(GetGainSeconds, fGainSeconds);
-  DEFINE_METHOD(GetGainLives, iGainLives);
-  DEFINE_METHOD(GetNormalModifiers, sModifiers);
+  DEFINE_METHOD(GetGainSeconds, gain_seconds_);
+  DEFINE_METHOD(GetGainLives, gain_lives_);
+  DEFINE_METHOD(GetNormalModifiers, modifiers_);
   // GetTimedModifiers - table
   DEFINE_METHOD(GetNumModChanges, GetNumModChanges());
   DEFINE_METHOD(GetTextDescription, GetTextDescription());
@@ -1390,23 +1343,23 @@ class LunaCourse : public Luna<Course> {
   DEFINE_METHOD(GetCourseType, GetCourseType())
   static int GetCourseEntry(T* p, lua_State* L) {
     size_t id = static_cast<size_t>(IArg(1));
-    if (id >= p->m_vEntries.size()) {
+    if (id >= p->entries_.size()) {
       lua_pushnil(L);
     } else {
-      p->m_vEntries[id].PushSelf(L);
+      p->entries_[id].PushSelf(L);
     }
     return 1;
   }
   static int GetCourseEntries(T* p, lua_State* L) {
     std::vector<CourseEntry*> v;
-    for (unsigned i = 0; i < p->m_vEntries.size(); ++i) {
-      v.push_back(&p->m_vEntries[i]);
+    for (unsigned i = 0; i < p->entries_.size(); ++i) {
+      v.push_back(&p->entries_[i]);
     }
     LuaHelpers::CreateTableFromArray<CourseEntry*>(v, L);
     return 1;
   }
   static int GetNumCourseEntries(T* p, lua_State* L) {
-    lua_pushnumber(L, p->m_vEntries.size());
+    lua_pushnumber(L, p->entries_.size());
     return 1;
   }
   static int GetAllTrails(T* p, lua_State* L) {
@@ -1432,15 +1385,15 @@ class LunaCourse : public Luna<Course> {
     return 1;
   }
   static int GetCourseDir(T* p, lua_State* L) {
-    lua_pushstring(L, p->m_sPath.c_str());
+    lua_pushstring(L, p->path_.c_str());
     return 1;
   }
   static int GetGroupName(T* p, lua_State* L) {
-    lua_pushstring(L, p->m_sGroupName.c_str());
+    lua_pushstring(L, p->group_name_.c_str());
     return 1;
   }
   static int IsAutogen(T* p, lua_State* L) {
-    lua_pushboolean(L, p->m_bIsAutogen);
+    lua_pushboolean(L, p->is_autogen_);
     return 1;
   }
   static int GetEstimatedNumStages(T* p, lua_State* L) {
@@ -1448,27 +1401,27 @@ class LunaCourse : public Luna<Course> {
     return 1;
   }
   static int GetScripter(T* p, lua_State* L) {
-    lua_pushstring(L, p->m_sScripter.c_str());
+    lua_pushstring(L, p->scripter_.c_str());
     return 1;
   }
   static int GetDescription(T* p, lua_State* L) {
-    lua_pushstring(L, p->m_sDescription.c_str());
+    lua_pushstring(L, p->description_.c_str());
     return 1;
   }
   static int GetTotalSeconds(T* p, lua_State* L) {
     StepsType st = Enum::Check<StepsType>(L, 1);
-    float fTotalSeconds;
-    if (!p->GetTotalSeconds(st, fTotalSeconds)) {
+    float total_seconds;
+    if (!p->GetTotalSeconds(st, total_seconds)) {
       lua_pushnil(L);
     } else {
-      lua_pushnumber(L, fTotalSeconds);
+      lua_pushnumber(L, total_seconds);
     }
     return 1;
   }
   DEFINE_METHOD(IsEndless, IsEndless())
   DEFINE_METHOD(IsNonstop, IsNonstop())
   DEFINE_METHOD(IsOni, IsOni())
-  DEFINE_METHOD(GetGoalSeconds, m_fGoalSeconds)
+  DEFINE_METHOD(GetGoalSeconds, goal_seconds_)
   static int HasBanner(T* p, lua_State* L) {
     lua_pushboolean(L, p->HasBanner());
     return 1;

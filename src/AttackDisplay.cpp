@@ -16,8 +16,8 @@
 #include "ThemeManager.h"
 #include "global.h"
 
-std::string GetAttackPieceName(const std::string& sAttack) {
-  std::string ret = ssprintf("attack %s", sAttack.c_str());
+std::string GetAttackPieceName(const std::string& attack) {
+  std::string ret = ssprintf("attack %s", attack.c_str());
 
   /* 1.5x -> 1_5x.  If we pass a period to THEME->GetPathTo, it'll think
    * we're looking for a specific file and not search. */
@@ -27,34 +27,34 @@ std::string GetAttackPieceName(const std::string& sAttack) {
 }
 
 AttackDisplay::AttackDisplay() {
-  if (GAMESTATE->m_PlayMode != PLAY_MODE_BATTLE &&
-      GAMESTATE->m_PlayMode != PLAY_MODE_RAVE) {
+  if (GAMESTATE->play_mode_ != PLAY_MODE_BATTLE &&
+      GAMESTATE->play_mode_ != PLAY_MODE_RAVE) {
     return;
   }
 
-  m_sprAttack.SetDiffuseAlpha(0);  // invisible
-  this->AddChild(&m_sprAttack);
+  spr_attack_.SetDiffuseAlpha(0);  // invisible
+  this->AddChild(&spr_attack_);
 }
 
-void AttackDisplay::Init(const PlayerState* pPlayerState) {
-  m_pPlayerState = pPlayerState;
+void AttackDisplay::Init(const PlayerState* player_state) {
+  player_state_ = player_state;
 
   // TODO: Remove use of PlayerNumber.
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
-  m_sprAttack.SetName(ssprintf("TextP%d", pn + 1));
+  PlayerNumber pn = player_state_->player_number_;
+  spr_attack_.SetName(ssprintf("TextP%d", pn + 1));
 
-  if (GAMESTATE->m_PlayMode != PLAY_MODE_BATTLE &&
-      GAMESTATE->m_PlayMode != PLAY_MODE_RAVE) {
+  if (GAMESTATE->play_mode_ != PLAY_MODE_BATTLE &&
+      GAMESTATE->play_mode_ != PLAY_MODE_RAVE) {
     return;
   }
 
   std::set<std::string> attacks;
   for (int al = 0; al < NUM_ATTACK_LEVELS; al++) {
-    const Character* ch = GAMESTATE->m_pCurCharacters[pn];
+    const Character* ch = GAMESTATE->cur_characters_[pn];
     ASSERT(ch != nullptr);
-    const std::string* asAttacks = ch->m_sAttacks[al];
+    const std::string* as_attacks = ch->attacks_[al];
     for (int att = 0; att < NUM_ATTACKS_PER_LEVEL; ++att) {
-      attacks.insert(asAttacks[att]);
+      attacks.insert(as_attacks[att]);
     }
   }
 
@@ -67,31 +67,31 @@ void AttackDisplay::Init(const PlayerState* pPlayerState) {
       continue;
     }
 
-    m_TexturePreload.Load(path);
+    texture_preload_.Load(path);
   }
 }
 
-void AttackDisplay::Update(float fDelta) {
-  ActorFrame::Update(fDelta);
+void AttackDisplay::Update(float delta) {
+  ActorFrame::Update(delta);
 
-  if (GAMESTATE->m_PlayMode != PLAY_MODE_BATTLE &&
-      GAMESTATE->m_PlayMode != PLAY_MODE_RAVE) {
+  if (GAMESTATE->play_mode_ != PLAY_MODE_BATTLE &&
+      GAMESTATE->play_mode_ != PLAY_MODE_RAVE) {
     return;
   }
 
-  if (!m_pPlayerState->m_bAttackBeganThisUpdate) {
+  if (!player_state_->attack_began_this_update_) {
     return;
   }
   // don't handle this again
 
-  for (unsigned s = 0; s < m_pPlayerState->m_ActiveAttacks.size(); s++) {
-    const Attack& attack = m_pPlayerState->m_ActiveAttacks[s];
+  for (unsigned s = 0; s < player_state_->active_attacks_.size(); s++) {
+    const Attack& attack = player_state_->active_attacks_[s];
 
-    if (attack.fStartSecond >= 0) {
+    if (attack.start_second_ >= 0) {
       continue; /* hasn't started yet */
     }
 
-    if (attack.fSecsRemaining <= 0) {
+    if (attack.secs_remaining_ <= 0) {
       continue; /* ended already */
     }
 
@@ -99,27 +99,27 @@ void AttackDisplay::Update(float fDelta) {
       continue;
     }
 
-    SetAttack(attack.sModifiers);
+    SetAttack(attack.modifiers_);
     break;
   }
 }
 
-void AttackDisplay::SetAttack(const std::string& sText) {
+void AttackDisplay::SetAttack(const std::string& text) {
   const std::string path =
-      THEME->GetPathG("AttackDisplay", GetAttackPieceName(sText), true);
+      THEME->GetPathG("AttackDisplay", GetAttackPieceName(text), true);
   if (path == "") {
     return;
   }
 
-  m_sprAttack.SetDiffuseAlpha(1);
-  m_sprAttack.Load(path);
+  spr_attack_.SetDiffuseAlpha(1);
+  spr_attack_.Load(path);
 
   // TODO: Remove use of PlayerNumber.
-  PlayerNumber pn = m_pPlayerState->m_PlayerNumber;
+  PlayerNumber pn = player_state_->player_number_;
 
-  const std::string sName = ssprintf("%sP%i", sText.c_str(), pn + 1);
-  m_sprAttack.RunCommands(
-      THEME->GetMetricA("AttackDisplay", sName + "OnCommand"));
+  const std::string name = ssprintf("%sP%i", text.c_str(), pn + 1);
+  spr_attack_.RunCommands(
+      THEME->GetMetricA("AttackDisplay", name + "OnCommand"));
 }
 
 /*

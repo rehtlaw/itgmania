@@ -31,92 +31,104 @@
 #include "global.h"
 
 static const char* MusicWheelItemTypeNames[] = {
-    "Song", "SectionExpanded", "SectionCollapsed", "Roulette", "Course", "Sort",
-    "Mode", "Random",          "Portal",           "Custom",
+    "Song",
+    "ParentExpanded",
+    "ParentCollapsed",
+    "SectionExpanded",
+    "SectionCollapsed",
+    "Roulette",
+    "Course",
+    "Sort",
+    "Mode",
+    "Random",
+    "Portal",
+    "Custom",
 };
 XToString(MusicWheelItemType);
 
 MusicWheelItemData::MusicWheelItemData(
-    WheelItemDataType type, Song* pSong, std::string sSectionName,
-    Course* pCourse, Group* pGroup, RageColor color, int iSectionCount)
-    : WheelItemBaseData(type, sSectionName, color),
-      m_pCourse(pCourse),
-      m_pSong(pSong),
-      m_pGroup(pGroup),
-      m_Flags(WheelNotifyIcon::Flags()),
-      m_iSectionCount(iSectionCount),
-      m_sLabel(""),
-      m_pAction() {}
+    WheelItemDataType type, Song* song, std::string section_name,
+    Course* course, Group* group, RageColor color, int section_count,
+    std::string parent_section)
+    : WheelItemBaseData(type, section_name, color),
+      course_(course),
+      song_(song),
+      group_(group),
+      flags_(WheelNotifyIcon::Flags()),
+      section_count_(section_count),
+      parent_section_(parent_section),
+      label_(""),
+      action_() {}
 
-MusicWheelItem::MusicWheelItem(std::string sType) : WheelItemBase(sType) {
-  GRADES_SHOW_MACHINE.Load(sType, "GradesShowMachine");
+MusicWheelItem::MusicWheelItem(std::string type) : WheelItemBase(type) {
+  GRADES_SHOW_MACHINE.Load(type, "GradesShowMachine");
 
   FOREACH_ENUM(MusicWheelItemType, i) {
-    m_sprColorPart[i].Load(
-        THEME->GetPathG(sType, MusicWheelItemTypeToString(i) + " ColorPart"));
-    m_sprColorPart[i]->SetName(MusicWheelItemTypeToString(i) + "ColorPart");
-    ActorUtil::LoadAllCommands(m_sprColorPart[i], "MusicWheelItem");
-    this->AddChild(m_sprColorPart[i]);
+    spr_color_part_[i].Load(
+        THEME->GetPathG(type, MusicWheelItemTypeToString(i) + " ColorPart"));
+    spr_color_part_[i]->SetName(MusicWheelItemTypeToString(i) + "ColorPart");
+    ActorUtil::LoadAllCommands(spr_color_part_[i], "MusicWheelItem");
+    this->AddChild(spr_color_part_[i]);
 
-    m_sprNormalPart[i].Load(
-        THEME->GetPathG(sType, MusicWheelItemTypeToString(i) + " NormalPart"));
-    m_sprNormalPart[i]->SetName(MusicWheelItemTypeToString(i) + "NormalPart");
-    ActorUtil::LoadAllCommands(m_sprNormalPart[i], "MusicWheelItem");
-    this->AddChild(m_sprNormalPart[i]);
+    spr_normal_part_[i].Load(
+        THEME->GetPathG(type, MusicWheelItemTypeToString(i) + " NormalPart"));
+    spr_normal_part_[i]->SetName(MusicWheelItemTypeToString(i) + "NormalPart");
+    ActorUtil::LoadAllCommands(spr_normal_part_[i], "MusicWheelItem");
+    this->AddChild(spr_normal_part_[i]);
   }
 
-  m_TextBanner.SetName("SongName");
-  ActorUtil::LoadAllCommands(m_TextBanner, "MusicWheelItem");
-  m_TextBanner.Load("TextBanner");
-  ActorUtil::SetXY(m_TextBanner, "MusicWheelItem");
-  m_TextBanner.PlayCommand("On");
-  this->AddChild(&m_TextBanner);
+  text_banner_.SetName("SongName");
+  ActorUtil::LoadAllCommands(text_banner_, "MusicWheelItem");
+  text_banner_.Load("TextBanner");
+  ActorUtil::SetXY(text_banner_, "MusicWheelItem");
+  text_banner_.PlayCommand("On");
+  this->AddChild(&text_banner_);
 
   FOREACH_ENUM(MusicWheelItemType, i) {
-    m_sprOverPart[i].Load(
-        THEME->GetPathG(sType, MusicWheelItemTypeToString(i) + " OverPart"));
-    m_sprOverPart[i]->SetName(MusicWheelItemTypeToString(i) + "OverPart");
-    ActorUtil::LoadAllCommands(m_sprOverPart[i], "MusicWheelItem");
-    this->AddChild(m_sprOverPart[i]);
+    spr_over_part_[i].Load(
+        THEME->GetPathG(type, MusicWheelItemTypeToString(i) + " OverPart"));
+    spr_over_part_[i]->SetName(MusicWheelItemTypeToString(i) + "OverPart");
+    ActorUtil::LoadAllCommands(spr_over_part_[i], "MusicWheelItem");
+    this->AddChild(spr_over_part_[i]);
   }
 
   FOREACH_ENUM(MusicWheelItemType, i) {
-    m_pText[i] = nullptr;
+    text_[i] = nullptr;
 
     // Don't init text for Type_Song. It uses a TextBanner.
     if (i == MusicWheelItemType_Song) {
       continue;
     }
 
-    m_pText[i] = new BitmapText;
-    m_pText[i]->SetName(MusicWheelItemTypeToString(i));
-    ActorUtil::LoadAllCommands(m_pText[i], "MusicWheelItem");
-    m_pText[i]->LoadFromFont(
-        THEME->GetPathF(sType, MusicWheelItemTypeToString(i)));
-    ActorUtil::SetXY(m_pText[i], "MusicWheelItem");
-    m_pText[i]->PlayCommand("On");
-    this->AddChild(m_pText[i]);
+    text_[i] = new BitmapText;
+    text_[i]->SetName(MusicWheelItemTypeToString(i));
+    ActorUtil::LoadAllCommands(text_[i], "MusicWheelItem");
+    text_[i]->LoadFromFont(
+        THEME->GetPathF(type, MusicWheelItemTypeToString(i)));
+    ActorUtil::SetXY(text_[i], "MusicWheelItem");
+    text_[i]->PlayCommand("On");
+    this->AddChild(text_[i]);
   }
 
-  m_pTextSectionCount = new BitmapText;
-  m_pTextSectionCount->SetName("SectionCount");
-  ActorUtil::LoadAllCommands(m_pTextSectionCount, "MusicWheelItem");
-  m_pTextSectionCount->LoadFromFont(THEME->GetPathF(sType, "SectionCount"));
-  ActorUtil::SetXY(m_pTextSectionCount, "MusicWheelItem");
-  m_pTextSectionCount->PlayCommand("On");
-  this->AddChild(m_pTextSectionCount);
+  text_section_count_ = new BitmapText;
+  text_section_count_->SetName("SectionCount");
+  ActorUtil::LoadAllCommands(text_section_count_, "MusicWheelItem");
+  text_section_count_->LoadFromFont(THEME->GetPathF(type, "SectionCount"));
+  ActorUtil::SetXY(text_section_count_, "MusicWheelItem");
+  text_section_count_->PlayCommand("On");
+  this->AddChild(text_section_count_);
 
-  m_WheelNotifyIcon.SetName("WheelNotifyIcon");
-  ActorUtil::LoadAllCommands(m_WheelNotifyIcon, "MusicWheelItem");
-  ActorUtil::SetXY(m_WheelNotifyIcon, "MusicWheelItem");
-  m_WheelNotifyIcon.PlayCommand("On");
-  this->AddChild(&m_WheelNotifyIcon);
+  wheel_notify_icon_.SetName("WheelNotifyIcon");
+  ActorUtil::LoadAllCommands(wheel_notify_icon_, "MusicWheelItem");
+  ActorUtil::SetXY(wheel_notify_icon_, "MusicWheelItem");
+  wheel_notify_icon_.PlayCommand("On");
+  this->AddChild(&wheel_notify_icon_);
 
   FOREACH_PlayerNumber(p) {
-    m_pGradeDisplay[p].Load(THEME->GetPathG(sType, "grades"));
-    m_pGradeDisplay[p]->SetName(ssprintf("GradeP%d", int(p + 1)));
-    this->AddChild(m_pGradeDisplay[p]);
-    LOAD_ALL_COMMANDS_AND_SET_XY(m_pGradeDisplay[p]);
+    grade_display_[p].Load(THEME->GetPathG(type, "grades"));
+    grade_display_[p]->SetName(ssprintf("GradeP%d", int(p + 1)));
+    this->AddChild(grade_display_[p]);
+    LOAD_ALL_COMMANDS_AND_SET_XY(grade_display_[p]);
   }
 
   this->SubscribeToMessage(Message_CurrentStepsP1Changed);
@@ -131,165 +143,185 @@ MusicWheelItem::MusicWheelItem(std::string sType) : WheelItemBase(sType) {
 MusicWheelItem::MusicWheelItem(const MusicWheelItem& cpy)
     : WheelItemBase(cpy),
       GRADES_SHOW_MACHINE(cpy.GRADES_SHOW_MACHINE),
-      m_TextBanner(cpy.m_TextBanner),
-      m_WheelNotifyIcon(cpy.m_WheelNotifyIcon) {
+      text_banner_(cpy.text_banner_),
+      wheel_notify_icon_(cpy.wheel_notify_icon_) {
   FOREACH_ENUM(MusicWheelItemType, i) {
-    m_sprColorPart[i] = cpy.m_sprColorPart[i];
-    this->AddChild(m_sprColorPart[i]);
+    spr_color_part_[i] = cpy.spr_color_part_[i];
+    this->AddChild(spr_color_part_[i]);
 
-    m_sprNormalPart[i] = cpy.m_sprNormalPart[i];
-    this->AddChild(m_sprNormalPart[i]);
+    spr_normal_part_[i] = cpy.spr_normal_part_[i];
+    this->AddChild(spr_normal_part_[i]);
   }
 
-  this->AddChild(&m_TextBanner);
+  this->AddChild(&text_banner_);
 
   FOREACH_ENUM(MusicWheelItemType, i) {
-    m_sprOverPart[i] = cpy.m_sprOverPart[i];
-    this->AddChild(m_sprOverPart[i]);
+    spr_over_part_[i] = cpy.spr_over_part_[i];
+    this->AddChild(spr_over_part_[i]);
   }
 
   FOREACH_ENUM(MusicWheelItemType, i) {
-    if (cpy.m_pText[i] == nullptr) {
-      m_pText[i] = nullptr;
+    if (cpy.text_[i] == nullptr) {
+      text_[i] = nullptr;
     } else {
-      m_pText[i] = new BitmapText(*cpy.m_pText[i]);
-      this->AddChild(m_pText[i]);
+      text_[i] = new BitmapText(*cpy.text_[i]);
+      this->AddChild(text_[i]);
     }
   }
 
-  m_pTextSectionCount = new BitmapText(*cpy.m_pTextSectionCount);
-  this->AddChild(m_pTextSectionCount);
+  text_section_count_ = new BitmapText(*cpy.text_section_count_);
+  this->AddChild(text_section_count_);
 
-  this->AddChild(&m_WheelNotifyIcon);
+  this->AddChild(&wheel_notify_icon_);
 
   FOREACH_PlayerNumber(p) {
-    m_pGradeDisplay[p] = cpy.m_pGradeDisplay[p];
-    this->AddChild(m_pGradeDisplay[p]);
+    grade_display_[p] = cpy.grade_display_[p];
+    this->AddChild(grade_display_[p]);
   }
 }
 
 MusicWheelItem::~MusicWheelItem() {
-  FOREACH_ENUM(MusicWheelItemType, i) { RageUtil::SafeDelete(m_pText[i]); }
-  delete m_pTextSectionCount;
+  FOREACH_ENUM(MusicWheelItemType, i) { RageUtil::SafeDelete(text_[i]); }
+  delete text_section_count_;
 }
 
 void MusicWheelItem::LoadFromWheelItemData(
-    const WheelItemBaseData* pData, int iIndex, bool bHasFocus,
-    int iDrawIndex) {
-  WheelItemBase::LoadFromWheelItemData(pData, iIndex, bHasFocus, iDrawIndex);
+    const WheelItemBaseData* data, int index, int draw_index) {
+  WheelItemBase::LoadFromWheelItemData(data, index, draw_index);
 
-  const MusicWheelItemData* pWID =
-      dynamic_cast<const MusicWheelItemData*>(pData);
+  const MusicWheelItemData* wid = dynamic_cast<const MusicWheelItemData*>(data);
 
   // hide all
   FOREACH_ENUM(MusicWheelItemType, i) {
-    m_sprColorPart[i]->SetVisible(false);
-    m_sprNormalPart[i]->SetVisible(false);
-    m_sprOverPart[i]->SetVisible(false);
+    spr_color_part_[i]->SetVisible(false);
+    spr_normal_part_[i]->SetVisible(false);
+    spr_over_part_[i]->SetVisible(false);
   }
-  m_TextBanner.SetVisible(false);
+  text_banner_.SetVisible(false);
   FOREACH_ENUM(MusicWheelItemType, i)
-  if (m_pText[i]) {
-    m_pText[i]->SetVisible(false);
+  if (text_[i]) {
+    text_[i]->SetVisible(false);
   }
-  m_pTextSectionCount->SetVisible(false);
-  m_WheelNotifyIcon.SetVisible(false);
-  FOREACH_PlayerNumber(p) m_pGradeDisplay[p]->SetVisible(false);
+  text_section_count_->SetVisible(false);
+  wheel_notify_icon_.SetVisible(false);
+  FOREACH_PlayerNumber(p) grade_display_[p]->SetVisible(false);
 
   // Fill these in below
-  std::string sDisplayName, sTranslitName;
+  std::string display_name, translit_name;
   MusicWheelItemType type = MusicWheelItemType_Invalid;
+  const bool is_child_section =
+      wid->type_ == WheelItemDataType_Section && !wid->parent_section_.empty();
 
-  switch (pWID->m_Type) {
-    DEFAULT_FAIL(pWID->m_Type);
+  switch (wid->type_) {
+    DEFAULT_FAIL(wid->type_);
     case WheelItemDataType_Song:
       type = MusicWheelItemType_Song;
 
-      m_TextBanner.SetFromSong(pWID->m_pSong);
+      text_banner_.SetFromSong(wid->song_);
       // We can do this manually if we wanted... maybe have a metric for
       // overrides? -aj
-      m_TextBanner.SetDiffuse(pWID->m_color);
-      m_TextBanner.SetVisible(true);
+      text_banner_.SetDiffuse(wid->color_);
+      text_banner_.SetVisible(true);
 
-      m_WheelNotifyIcon.SetFlags(pWID->m_Flags);
-      m_WheelNotifyIcon.SetVisible(true);
+      wheel_notify_icon_.SetFlags(wid->flags_);
+      wheel_notify_icon_.SetVisible(true);
       RefreshGrades();
       break;
-    case WheelItemDataType_Section: {
-      if (pWID->m_pGroup == nullptr) {
-        sDisplayName = SONGMAN->ShortenGroupName(pWID->m_sText);
+    case WheelItemDataType_ParentSection: {
+      display_name = SONGMAN->ShortenSeriesName(
+          wid->label_.empty() ? wid->text_ : wid->label_);
+      translit_name = display_name;
+      if (GAMESTATE->expanded_parent_section_name_ == wid->text_) {
+        type = MusicWheelItemType_ParentExpanded;
       } else {
-        if (pWID->m_pGroup->GetSeries().empty()) {
-          sDisplayName =
-              SONGMAN->ShortenGroupName(pWID->m_pGroup->GetDisplayTitle());
-          sTranslitName =
-              SONGMAN->ShortenGroupName(pWID->m_pGroup->GetTranslitTitle());
-        } else {
-          // This will eventually do something different when we eventually
-          // implement nested folders for now, use the same behavior.
-          sDisplayName =
-              SONGMAN->ShortenGroupName(pWID->m_pGroup->GetDisplayTitle());
-          sTranslitName =
-              SONGMAN->ShortenGroupName(pWID->m_pGroup->GetTranslitTitle());
-        }
+        type = MusicWheelItemType_ParentCollapsed;
       }
-      if (GAMESTATE->sExpandedSectionName == pWID->m_sText) {
+      text_section_count_->SetText(ssprintf("%d", wid->section_count_));
+      text_section_count_->SetVisible(true);
+    } break;
+    case WheelItemDataType_Section: {
+      if (wid->group_ == nullptr) {
+        display_name = SONGMAN->ShortenGroupName(wid->text_);
+      } else {
+        display_name =
+            SONGMAN->ShortenGroupName(wid->group_->GetDisplayTitle());
+        translit_name =
+            SONGMAN->ShortenGroupName(wid->group_->GetTranslitTitle());
+      }
+      if (GAMESTATE->expanded_section_name_ == wid->text_) {
         type = MusicWheelItemType_SectionExpanded;
       } else {
         type = MusicWheelItemType_SectionCollapsed;
       }
 
-      m_pTextSectionCount->SetText(ssprintf("%d", pWID->m_iSectionCount));
-      m_pTextSectionCount->SetVisible(true);
+      text_section_count_->SetText(ssprintf("%d", wid->section_count_));
+      text_section_count_->SetVisible(true);
     } break;
     case WheelItemDataType_Course:
-      sDisplayName = pWID->m_pCourse->GetDisplayFullTitle();
-      sTranslitName = pWID->m_pCourse->GetTranslitFullTitle();
+      display_name = wid->course_->GetDisplayFullTitle();
+      translit_name = wid->course_->GetTranslitFullTitle();
       type = MusicWheelItemType_Course;
-      m_WheelNotifyIcon.SetFlags(pWID->m_Flags);
-      m_WheelNotifyIcon.SetVisible(true);
+      wheel_notify_icon_.SetFlags(wid->flags_);
+      wheel_notify_icon_.SetVisible(true);
       break;
     case WheelItemDataType_Sort:
-      sDisplayName = pWID->m_sLabel;
+      display_name = wid->label_;
       // hack to get mode items working. -freem
-      if (pWID->m_pAction->m_pm != PlayMode_Invalid) {
+      if (wid->action_->pm_ != PlayMode_Invalid) {
         type = MusicWheelItemType_Mode;
       } else {
         type = MusicWheelItemType_Sort;
       }
       break;
     case WheelItemDataType_Roulette:
-      sDisplayName = THEME->GetString("MusicWheel", "Roulette");
+      display_name = THEME->GetString("MusicWheel", "Roulette");
       type = MusicWheelItemType_Roulette;
       break;
     case WheelItemDataType_Random:
-      sDisplayName = THEME->GetString("MusicWheel", "Random");
+      display_name = THEME->GetString("MusicWheel", "Random");
       type = MusicWheelItemType_Random;
       break;
     case WheelItemDataType_Portal:
-      sDisplayName = THEME->GetString("MusicWheel", "Portal");
+      display_name = THEME->GetString("MusicWheel", "Portal");
       type = MusicWheelItemType_Portal;
       break;
     case WheelItemDataType_Custom:
-      sDisplayName = pWID->m_sLabel;
+      display_name = wid->label_;
       type = MusicWheelItemType_Custom;
       break;
   }
 
-  m_sprColorPart[type]->SetVisible(true);
-  m_sprColorPart[type]->SetDiffuse(pWID->m_color);
-  m_sprNormalPart[type]->SetVisible(true);
-  m_sprOverPart[type]->SetVisible(true);
-  BitmapText* bt = m_pText[type];
+  spr_color_part_[type]->SetVisible(true);
+  spr_color_part_[type]->SetDiffuse(wid->color_);
+  spr_normal_part_[type]->SetVisible(true);
+  spr_over_part_[type]->SetVisible(true);
+  BitmapText* bt = text_[type];
   if (bt) {
-    bt->SetText(sDisplayName, sTranslitName);
-    bt->SetDiffuse(pWID->m_color);
+    bt->SetText(display_name, translit_name);
+    bt->SetDiffuse(wid->color_);
     bt->SetVisible(true);
+    if (is_child_section) {
+      bt->SetX(THEME->GetMetricF("MusicWheelItem", "ChildSectionX"));
+      bt->SetY(THEME->GetMetricF("MusicWheelItem", "ChildSectionY"));
+    } else {
+      ActorUtil::SetXY(*bt, "MusicWheelItem");
+    }
+  }
+
+  if (text_section_count_) {
+    if (is_child_section) {
+      text_section_count_->SetX(
+          THEME->GetMetricF("MusicWheelItem", "ChildSectionCountX"));
+      text_section_count_->SetY(
+          THEME->GetMetricF("MusicWheelItem", "ChildSectionCountY"));
+    } else {
+      ActorUtil::SetXY(*text_section_count_, "MusicWheelItem");
+    }
   }
 
   FOREACH_ENUM(MusicWheelItemType, i) {
-    if (m_sprColorPart[i]->GetVisible()) {
-      SetGrayBar(m_sprColorPart[i]);
+    if (spr_color_part_[i]->GetVisible()) {
+      SetGrayBar(spr_color_part_[i]);
       break;
     }
   }
@@ -297,15 +329,17 @@ void MusicWheelItem::LoadFromWheelItemData(
   // Call "Set" so that elements like TextBanner react to the change in song.
   {
     Message msg("Set");
-    msg.SetParam("Song", pWID->m_pSong);
-    msg.SetParam("Course", pWID->m_pCourse);
-    msg.SetParam("Index", iIndex);
-    msg.SetParam("HasFocus", bHasFocus);
-    msg.SetParam("Text", pWID->m_sText);
-    msg.SetParam("DrawIndex", iDrawIndex);
+    msg.SetParam("Song", wid->song_);
+    msg.SetParam("Course", wid->course_);
+    msg.SetParam("Index", index);
+    msg.SetParam("Text", wid->text_);
+    msg.SetParam("DrawIndex", draw_index);
     msg.SetParam("Type", MusicWheelItemTypeToString(type));
-    msg.SetParam("Color", pWID->m_color);
-    msg.SetParam("Label", pWID->m_sLabel);
+    msg.SetParam("Color", wid->color_);
+    msg.SetParam("Label", wid->label_);
+    msg.SetParam("ParentSection", wid->parent_section_);
+    msg.SetParam(
+        "IsParentSection", wid->type_ == WheelItemDataType_ParentSection);
 
     this->HandleMessage(msg);
   }
@@ -315,26 +349,26 @@ void MusicWheelItem::RefreshGrades() {
   if (!IsLoaded()) {
     return;
   }
-  const MusicWheelItemData* pWID =
-      dynamic_cast<const MusicWheelItemData*>(m_pData);
+  const MusicWheelItemData* wid =
+      dynamic_cast<const MusicWheelItemData*>(data_);
 
-  if (pWID == nullptr) {
+  if (wid == nullptr) {
     return;  // LoadFromWheelItemData() hasn't been called yet.
   }
   FOREACH_HumanPlayer(p) {
-    m_pGradeDisplay[p]->SetVisible(false);
+    grade_display_[p]->SetVisible(false);
 
-    if (pWID->m_pSong == nullptr && pWID->m_pCourse == nullptr) {
+    if (wid->song_ == nullptr && wid->course_ == nullptr) {
       continue;
     }
 
     Difficulty dc;
-    if (GAMESTATE->m_pCurSteps[p]) {
-      dc = GAMESTATE->m_pCurSteps[p]->GetDifficulty();
-    } else if (GAMESTATE->m_pCurTrail[p]) {
-      dc = GAMESTATE->m_pCurTrail[p]->m_CourseDifficulty;
+    if (GAMESTATE->cur_steps_[p]) {
+      dc = GAMESTATE->cur_steps_[p]->GetDifficulty();
+    } else if (GAMESTATE->cur_trail_[p]) {
+      dc = GAMESTATE->cur_trail_[p]->course_difficulty_;
     } else {
-      dc = GAMESTATE->m_PreferredDifficulty[p];
+      dc = GAMESTATE->preferred_difficulty_[p];
     }
 
     ProfileSlot ps;
@@ -347,46 +381,45 @@ void MusicWheelItem::RefreshGrades() {
     }
 
     StepsType st;
-    if (GAMESTATE->m_pCurSteps[p]) {
-      st = GAMESTATE->m_pCurSteps[p]->m_StepsType;
-    } else if (GAMESTATE->m_pCurTrail[p]) {
-      st = GAMESTATE->m_pCurTrail[p]->m_StepsType;
+    if (GAMESTATE->cur_steps_[p]) {
+      st = GAMESTATE->cur_steps_[p]->steps_type_;
+    } else if (GAMESTATE->cur_trail_[p]) {
+      st = GAMESTATE->cur_trail_[p]->steps_type_;
     } else {
-      st = GAMESTATE->GetCurrentStyle(PLAYER_INVALID)->m_StepsType;
+      st = GAMESTATE->GetCurrentStyle(PLAYER_INVALID)->steps_type_;
     }
 
-    m_pGradeDisplay[p]->SetVisible(true);
+    grade_display_[p]->SetVisible(true);
 
-    Profile* pProfile = PROFILEMAN->GetProfile(ps);
+    Profile* profile = PROFILEMAN->GetProfile(ps);
 
-    HighScoreList* pHSL = nullptr;
+    HighScoreList* hsl = nullptr;
     if (PROFILEMAN->IsPersistentProfile(ps) && dc != Difficulty_Invalid) {
-      if (pWID->m_pSong) {
-        const Steps* pSteps =
-            SongUtil::GetStepsByDifficulty(pWID->m_pSong, st, dc);
-        if (pSteps != nullptr) {
-          pHSL = &pProfile->GetStepsHighScoreList(pWID->m_pSong, pSteps);
+      if (wid->song_) {
+        const Steps* steps = SongUtil::GetStepsByDifficulty(wid->song_, st, dc);
+        if (steps != nullptr) {
+          hsl = &profile->GetStepsHighScoreList(wid->song_, steps);
         }
-      } else if (pWID->m_pCourse) {
-        const Trail* pTrail = pWID->m_pCourse->GetTrail(st, dc);
-        if (pTrail != nullptr) {
-          pHSL = &pProfile->GetCourseHighScoreList(pWID->m_pCourse, pTrail);
+      } else if (wid->course_) {
+        const Trail* trail = wid->course_->GetTrail(st, dc);
+        if (trail != nullptr) {
+          hsl = &profile->GetCourseHighScoreList(wid->course_, trail);
         }
       }
     }
 
     Message msg("SetGrade");
     msg.SetParam("PlayerNumber", p);
-    if (pHSL) {
-      msg.SetParam("Grade", pHSL->HighGrade);
-      msg.SetParam("NumTimesPlayed", pHSL->GetNumTimesPlayed());
+    if (hsl) {
+      msg.SetParam("Grade", hsl->high_grade_);
+      msg.SetParam("NumTimesPlayed", hsl->GetNumTimesPlayed());
 
       // Until we get a Grade for quints (need W0 support), send back the entire
       // HighScoreList so we can determine if a player has a quint or not.
       // TODO: Remove this once we have W0 support.
-      msg.SetParam("HighScoreList", pHSL);
+      msg.SetParam("HighScoreList", hsl);
     }
-    m_pGradeDisplay[p]->HandleMessage(msg);
+    grade_display_[p]->HandleMessage(msg);
   }
 }
 
@@ -401,27 +434,34 @@ void MusicWheelItem::HandleMessage(const Message& msg) {
       msg == Message_PreferredDifficultyP1Changed ||
       msg == Message_PreferredDifficultyP2Changed ||
       msg == Message_PlayerProfileSet) {
-    const MusicWheelItemData* pWID =
-        dynamic_cast<const MusicWheelItemData*>(m_pData);
+    const MusicWheelItemData* wid =
+        dynamic_cast<const MusicWheelItemData*>(data_);
     MusicWheelItemType type = MusicWheelItemType_Invalid;
 
-    switch (pWID->m_Type) {
-      DEFAULT_FAIL(pWID->m_Type);
+    switch (wid->type_) {
+      DEFAULT_FAIL(wid->type_);
       case WheelItemDataType_Song:
         type = MusicWheelItemType_Song;
         break;
       case WheelItemDataType_Section:
-        if (GAMESTATE->sExpandedSectionName == pWID->m_sText) {
+        if (GAMESTATE->expanded_section_name_ == wid->text_) {
           type = MusicWheelItemType_SectionExpanded;
         } else {
           type = MusicWheelItemType_SectionCollapsed;
+        }
+        break;
+      case WheelItemDataType_ParentSection:
+        if (GAMESTATE->expanded_parent_section_name_ == wid->text_) {
+          type = MusicWheelItemType_ParentExpanded;
+        } else {
+          type = MusicWheelItemType_ParentCollapsed;
         }
         break;
       case WheelItemDataType_Course:
         type = MusicWheelItemType_Course;
         break;
       case WheelItemDataType_Sort:
-        if (pWID->m_pAction->m_pm != PlayMode_Invalid) {
+        if (wid->action_->pm_ != PlayMode_Invalid) {
           type = MusicWheelItemType_Mode;
         } else {
           type = MusicWheelItemType_Sort;
@@ -441,14 +481,17 @@ void MusicWheelItem::HandleMessage(const Message& msg) {
         break;
     }
 
-    Message setMsg("Set");
-    setMsg.SetParam("Song", pWID->m_pSong);
-    setMsg.SetParam("Course", pWID->m_pCourse);
-    setMsg.SetParam("Text", pWID->m_sText);
-    setMsg.SetParam("Type", MusicWheelItemTypeToString(type));
-    setMsg.SetParam("Color", pWID->m_color);
-    setMsg.SetParam("Label", pWID->m_sLabel);
-    this->HandleMessage(setMsg);
+    Message set_msg("Set");
+    set_msg.SetParam("Song", wid->song_);
+    set_msg.SetParam("Course", wid->course_);
+    set_msg.SetParam("Text", wid->text_);
+    set_msg.SetParam("Type", MusicWheelItemTypeToString(type));
+    set_msg.SetParam("Color", wid->color_);
+    set_msg.SetParam("Label", wid->label_);
+    set_msg.SetParam("ParentSection", wid->parent_section_);
+    set_msg.SetParam(
+        "IsParentSection", wid->type_ == WheelItemDataType_ParentSection);
+    this->HandleMessage(set_msg);
 
     RefreshGrades();
   }

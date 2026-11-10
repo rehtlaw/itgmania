@@ -10,13 +10,13 @@ class InputHandler_SextetStream : public InputHandler {
  public:
   InputHandler_SextetStream();
   ~InputHandler_SextetStream();
-  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& vDevicesOut);
+  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& devices_out);
 
  public:
   class Impl;
 
  protected:
-  Impl* _impl;
+  Impl* impl_;
 };
 
 // Note: InputHandler_SextetStreamFromFile uses blocking I/O. For the

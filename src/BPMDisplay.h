@@ -27,28 +27,28 @@ class BPMDisplay : public BitmapText {
    * @brief Update the display as required.
    * @param fDeltaTime the changed time.
    */
-  virtual void Update(float fDeltaTime);
-  void LoadFromNode(const XNode* pNode);
+  virtual void Update(float delta_time);
+  void LoadFromNode(const XNode* node);
   /**
    * @brief Use the BPM[s] from a song.
    * @param pSong the song in question.
    */
-  void SetBpmFromSong(const Song* pSong);
+  void SetBpmFromSong(const Song* song);
   /**
    * @brief Use the BPM[s] from a steps.
    * @param pSteps the steps in question.
    */
-  void SetBpmFromSteps(const Steps* pSteps);
+  void SetBpmFromSteps(const Steps* steps);
   /**
    * @brief Use the BPM[s] from a course.
    * @param pCourse the course in question.
    */
-  void SetBpmFromCourse(const Course* pCourse);
+  void SetBpmFromCourse(const Course* course);
   /**
    * @brief Use a specified, constant BPM.
    * @param fBPM the constant BPM.
    */
-  void SetConstantBpm(float fBPM);
+  void SetConstantBpm(float bpm);
   /**
    * @brief Have the BPMDisplay cycle between various BPMs.
    */
@@ -108,16 +108,16 @@ class BPMDisplay : public BitmapText {
   ThemeMetric<std::string> BPM_FORMAT_STRING;
 
   /** @brief The lowest valued BPM. */
-  float m_fBPMFrom;
+  float bpm_from_;
   /** @brief The highest valued BPM. */
-  float m_fBPMTo;
+  float bpm_to_;
   /** @brief The current BPM index used. */
-  int m_iCurrentBPM;
+  int current_bpm_;
   /** @brief The list of BPMs. */
-  std::vector<float> m_BPMS;
-  float m_fPercentInState;
+  std::vector<float> bpms_;
+  float percent_in_state_;
   /** @brief How long it takes to cycle the various BPMs. */
-  float m_fCycleTime;
+  float cycle_time_;
 };
 
 #endif

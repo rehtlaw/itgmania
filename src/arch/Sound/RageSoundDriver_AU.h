@@ -16,7 +16,7 @@ class RageSoundDriver_AU : public RageSoundDriver {
   std::string Init();
   ~RageSoundDriver_AU();
   float GetPlayLatency() const;
-  int GetSampleRate() const { return m_iSampleRate; }
+  int GetSampleRate() const { return sample_rate_; }
   int64_t GetPosition() const;
 
  protected:
@@ -24,20 +24,20 @@ class RageSoundDriver_AU : public RageSoundDriver {
 
  private:
   static OSStatus Render(
-      void* inRefCon, AudioUnitRenderActionFlags* ioActionFlags,
-      const AudioTimeStamp* inTimeStamp, UInt32 inBusNumber,
-      UInt32 inNumberFrames, AudioBufferList* ioData);
+      void* in_ref_con, AudioUnitRenderActionFlags* io_action_flags,
+      const AudioTimeStamp* in_time_stamp, UInt32 in_bus_number,
+      UInt32 in_number_frames, AudioBufferList* io_data);
   static void NameHALThread(
-      CFRunLoopObserverRef, CFRunLoopActivity activity, void* inRefCon);
+      CFRunLoopObserverRef, CFRunLoopActivity activity, void* in_ref_con);
 
-  double m_TimeScale;
-  AudioUnit m_OutputUnit;
-  int m_iSampleRate;
-  bool m_bDone;
-  bool m_bStarted;
-  RageThreadRegister* m_pIOThread;
-  RageThreadRegister* m_pNotificationThread;
-  RageSemaphore m_Semaphore;
+  double time_scale_;
+  AudioUnit output_unit_;
+  int sample_rate_;
+  bool done_;
+  bool started_;
+  RageThreadRegister* io_thread_;
+  RageThreadRegister* notification_thread_;
+  RageSemaphore semaphore_;
 };
 
 #endif

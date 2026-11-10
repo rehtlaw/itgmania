@@ -21,23 +21,23 @@
 static Preference<bool> g_bRateModPreservesPitch("RateModPreservesPitch", true);
 
 RageSoundReader_PitchChange::RageSoundReader_PitchChange(
-    RageSoundReader* pSource)
+    RageSoundReader* source)
     : RageSoundReader_Filter(nullptr) {
-  bool bPreservePitch = g_bRateModPreservesPitch.Get();
+  bool preserve_pitch = g_bRateModPreservesPitch.Get();
 
-  m_pSpeedChange = new RageSoundReader_SpeedChange(pSource);
-  if (bPreservePitch) {
-    m_pResample = new RageSoundReader_Resample_Good(
-        m_pSpeedChange, m_pSpeedChange->GetSampleRate());
+  speed_change_ = new RageSoundReader_SpeedChange(source);
+  if (preserve_pitch) {
+    resample_ = new RageSoundReader_Resample_Good(
+        speed_change_, speed_change_->GetSampleRate());
   } else {
-    m_pResample =
-        new RageSoundReader_Resample_Good(pSource, pSource->GetSampleRate());
+    resample_ =
+        new RageSoundReader_Resample_Good(source, source->GetSampleRate());
   }
-  m_pSource = m_pResample;
-  m_fSpeedRatio = 1.0f;
-  m_fPitchRatio = 1.0f;
-  m_fLastSetSpeedRatio = m_fSpeedRatio;
-  m_fLastSetPitchRatio = m_fPitchRatio;
+  source_ = resample_;
+  speed_ratio_ = 1.0f;
+  pitch_ratio_ = 1.0f;
+  last_set_speed_ratio_ = speed_ratio_;
+  last_set_pitch_ratio_ = pitch_ratio_;
 }
 
 RageSoundReader_PitchChange::RageSoundReader_PitchChange(
@@ -46,25 +46,25 @@ RageSoundReader_PitchChange::RageSoundReader_PitchChange(
   /* The source tree has already been copied.  Our source is m_pResample; its
    * source is m_pSpeedChange (and its source is a copy of the pSource we were
    * initialized with). */
-  m_pResample = dynamic_cast<RageSoundReader_Resample_Good*>(&*m_pSource);
-  m_pSpeedChange =
-      dynamic_cast<RageSoundReader_SpeedChange*>(m_pResample->GetSource());
-  m_fSpeedRatio = cpy.m_fSpeedRatio;
-  m_fPitchRatio = cpy.m_fPitchRatio;
-  m_fLastSetSpeedRatio = cpy.m_fLastSetSpeedRatio;
-  m_fLastSetPitchRatio = cpy.m_fLastSetPitchRatio;
+  resample_ = dynamic_cast<RageSoundReader_Resample_Good*>(&*source_);
+  speed_change_ =
+      dynamic_cast<RageSoundReader_SpeedChange*>(resample_->GetSource());
+  speed_ratio_ = cpy.speed_ratio_;
+  pitch_ratio_ = cpy.pitch_ratio_;
+  last_set_speed_ratio_ = cpy.last_set_speed_ratio_;
+  last_set_pitch_ratio_ = cpy.last_set_pitch_ratio_;
 }
 
-int RageSoundReader_PitchChange::Read(float* pBuf, int iFrames) {
+int RageSoundReader_PitchChange::Read(float* buf, int frames) {
   /* m_pSpeedChange->NextReadWillStep is true if speed changes will be applied
    * immediately on the next Read().  When this is true, apply the ratio to the
    * resampler and the speed changer simultaneously, so they take effect as
    * closely together as possible. */
-  bool bPreservePitch = g_bRateModPreservesPitch.Get();
-  if ((!bPreservePitch) || ((m_fLastSetSpeedRatio != m_fSpeedRatio ||
-                             m_fLastSetPitchRatio != m_fPitchRatio) &&
-                            m_pSpeedChange->NextReadWillStep())) {
-    float fRate = GetStreamToSourceRatio();
+  bool preserve_pitch = g_bRateModPreservesPitch.Get();
+  if ((!preserve_pitch) || ((last_set_speed_ratio_ != speed_ratio_ ||
+                             last_set_pitch_ratio_ != pitch_ratio_) &&
+                            speed_change_->NextReadWillStep())) {
+    float rate = GetStreamToSourceRatio();
 
     /* This is the simple way: */
     // m_pResample->SetRate( m_fPitchRatio );
@@ -74,46 +74,46 @@ int RageSoundReader_PitchChange::Read(float* pBuf, int iFrames) {
      * point math, and the actual ratio will be slightly different than what
      * we tell it to use.  The actual ratio used is fActualPitchRatio. */
 
-    if (bPreservePitch) {
-      m_pResample->SetRate(m_fPitchRatio);
-      float fActualPitchRatio = m_pResample->GetRate();
-      float fRequestedSpeedRatio = m_fSpeedRatio / fActualPitchRatio;
-      m_pSpeedChange->SetSpeedRatio(fRequestedSpeedRatio);
-      m_fLastSetPitchRatio = m_fPitchRatio;
-      m_fLastSetSpeedRatio = m_fSpeedRatio;
+    if (preserve_pitch) {
+      resample_->SetRate(pitch_ratio_);
+      float actual_pitch_ratio = resample_->GetRate();
+      float requested_speed_ratio = speed_ratio_ / actual_pitch_ratio;
+      speed_change_->SetSpeedRatio(requested_speed_ratio);
+      last_set_pitch_ratio_ = pitch_ratio_;
+      last_set_speed_ratio_ = speed_ratio_;
     } else {
-      m_pResample->SetRate(m_fSpeedRatio);
-      m_fLastSetSpeedRatio = m_fSpeedRatio;
+      resample_->SetRate(speed_ratio_);
+      last_set_speed_ratio_ = speed_ratio_;
     }
 
     /* If we just applied a new speed and it caused the ratio to change, return
      * no data, so the caller can see the new ratio. */
-    if (fRate != GetStreamToSourceRatio()) {
+    if (rate != GetStreamToSourceRatio()) {
       return 0;
     }
   }
 
-  return RageSoundReader_Filter::Read(pBuf, iFrames);
+  return RageSoundReader_Filter::Read(buf, frames);
 }
 
 bool RageSoundReader_PitchChange::SetProperty(
-    const std::string& sProperty, float fValue) {
-  if (sProperty == "Rate") {
+    const std::string& property, float value) {
+  if (property == "Rate") {
     /* Don't propagate this.  m_pResample will take it, but it's under
      * our control. */
     return false;
   }
-  if (sProperty == "Speed") {
-    SetSpeedRatio(fValue);
+  if (property == "Speed") {
+    SetSpeedRatio(value);
     return true;
   }
 
-  if (sProperty == "Pitch") {
-    SetPitchRatio(fValue);
+  if (property == "Pitch") {
+    SetPitchRatio(value);
     return true;
   }
 
-  return RageSoundReader_Filter::SetProperty(sProperty, fValue);
+  return RageSoundReader_Filter::SetProperty(property, value);
 }
 
 /*

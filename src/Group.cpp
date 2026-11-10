@@ -7,6 +7,8 @@
 
 #include "IniFile.h"
 #include "PrefsManager.h"
+#include "Profile.h"
+#include "ProfileManager.h"
 #include "RageFileManager.h"
 #include "RageLog.h"
 #include "RageUtil.h"
@@ -20,44 +22,47 @@
  * being developed.
  */
 const std::string INI_FILE = "Pack.ini";
-const int INI_VERSION = 1;
 
-Group::Group() {
-  m_sDisplayTitle = "";
-  m_sSortTitle = "";
-  m_sPath = "";
-  m_sGroupName = "";
-  m_sTranslitTitle = "";
-  m_sSeries = "";
-  m_fSyncOffset = 0.0f;
-  m_bHasPackIni = false;
-  m_iYearReleased = 0;
-  m_sBannerPath = "";
+static std::string GetInternalGroupName(
+    ProfileSlot prof_slot, std::string group_name) {
+  if (prof_slot == ProfileSlot_Invalid) {
+    return group_name;
+  }
+
+  Profile* prof = PROFILEMAN->GetProfile(prof_slot);
+  // root Songs folder
+  if (group_name == "") {
+    return prof->GetCustomSongsGroupNamePrefix();
+  }
+
+  return prof->GetCustomSongsGroupNamePrefix() + " - " + group_name;
 }
 
 Group::Group(
-    const std::string& sDir, const std::string& sGroupDirName,
-    bool bFromProfile) {
-  if (sDir.empty() || sGroupDirName.empty()) {
+    const std::string& dir, const std::string& group_dir_name,
+    ProfileSlot prof_slot) {
+  /* groupDirName empty for root songs on profile */
+  if (dir.empty() ||
+      (group_dir_name.empty() && prof_slot == ProfileSlot_Invalid)) {
     LOG->Warn("Group::Group: Empty directory or group name provided.");
     return;
   }
 
-  std::string sPackIniPath;
-  if (bFromProfile) {
-    sPackIniPath = sDir + "/" + INI_FILE;
-    m_sPath = sDir;
-    m_sGroupName = sDir.substr(1, sDir.find('/', 1) - 1);
-    m_sDisplayTitle = sGroupDirName;
+  std::string pack_ini_path;
+  // songs from profile
+  if (prof_slot != ProfileSlot_Invalid) {
+    pack_ini_path = dir + "/" + INI_FILE;
+    path_ = dir;
+    group_name_ = GetInternalGroupName(prof_slot, group_dir_name);
   } else {
-    sPackIniPath = sDir + sGroupDirName + "/" + INI_FILE;
-    m_sPath = sDir + sGroupDirName;
-    m_sGroupName = Basename(sGroupDirName);
-    m_sDisplayTitle = m_sGroupName;
+    pack_ini_path = dir + group_dir_name + "/" + INI_FILE;
+    path_ = dir + group_dir_name;
+    group_name_ = Basename(group_dir_name);
   }
-  m_sSortTitle = m_sGroupName;
-  m_sTranslitTitle = m_sGroupName;
-  m_sSeries = "";
+  display_title_ = group_name_;
+  sort_title_ = group_name_;
+  translit_title_ = group_name_;
+  series_ = "";
   // The m_DefaultSyncOffset preference corresponds to what offset the user
   // would like to assume as a "default" for packs without a Pack.ini.
   //
@@ -66,87 +71,89 @@ Group::Group(
   //
   // We can start with that as our default value, and potentially update it
   // below.
-  m_fSyncOffset =
-      (PREFSMAN->m_DefaultSyncOffset == SyncOffset_NULL) ? 0.0f : -0.009f;
-  m_bHasPackIni = false;
-  m_iYearReleased = 0;
-  m_sBannerPath = "";
-  m_iVersion = INI_VERSION;
+  sync_offset_ =
+      (PREFSMAN->default_sync_offset_ == SyncOffset_NULL) ? 0.0f : -0.009f;
+  has_pack_ini_ = false;
+  year_released_ = 0;
+  banner_path_ = "";
+  series_banner_path_ = "";
 
-  if (FILEMAN->DoesFileExist(sPackIniPath)) {
+  if (FILEMAN->DoesFileExist(pack_ini_path)) {
     IniFile ini;
-    if (!ini.ReadFile(sPackIniPath)) {
+    if (!ini.ReadFile(pack_ini_path)) {
       LOG->Warn(
           "Group::Group: Failed to read Pack.ini file at '%s': %s",
-          sPackIniPath.c_str(), ini.GetError().c_str());
+          pack_ini_path.c_str(), ini.GetError().c_str());
       return;
     }
 
-    std::string sVersion = "";
-    ini.GetValue("Group", "Version", sVersion);
-    Trim(sVersion);
+    std::string version = "";
+    ini.GetValue("Group", "Version", version);
+    Trim(version);
 
     // Only read the Pack.ini if the version is set
     // Otherwise log a warning and use default Pack.ini values
-    if (!sVersion.empty()) {
-      m_bHasPackIni = true;
-      m_iVersion = StringToInt(sVersion);
+    if (!version.empty()) {
+      has_pack_ini_ = true;
 
       // Define a vector of key-value pairs to cleanly iterate
-      std::vector<std::pair<std::string, std::string&>> vPackfields = {
-          {"DisplayTitle", m_sDisplayTitle},
-          {"SortTitle", m_sSortTitle},
-          {"TranslitTitle", m_sTranslitTitle},
-          {"Series", m_sSeries},
-          {"Banner", m_sBannerPath}};
+      std::vector<std::pair<std::string, std::string&>> packfields = {
+          {"DisplayTitle", display_title_},
+          {"SortTitle", sort_title_},
+          {"TranslitTitle", translit_title_},
+          {"Series", series_},
+          {"Banner", banner_path_},
+          {"SeriesBanner", series_banner_path_}};
 
-      for (auto& [key, value] : vPackfields) {
+      for (auto& [key, value] : packfields) {
         ini.GetValue("Group", key, value);
         Trim(value);
 
         if (value.empty()) {
           if (key == "DisplayTitle" || key == "SortTitle") {
-            value = m_sGroupName;
+            value = group_name_;
           } else if (key == "TranslitTitle") {
-            value = m_sDisplayTitle;
+            value = display_title_;
           }
+        }
+
+        if (prof_slot != ProfileSlot_Invalid &&
+            (key == "DisplayTitle" || key == "SortTitle" ||
+             key == "TranslitTitle")) {
+          value = GetInternalGroupName(prof_slot, value);
         }
       }
 
-      std::string sValue = "";
-      ini.GetValue("Group", "SyncOffset", sValue);
-      Trim(sValue);
+      std::string s_value = "";
+      ini.GetValue("Group", "SyncOffset", s_value);
+      Trim(s_value);
       // If the Pack.ini is specified as SyncOffset=ITG (regardless of the
       // m_DefaultSyncOffset value, we need to always remove the 9ms ITG
       // bias.
       //
       // Otherwise, if SyncOffset=NULL, we don't need to do anything since
       // it's already NULL synced, which is what we shift everything to.
-      if (!sValue.empty()) {
-        if (sValue == "NULL") {
-          m_fSyncOffset = 0.0f;
-        } else if (sValue == "ITG") {
-          m_fSyncOffset = -0.009f;
+      if (!s_value.empty()) {
+        if (s_value == "NULL") {
+          sync_offset_ = 0.0f;
+        } else if (s_value == "ITG") {
+          sync_offset_ = -0.009f;
         } else {
           LOG->Warn(
               "Group::Group: Invalid SyncOffset value: %s in Pack.ini file "
               "\"%s\". Valid values are NULL and ITG. Using default value.",
-              sValue.c_str(), sPackIniPath.c_str());
+              s_value.c_str(), pack_ini_path.c_str());
         }
       }
 
-      ini.GetValue("Group", "Year", m_iYearReleased);
+      ini.GetValue("Group", "Year", year_released_);
     } else {
       LOG->Warn(
           "Group::Group: Pack.ini version not set in file \"%s\". Using "
           "default values.",
-          sPackIniPath.c_str());
+          pack_ini_path.c_str());
     }
   }
-}
-
-const std::vector<Song*>& Group::GetSongs() const {
-  return SONGMAN->GetSongs(m_sGroupName);
 }
 
 #include "LuaBinding.h"

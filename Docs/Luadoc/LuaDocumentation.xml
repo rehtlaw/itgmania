@@ -312,6 +312,9 @@ save yourself some time, copy this for undocumented things:
 	<Function name='GetTitleSafeV' theme='_fallback' return='float' arguments='float fPercent'>
 		[01 alias.lua]
 	</Function>
+	<Function name='GetUnixTime' return='int' arguments='' since='ITGmania 1.4.0'>
+		Returns the current Unix timestamp (seconds since January 1, 1970 00:00:00 UTC).
+	</Function>
 	<Function name='GetTotalItems' theme='_fallback' return='float' arguments='RadarValues radars'>
 		[04 Scoring.lua] "Retrieve the amount of taps/holds/rolls involved." Used in some scoring formulas.
 	</Function>
@@ -584,10 +587,10 @@ save yourself some time, copy this for undocumented things:
 		[02 Utilities.lua] Round a number.
 	</Function>
 	<Function name='RoutineSkinP1' theme='_fallback' return='string' arguments=''>
-		[03 Gameplay.lua] Returns the routine noteskin for player .
+		[03 Gameplay.lua] Returns the current noteskin for player 1 in routine mode.
 	</Function>
 	<Function name='RoutineSkinP2' theme='_fallback' return='string' arguments=''>
-		[03 Gameplay.lua] Returns the routine noteskin for player 2.
+		[03 Gameplay.lua] Returns the current noteskin for player 2 in routine mode.
 	</Function>
 	<Function name='Saturation' theme='_fallback' return='color' arguments='color c, float percent'>
 		[02 Colors.lua] Modifies the saturation of the specified color
@@ -2473,11 +2476,11 @@ Def.BitmapText{
 		Sets the values of the ComboGraph using the specified StageStats and PlayerStageStats.
 	</Function>
 </Class>
-<Class name='ControllerStateDisplay' grouping='Actor'>
-	<Function name='LoadGameController' return='void' arguments='string sType, GameController gc'>
+<Class name='ControllerStateDisplay' grouping='Actor' removed='ITGmania 1.4.0'>
+	<Function name='LoadGameController' return='void' arguments='string sType, GameController gc' removed='ITGmania 1.4.0'>
 		Loads the ControllerStateDisplay from the specified GameController.
 	</Function>
-	<Function name='LoadMultiPlayer' return='void' arguments='string sType, MultiPlayer mp'>
+	<Function name='LoadMultiPlayer' return='void' arguments='string sType, MultiPlayer mp' removed='ITGmania 1.4.0'>
 		Loads the ControllerStateDisplay from the specified MultiPlayer.
 	</Function>
 </Class>
@@ -2872,7 +2875,7 @@ Def.BitmapText{
 	<Function name='GetIndex' return='int' arguments=''>
 		Returns the index of this item.
 	</Function>
-	<Function name='GetMultiPlayer' return='MultiPlayer' arguments=''>
+	<Function name='GetMultiPlayer' return='MultiPlayer' arguments='' removed='ITGmania 1.4.0'>
 		Returns any MultiPlayer that may have been set.
 	</Function>
 	<Function name='GetName' return='string' arguments=''>
@@ -3114,6 +3117,9 @@ end
 	<Function name='GetExpandedSectionName' return='string' arguments=''>
 		Returns the name of the currently expanded section.
 	</Function>
+	<Function name='GetExpandedParentSectionName' return='string' arguments=''>
+		Returns the name of the parent of the currently expanded section.
+	</Function>
 	<Function name='GetGameSeed' return='int' arguments=''>
 		Return the random seed for the game.
 	</Function>
@@ -3136,13 +3142,13 @@ end
 	<Function name='GetMasterPlayerNumber' return='PlayerNumber' arguments=''>
 		Returns the master player number.
 	</Function>
-	<Function name='GetMultiplayer' return='bool' arguments=''>
+	<Function name='GetMultiplayer' return='bool' arguments='' removed='ITGmania 1.4.0'>
 		Returns <code>true</code> if the game is Multiplayer.
 	</Function>
-	<Function name='GetMultiPlayerState' return='PlayerState' arguments='MultiPlayer mp'>
+	<Function name='GetMultiPlayerState' return='PlayerState' arguments='MultiPlayer mp' removed='ITGmania 1.4.0'>
 		Returns the PlayerState for the specified MultiPlayer.
 	</Function>
-	<Function name='GetNumMultiplayerNoteFields' return='int' arguments=''>
+	<Function name='GetNumMultiplayerNoteFields' return='int' arguments='' removed='ITGmania 1.4.0'>
 		Returns the number of active multiplayer NoteFields.
 	</Function>
 	<Function name='GetNumPlayersEnabled' return='int' arguments=''>
@@ -3180,6 +3186,12 @@ end
 	</Function>
 	<Function name='GetPremium' return='Premium' arguments=''>
 		Returns the current Premium.
+	</Function>
+	<Function name='GetPremiumFreeSecondsLeft' return='float' arguments='' since='ITGmania 1.4.0'>
+		Returns the number of seconds left in the current premium free session, or <code>0</code> if
+		<Link function='IsPremiumFreeActive'>premium free</Link> is not active.  The countdown only starts when
+		ScreenSelectMusic begins, so until then the full duration set by the <code>PremiumFreeMinutes</code>
+		preference is returned.
 	</Function>
 	<Function name='GetSmallestNumStagesLeftForAnyHumanPlayer' return='int' arguments=''>
 		<!-- Kind of does what it says on the tin. -->
@@ -3293,6 +3305,16 @@ end
 	<Function name='IsPlayerEnabled' return='bool' arguments='PlayerNumber pn'>
 		Returns <code>true</code> if player <code>pn</code> is enabled.
 	</Function>
+	<Function name='IsPremiumFreeActive' return='bool' arguments='' since='ITGmania 1.4.0'>
+		Returns <code>true</code> if premium free is active.  While it is active, players are not charged stage
+		tokens, <Link function='GetSmallestNumStagesLeftForAnyHumanPlayer' /> reports an unlimited number of
+		stages and no extra stage can be earned.  Premium free is turned on by the <code>premiumfree</code>
+		GameCommand and is cleared by <Link function='Reset' />.
+	</Function>
+	<Function name='IsPremiumFreeExpired' return='bool' arguments='' since='ITGmania 1.4.0'>
+		Returns <code>true</code> if premium free is active and its timer has run out.  Returns <code>false</code>
+		while premium free is inactive or while its timer has not started yet.
+	</Function>
 	<Function name='IsSideJoined' return='bool' arguments='PlayerNumber pn'>
 		Returns <code>true</code> if player <code>pn</code> has joined the game.
 	</Function>
@@ -3356,10 +3378,10 @@ end
 	<Function name='SetJukeboxUsesModifiers' return='void' arguments='bool bUseMods'>
 		Sets if the Jukebox should use modifiers.
 	</Function>
-	<Function name='SetMultiplayer' return='void' arguments='bool b'>
+	<Function name='SetMultiplayer' return='void' arguments='bool b' removed='ITGmania 1.4.0'>
 
 	</Function>
-	<Function name='SetNumMultiplayerNoteFields' return='void' arguments='int iFields'>
+	<Function name='SetNumMultiplayerNoteFields' return='void' arguments='int iFields' removed='ITGmania 1.4.0'>
 		Sets the number of multiplayer notefields to <code>iFields</code>
 	</Function>
 	<Function name='SetPreferredDifficulty' return='void' arguments='PlayerNumber pn, Difficulty dc'>
@@ -3495,6 +3517,9 @@ end
 	<Function name='GetRadarValues' return='RadarValues' arguments=''>
 		Returns the RadarValues for this HighScore.
 	</Function>
+	<Function name='GetPlayerGuid' return='string' arguments='' since='ITGmania 1.3.0'>
+		Returns the GUID of the profile associated with the high score, or an empty string if there is no profile associated with the high score.
+	</Function>
 	<Function name='GetScore' return='int' arguments=''>
 		Returns the score associated with the high score.
 	</Function>
@@ -3526,7 +3551,7 @@ end
 	</Function>
 </Class>
 <Class name='HoldJudgment' grouping='Actor'>
-	<Function name='LoadFromMultiPlayer' return='void' arguments='MultiPlayer mp'>
+	<Function name='LoadFromMultiPlayer' return='void' arguments='MultiPlayer mp' removed='ITGmania 1.4.0'>
 		Loads the HoldJudgment for the specified MultiPlayer.
 	</Function>
 </Class>
@@ -3542,6 +3567,9 @@ end
 	</Function>
 	<Function name='GetMouseY' return='float' arguments=''>
 		Returns the Y position of the mouse.
+	</Function>
+	<Function name='GetFullSensorState' return='table' arguments='' since='ITGmania 1.4.0'>
+		Returns a table of <code>NUM_PLAYERS</code> with <code>NUM_PadPanel</code> panels, each with a float of the <code>NUM_PadSensor</code> the individual sensors and their per sensor, sub button, state. Be sure that <code>INPUTMAN:StartSensorTest()</code> and <code>INPUTMAN:StopSensorTest()</code> are correctly turned on/off otherwise the data in this table may be stale.
 	</Function>
 </Class>
 <Class name='InputList' grouping='Actor'>
@@ -3678,6 +3706,9 @@ end
 	<Function name='GetSelectedSection' return='string' arguments=''>
 		Returns the name of the currently selected section.
 	</Function>
+	<Function name='HasSongs' return='bool' arguments='' since='ITGmania 1.4.0'>
+		Returns <code>true</code> if the wheel currently holds at least one song.
+	</Function>
 	<Function name='IsRouletting' return='bool' arguments=''>
 		Returns <code>true</code> if the MusicWheel is currently handling Roulette selection.
 	</Function>
@@ -3747,7 +3778,8 @@ NETWORK:HttpRequest{
 </code></pre>
 		If the <code>downloadFile</code> parameter is set, the response body is not accumulated in memory, but written to <code>/Downloads/${downloadFile}</code>.
 		The file is available in the <code>onResponse</code> callback where it can be unzipped/copied to another location using <code>FILEMAN:Unzip()</code>/<code>FILEMAN:Copy()</code> respectively.
-		The file is deleted once the callback returns.
+		The file is deleted once the callback returns.<br />
+		Requests run concurrently: up to <code>HttpMaxConcurrentRequests</code> requests without a <code>downloadFile</code>, and separately up to <code>HttpMaxConcurrentDownloads</code> requests with one, are in flight at once (both preferences default to 6, are read at startup and are kept between 1 and 32). Further requests wait and start in the order they were made. Requests without a <code>downloadFile</code> still get their <code>onResponse</code> calls in the order the requests were made, as when they ran one at a time; requests with a <code>downloadFile</code> get theirs as each finishes.
 	</Function>
 	<Function name='WebSocket' return='WebSocketHandle' arguments='table params' since='ITGmania 0.5.1'>
 		Open a WebSocket connection.<br />
@@ -3874,7 +3906,7 @@ NETWORK:WebSocket{
 	</Function>
 	<Function name='IsNoteSkinVariant' return='bool' arguments='string strName' since='ITGmania 1.2.0'>
 		Returns <code>true</code> if the noteskin <code>strName</code> is a variant of another noteskin.
-	</Function>	
+	</Function>
 </Class>
 <Class name='NCSplineHandler'>
 	<Description>
@@ -3911,6 +3943,34 @@ NETWORK:WebSocket{
 	</Function>
 	<Function name='set_subtract_song_beat' return='' arguments='bool s'>
 		Sets whether the current song beat is subtracted from a note's beat when calculating the t value to use on the spline.
+	</Function>
+</Class>
+<Class name='DensityGraph' grouping='Actor'>
+	<Description>
+		A graph of a chart's notes-per-second (NPS) per measure, created with <code>Def.DensityGraph</code>.<br />
+		The graph is built from <Link class='Steps' function='GetNpsPerMeasure' /> and <Link class='Steps' function='GetPeakNps' />.<br />
+		The configuration methods below, except <Link function='SetScrollOffset' />, do not update the graph immediately. Call <Link function='Build' /> after configuring it.
+	</Description>
+	<Function name='SetSteps' return='void' arguments='Steps steps, PlayerNumber player'>
+		Sets the chart to draw and which player's values to use. Pass <code>nil</code> for <code>steps</code> to clear the graph.
+	</Function>
+	<Function name='SetSize' return='void' arguments='float width, float height'>
+		Sets the size of the visible graph area, in pixels.
+	</Function>
+	<Function name='SetGraphWidth' return='void' arguments='float width'>
+		Sets the full width of the graph. Defaults to the width passed to <Link function='SetSize' /> if unset. Set wider than the visible size to enable scrolling.
+	</Function>
+	<Function name='SetColors' return='void' arguments='RageColor bottom, RageColor top'>
+		Sets the gradient endpoints. Each measure is colored by interpolating from <code>bottom</code> to <code>top</code> based on its height.
+	</Function>
+	<Function name='SetDesaturation' return='void' arguments='float desaturation'>
+		Sets how desaturated the gradient colors are. <code>0</code> is full color, <code>1</code> is fully desaturated.
+	</Function>
+	<Function name='Build' return='void' arguments=''>
+		Builds the graph from the current configuration.
+	</Function>
+	<Function name='SetScrollOffset' return='void' arguments='float offset'>
+		Sets the left edge of the visible window, in graph pixels, for scrolling graphs.
 	</Function>
 </Class>
 <Class base='Actor' name='NoteColumnRenderer'>
@@ -4623,7 +4683,7 @@ prev_note_name, succeeded = options:NoteSkin("cel")
 	<Function name='GetHealthState' return='HealthState' arguments=''>
 		Returns the HealthState for this PlayerState.
 	</Function>
-	<Function name='GetMultiPlayerNumber' return='MultiPlayer' arguments=''>
+	<Function name='GetMultiPlayerNumber' return='MultiPlayer' arguments='' removed='ITGmania 1.4.0'>
 		Returns the multiplayer number for this PlayerState.
 	</Function>
 	<Function name='GetPlayerController' return='PlayerController' arguments=''>
@@ -4905,6 +4965,9 @@ prev_note_name, succeeded = options:NoteSkin("cel")
 	<Function name='GetProfile' return='Profile' arguments='PlayerNumber pn'>
 		Returns the profile for player <code>pn</code>.
 	</Function>
+	<Function name='GetProfileFromGuid' return='Profile' arguments='string sGuid' since='ITGmania 1.3.0'>
+		Returns the profile with the specified GUID.
+	</Function>
 	<Function name='GetProfileDir' return='string' arguments='ProfileSlot slot'>
 		Returns the profile directory for the provided <Link class='ENUM' function='ProfileSlot'>ProfileSlot</Link>, formatted like <code>/Save/LocalProfiles/00000001/</code>.<br />
 		Returns an empty string if the provided <Link class='ENUM' function='ProfileSlot'>ProfileSlot</Link> does not have a <Link class='Profile' /> loaded.
@@ -5047,9 +5110,10 @@ prev_note_name, succeeded = options:NoteSkin("cel")
 		Opens a file at <code>sPath</code> (relative to the StepMania root directory).<br />
 		<code>iAccessType</code> can be set to read (<code>1</code>), write (<code>2</code>), stream (<code>4</code>) or flush to disk on close (<code>8</code>).<br />
 		These can also be combined with addition. For example, to set up read and write, set <code>iAccessType</code> to <code>3</code> (1+2).
+		Returns <code>false</code> if the file could not be opened; otherwise returns <code>true</code>.
 	</Function>
 	<Function name='PutLine' return='int' arguments='string s'>
-		Puts a new line in the file.
+		Appends line <code>s</code>, terminated with <code>"\r\n"</code>, to the end of the file.
 	</Function>
 	<Function name='Read' return='string' arguments=''>
 		Returns a string containing the entire contents of the file.
@@ -5057,8 +5121,8 @@ prev_note_name, succeeded = options:NoteSkin("cel")
 	<Function name='ReadBytes' return='string' arguments='int length'>
 		Returns <code>length</code> bytes from the RageFile's current position.
 	</Function>
-	<Function name='Seek' return='int' arguments=''>
-		Seeks to a position in the file and returns the new position.
+	<Function name='Seek' return='int' arguments='int pos'>
+		Seeks to position <code>pos</code> in the file and returns the new position.
 	</Function>
 	<Function name='Tell' return='int' arguments=''>
 		Returns the current position in the file.
@@ -5100,6 +5164,12 @@ prev_note_name, succeeded = options:NoteSkin("cel")
 	</Description>
 	<Function name='GetDescriptions' return='{string}' arguments=''>
 		Returns an array of connected input device descriptions.
+	</Function>
+	<Function name='StartSensorTest' return='' arguments='' since='ITGmania 1.4.0'>
+		Begins additional polling for information about the individual sensors if available. To be called before the data is to be shown to the user. Data can be requested via <code>INPUTFILTER:GetFullSensorState()</code>
+	</Function>
+	<Function name='StopSensorTest' return='' arguments='' since='ITGmania 1.4.0'>
+		Stops additional polling for information about the individual sensors. To be called when the information is no longer to be sent to the user.
 	</Function>
 </Class>
 <Class name='RageQuadratic'>
@@ -5291,10 +5361,7 @@ Details of the <code>event</code> table:
 
 		-- True if the device is a mouse.
 		is_mouse = bool
-	},
-
-	-- Unknown purpose. SMOnline?
-	MultiPlayer = string
+	}
 }
 </code></pre>
 	</Function>
@@ -5954,6 +6021,9 @@ local args = {
 	<Function name='GetSongGroupBannerPath' return='string' arguments='string sGroup'>
 		Returns the path to the specified song group's banner.
 	</Function>
+	<Function name='GetSeriesBannerPath' return='string' arguments='string sSeries'>
+		Returns the path to the specified series' banner.
+	</Function>
 	<Function name='GetSongGroupColor' return='color' arguments='string sGroupName'>
 		Returns the song group color of <code>sGroupName</code>.
 	</Function>
@@ -5972,6 +6042,9 @@ local args = {
 	<Function name='ShortenGroupName' return='string' arguments='string sGroupName'>
 		Returns the shortened group name (based on entries in Translations.xml).
 	</Function>
+	<Function name='ShortenSeriesName' return='string' arguments='string sSeriesName'>
+		Returns the shortened series name (based on entries in Translations.xml).
+	</Function>
 	<Function name='SetPreferredCourses' return='void' arguments='string sListName, bool bIsAbsolute'>
 		By default, loads preferred courses from <code>{theme}/Other/SongManager sListName.txt</code>.
 		(New since ITGmania 0.6.0) If the optional argument <code>bIsAbsolute</code> is set, instead treats
@@ -5981,6 +6054,17 @@ local args = {
 		By default, loads preferred songs from <code>{theme}/Other/SongManager sListName.txt</code>.
 		(New since ITGmania 0.6.0) If the optional argument <code>bIsAbsolute</code> is set, instead treats
 		sListName as an absolute path instead of loading it from the Theme's <code>Other</code> directory.
+	</Function>
+	<Function name='SetPreferredSongsFromTable' return='void' arguments='table' since='ITGmania 1.3.0'>
+		An alternate version of SetPreferredSongs that takes a key value table of songs where the key is the
+		section name and the value is a table of songs that belong in that section. This allows themes to
+		set preferred songs without needing to read from a file.
+<pre><code>
+{
+	"Section Name 1" = { song1, song2, song3 },
+	"Section Name 2" = { song4, song5, song6 }
+}
+</code></pre>
 	</Function>
 	<Function name='SongToPreferredSortSectionName' return='string' arguments='Song s'>
 		Returns the preferred sort section name for the specified Song.
@@ -6217,12 +6301,15 @@ local spr = Def.Sprite{
 	<Function name='GetGameplaySeconds' return='float' arguments=''>
 		Returns the number of seconds played.
 	</Function>
-	<Function name='GetMultiPlayerStageStats' return='PlayerStageStats' arguments='MultiPlayer mp'>
+	<Function name='GetMultiPlayerStageStats' return='PlayerStageStats' arguments='MultiPlayer mp' removed='ITGmania 1.4.0'>
 		Returns the PlayerStageStats of multiplayer <code>mp</code>.
 	</Function>
 	<Function name='GetPlayedSongs' return='{Song}' arguments='' />
 	<Function name='GetPlayerStageStats' return='PlayerStageStats' arguments='PlayerNumber pn'>
 		Returns the PlayerStageStats of player <code>pn</code>.
+	</Function>
+	<Function name='GetRoutineStageStats' return='PlayerStageStats' arguments='' since='ITGmania 1.3.0'>
+		Returns the "shared" PlayerStageStats for routine mode.
 	</Function>
 	<Function name='GetPossibleSongs' return='{Song}' arguments='' />
 	<Function name='GetStage' return='Stage' arguments=''>
@@ -6303,6 +6390,41 @@ local spr = Def.Sprite{
 	</Function>
 	<Function name='GetMeter' return='int' arguments=''>
 		Returns the numerical difficulty of the Steps.
+	</Function>
+	<Function name='GetNoteAnnotations' return='table' arguments='PlayerNumber pn'>
+		Returns a table with additional information about the notes in this stepchart.
+		Each entry includes data about predicted foot placement for each note, as well as predicted tech notations for the given beat.
+		`footPlacement` is a table that maps column index to the predicted <Link class='ENUM' function='Foot'/> (NOTE that the column indexes are 1-based)
+		`tech` is an array of <Link class='ENUM' function='TechCountsCategory'/> predicted for the given beat. These are in no particular order, but each enum should only show up once.
+		<code>
+		[
+			{
+				"beat": 4.20,
+				"footPlacement": {
+					2: "Foot_LeftHeel",
+					3: "Foot_LeftToe"
+				},
+				"tech": ["TechCountsCategory_Brackets"]
+			}
+		]
+		</code>
+	</Function>
+	<Function name='GetNotesPerMeasure' return='{int}' arguments='PlayerNumber pn'>
+		Returns a table with the number of notes in each measure of the chart for player <code>pn</code>.
+	</Function>
+	<Function name='GetNpsPerMeasure' return='{float}' arguments='PlayerNumber pn'>
+		Returns a table with the notes-per-second of each measure of the chart for player <code>pn</code>.
+	</Function>
+	<Function name='GetPeakNps' return='float' arguments='PlayerNumber pn'>
+		Returns the highest notes-per-second value of the chart for player <code>pn</code>.
+	</Function>
+	<Function name='GetStreamBreakdown' return='table' arguments='PlayerNumber pn'>
+		Returns cached stream breakdown data for the chart for player <code>pn</code>.
+		A measure is considered part of a stream when it has at least 16 notes.<br />
+		The returned table contains:<br />
+		<code>Texts</code>: An array of three strings with the breakdown text at minimization levels 0, 1, and 2 (indices 1 through 3). An empty string means the chart has no stream measures.<br />
+		<code>TotalStream</code>: The total number of stream measures in the chart.<br />
+		<code>TotalBreak</code>: The total number of break measures in the chart.
 	</Function>
 	<Function name='HasAttacks' return='bool' arguments=''>
 		Returns <code>true</code> if the Steps has any attacks.

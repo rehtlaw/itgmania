@@ -14,65 +14,65 @@
 REGISTER_CLASS_TRAITS(RageFileBasic, pCopy->Copy());
 
 RageFileObj::RageFileObj() {
-  m_pReadBuffer = nullptr;
-  m_pWriteBuffer = nullptr;
+  read_buffer_ = nullptr;
+  write_buffer_ = nullptr;
 
   ResetReadBuf();
 
-  m_iReadBufAvail = 0;
-  m_iWriteBufferPos = 0;
-  m_iWriteBufferUsed = 0;
-  m_bEOF = false;
-  m_iFilePos = 0;
-  m_bCRC32Enabled = false;
-  m_iCRC32 = 0;
+  read_buf_avail_ = 0;
+  write_buffer_pos_ = 0;
+  write_buffer_used_ = 0;
+  eof_ = false;
+  file_pos_ = 0;
+  crc32_enabled_ = false;
+  crc32_ = 0;
 }
 
 RageFileObj::RageFileObj(const RageFileObj& cpy) : RageFileBasic(cpy) {
   /* If the original file has a buffer, copy it. */
-  if (cpy.m_pReadBuffer != nullptr) {
-    m_pReadBuffer = new char[BSIZE];
-    memcpy(m_pReadBuffer, cpy.m_pReadBuffer, BSIZE);
+  if (cpy.read_buffer_ != nullptr) {
+    read_buffer_ = new char[BSIZE];
+    memcpy(read_buffer_, cpy.read_buffer_, BSIZE);
 
-    int iOffsetIntoBuffer = cpy.m_pReadBuf - cpy.m_pReadBuffer;
-    m_pReadBuf = m_pReadBuffer + iOffsetIntoBuffer;
+    int offset_into_buffer = cpy.read_buf_ - cpy.read_buffer_;
+    read_buf_ = read_buffer_ + offset_into_buffer;
   } else {
-    m_pReadBuffer = nullptr;
+    read_buffer_ = nullptr;
   }
 
-  if (cpy.m_pWriteBuffer != nullptr) {
-    m_pWriteBuffer = new char[cpy.m_iWriteBufferSize];
-    memcpy(m_pWriteBuffer, cpy.m_pWriteBuffer, m_iWriteBufferUsed);
+  if (cpy.write_buffer_ != nullptr) {
+    write_buffer_ = new char[cpy.write_buffer_size_];
+    memcpy(write_buffer_, cpy.write_buffer_, write_buffer_used_);
   } else {
-    m_pWriteBuffer = nullptr;
+    write_buffer_ = nullptr;
   }
 
-  m_iReadBufAvail = cpy.m_iReadBufAvail;
-  m_bEOF = cpy.m_bEOF;
-  m_iFilePos = cpy.m_iFilePos;
-  m_iWriteBufferPos = cpy.m_iWriteBufferPos;
-  m_iWriteBufferSize = cpy.m_iWriteBufferSize;
-  m_iWriteBufferUsed = cpy.m_iWriteBufferUsed;
-  m_bCRC32Enabled = cpy.m_bCRC32Enabled;
-  m_iCRC32 = cpy.m_iCRC32;
+  read_buf_avail_ = cpy.read_buf_avail_;
+  eof_ = cpy.eof_;
+  file_pos_ = cpy.file_pos_;
+  write_buffer_pos_ = cpy.write_buffer_pos_;
+  write_buffer_size_ = cpy.write_buffer_size_;
+  write_buffer_used_ = cpy.write_buffer_used_;
+  crc32_enabled_ = cpy.crc32_enabled_;
+  crc32_ = cpy.crc32_;
 }
 
 RageFileObj::~RageFileObj() {
-  delete[] m_pReadBuffer;
-  delete[] m_pWriteBuffer;
+  delete[] read_buffer_;
+  delete[] write_buffer_;
 }
 
-int RageFileObj::Seek(int iOffset) {
+int RageFileObj::Seek(int offset) {
   /* If we're already at the requested position, short circuit and don't flush
    * our buffer. */
-  if (iOffset == m_iFilePos) {
-    return m_iFilePos;
+  if (offset == file_pos_) {
+    return file_pos_;
   }
 
-  m_bEOF = false;
+  eof_ = false;
 
   /* If we're calculating a CRC32, disable it. */
-  m_bCRC32Enabled = false;
+  crc32_enabled_ = false;
 
   /* Note that seeks do not flush the write buffer.  Instead, we flush lazily,
    * on the next actual Write (or Flush).  Seek is not allowed to fail, and
@@ -80,11 +80,11 @@ int RageFileObj::Seek(int iOffset) {
    */
   ResetReadBuf();
 
-  int iPos = SeekInternal(iOffset);
-  if (iPos != -1) {
-    m_iFilePos = iPos;
+  int pos = SeekInternal(offset);
+  if (pos != -1) {
+    file_pos_ = pos;
   }
-  return iPos;
+  return pos;
 }
 
 int RageFileObj::Seek(int offset, int whence) {
@@ -97,100 +97,100 @@ int RageFileObj::Seek(int offset, int whence) {
   return Seek((int)offset);
 }
 
-int RageFileObj::Read(void* pBuffer, size_t iBytes) {
-  int iRet = 0;
+int RageFileObj::Read(void* buffer, size_t bytes) {
+  int ret = 0;
 
-  while (!m_bEOF && iBytes > 0) {
-    if (m_pReadBuffer != nullptr && m_iReadBufAvail) {
+  while (!eof_ && bytes > 0) {
+    if (read_buffer_ != nullptr && read_buf_avail_) {
       /* Copy data out of the buffer first. */
-      int iFromBuffer = std::min((int)iBytes, m_iReadBufAvail);
-      memcpy(pBuffer, m_pReadBuf, iFromBuffer);
-      if (m_bCRC32Enabled) {
-        CRC32(m_iCRC32, pBuffer, iFromBuffer);
+      int from_buffer = std::min((int)bytes, read_buf_avail_);
+      memcpy(buffer, read_buf_, from_buffer);
+      if (crc32_enabled_) {
+        CRC32(crc32_, buffer, from_buffer);
       }
 
-      iRet += iFromBuffer;
-      m_iFilePos += iFromBuffer;
-      iBytes -= iFromBuffer;
-      m_iReadBufAvail -= iFromBuffer;
-      m_pReadBuf += iFromBuffer;
+      ret += from_buffer;
+      file_pos_ += from_buffer;
+      bytes -= from_buffer;
+      read_buf_avail_ -= from_buffer;
+      read_buf_ += from_buffer;
 
-      pBuffer = (char*)pBuffer + iFromBuffer;
+      buffer = (char*)buffer + from_buffer;
     }
 
-    if (!iBytes) {
+    if (!bytes) {
       break;
     }
 
-    ASSERT(m_iReadBufAvail == 0);
+    ASSERT(read_buf_avail_ == 0);
 
     /* If buffering is disabled, or the block is bigger than the buffer,
      * read the remainder of the data directly into the desteination buffer. */
-    if (m_pReadBuffer == nullptr || iBytes >= BSIZE) {
+    if (read_buffer_ == nullptr || bytes >= BSIZE) {
       /* We have a lot more to read, so don't waste time copying it into the
        * buffer. */
-      int iFromFile = this->ReadInternal(pBuffer, iBytes);
-      if (iFromFile == -1) {
+      int from_file = this->ReadInternal(buffer, bytes);
+      if (from_file == -1) {
         return -1;
       }
 
-      if (iFromFile == 0) {
-        m_bEOF = true;
+      if (from_file == 0) {
+        eof_ = true;
       }
 
-      if (m_bCRC32Enabled) {
-        CRC32(m_iCRC32, pBuffer, iFromFile);
+      if (crc32_enabled_) {
+        CRC32(crc32_, buffer, from_file);
       }
-      iRet += iFromFile;
-      m_iFilePos += iFromFile;
-      return iRet;
+      ret += from_file;
+      file_pos_ += from_file;
+      return ret;
     }
 
     /* If buffering is enabled, and we need more data, fill the buffer. */
-    m_pReadBuf = m_pReadBuffer;
-    int iGot = FillReadBuf();
-    if (iGot == -1) {
-      return iGot;
+    read_buf_ = read_buffer_;
+    int got = FillReadBuf();
+    if (got == -1) {
+      return got;
     }
-    if (iGot == 0) {
-      m_bEOF = true;
+    if (got == 0) {
+      eof_ = true;
     }
   }
 
-  return iRet;
+  return ret;
 }
 
-int RageFileObj::Read(std::string& sBuffer, int iBytes) {
-  sBuffer.reserve(iBytes != -1 ? iBytes : this->GetFileSize());
+int RageFileObj::Read(std::string& buffer, int bytes) {
+  buffer.reserve(bytes != -1 ? bytes : this->GetFileSize());
 
-  int iRet = 0;
+  int ret = 0;
   char buf[4096];
-  while (iBytes == -1 || iRet < iBytes) {
-    int ToRead = sizeof(buf);
-    if (iBytes != -1) {
-      ToRead = std::min(ToRead, iBytes - iRet);
+  while (bytes == -1 || ret < bytes) {
+    int to_read = sizeof(buf);
+    if (bytes != -1) {
+      to_read = std::min(to_read, bytes - ret);
     }
 
-    const int iGot = Read(buf, ToRead);
-    if (iGot == 0) {
+    const int got = Read(buf, to_read);
+    if (got == 0) {
       break;
     }
-    if (iGot == -1) {
+    if (got == -1) {
       return -1;
     }
 
-    sBuffer.append(buf, iGot);
-    iRet += iGot;
+    buffer.append(buf, got);
+    ret += got;
   }
 
-  sBuffer.erase(sBuffer.begin() + iRet, sBuffer.end());
+  buffer.erase(buffer.begin() + ret, buffer.end());
 
-  return iRet;
+  return ret;
 }
 
-int RageFileObj::Read(void* pBuffer, size_t iBytes, int iNmemb) {
-  const int iRet = Read(pBuffer, iBytes * iNmemb);
-  if (iRet == -1) {
+int RageFileObj::Read(void* buffer, size_t bytes, int nmemb) {
+  const int ret = Read(buffer, bytes * nmemb);
+  if (ret == -1) {
     return -1;
   }
 
@@ -198,146 +198,146 @@ int RageFileObj::Read(void* pBuffer, size_t iBytes, int iNmemb) {
    * bytes. Seek back.  XXX: seeking is very slow for eg. deflated ZIPs.  If the
    * block is small enough, we may be able to stuff the extra data into the
    * buffer. */
-  const int iExtra = iRet % iBytes;
-  Seek(Tell() - iExtra);
+  const int extra = ret % bytes;
+  Seek(Tell() - extra);
 
-  return iRet / iBytes;
+  return ret / bytes;
 }
 
 /* Empty the write buffer to disk.  Return -1 on error, 0 on success. */
 int RageFileObj::EmptyWriteBuf() {
-  if (m_pWriteBuffer == nullptr) {
+  if (write_buffer_ == nullptr) {
     return 0;
   }
 
-  if (m_iWriteBufferUsed) {
+  if (write_buffer_used_) {
     /* The write buffer may not align with the actual file, if we've seeked.
      * Only seek if needed. */
-    bool bSeeked = (m_iWriteBufferPos + m_iWriteBufferUsed != m_iFilePos);
-    if (bSeeked) {
-      SeekInternal(m_iWriteBufferPos);
+    bool seeked = (write_buffer_pos_ + write_buffer_used_ != file_pos_);
+    if (seeked) {
+      SeekInternal(write_buffer_pos_);
     }
 
-    int iRet = WriteInternal(m_pWriteBuffer, m_iWriteBufferUsed);
+    int ret = WriteInternal(write_buffer_, write_buffer_used_);
 
-    if (bSeeked) {
-      SeekInternal(m_iFilePos);
+    if (seeked) {
+      SeekInternal(file_pos_);
     }
-    if (iRet == -1) {
-      return iRet;
+    if (ret == -1) {
+      return ret;
     }
   }
 
-  m_iWriteBufferPos = m_iFilePos;
-  m_iWriteBufferUsed = 0;
+  write_buffer_pos_ = file_pos_;
+  write_buffer_used_ = 0;
   return 0;
 }
 
-int RageFileObj::Write(const void* pBuffer, size_t iBytes) {
-  if (m_pWriteBuffer != nullptr) {
+int RageFileObj::Write(const void* buffer, size_t bytes) {
+  if (write_buffer_ != nullptr) {
     /* If the file position has moved away from the write buffer, or the
      * incoming data won't fit in the buffer, flush. */
-    if (m_iWriteBufferPos + m_iWriteBufferUsed != m_iFilePos ||
-        m_iWriteBufferUsed + (int)iBytes > m_iWriteBufferSize) {
-      int iRet = EmptyWriteBuf();
-      if (iRet == -1) {
-        return iRet;
+    if (write_buffer_pos_ + write_buffer_used_ != file_pos_ ||
+        write_buffer_used_ + (int)bytes > write_buffer_size_) {
+      int ret = EmptyWriteBuf();
+      if (ret == -1) {
+        return ret;
       }
     }
 
-    if (m_iWriteBufferUsed + (int)iBytes <= m_iWriteBufferSize) {
-      memcpy(m_pWriteBuffer + m_iWriteBufferUsed, pBuffer, iBytes);
-      m_iWriteBufferUsed += iBytes;
-      m_iFilePos += iBytes;
-      if (m_bCRC32Enabled) {
-        CRC32(m_iCRC32, pBuffer, iBytes);
+    if (write_buffer_used_ + (int)bytes <= write_buffer_size_) {
+      memcpy(write_buffer_ + write_buffer_used_, buffer, bytes);
+      write_buffer_used_ += bytes;
+      file_pos_ += bytes;
+      if (crc32_enabled_) {
+        CRC32(crc32_, buffer, bytes);
       }
-      return iBytes;
+      return bytes;
     }
 
     /* We're writing a lot of data, and it won't fit in the buffer.  We already
      * flushed above, so m_iWriteBufferUsed; fall through and write the block
      * normally. */
-    ASSERT_M(m_iWriteBufferUsed == 0, ssprintf("%i", m_iWriteBufferUsed));
+    ASSERT_M(write_buffer_used_ == 0, ssprintf("%i", write_buffer_used_));
   }
 
-  int iRet = WriteInternal(pBuffer, iBytes);
-  if (iRet != -1) {
-    m_iFilePos += iRet;
-    if (m_bCRC32Enabled) {
-      CRC32(m_iCRC32, pBuffer, iBytes);
+  int ret = WriteInternal(buffer, bytes);
+  if (ret != -1) {
+    file_pos_ += ret;
+    if (crc32_enabled_) {
+      CRC32(crc32_, buffer, bytes);
     }
   }
-  return iRet;
+  return ret;
 }
 
-int RageFileObj::Write(const void* pBuffer, size_t iBytes, int iNmemb) {
+int RageFileObj::Write(const void* buffer, size_t bytes, int nmemb) {
   /* Simple write.  We never return partial writes. */
-  int iRet = Write(pBuffer, iBytes * iNmemb) / iBytes;
-  if (iRet == -1) {
+  int ret = Write(buffer, bytes * nmemb) / bytes;
+  if (ret == -1) {
     return -1;
   }
-  return iRet / iBytes;
+  return ret / bytes;
 }
 
 int RageFileObj::Flush() {
-  int iRet = EmptyWriteBuf();
-  if (iRet == -1) {
-    return iRet;
+  int ret = EmptyWriteBuf();
+  if (ret == -1) {
+    return ret;
   }
   return FlushInternal();
 }
 
 void RageFileObj::EnableReadBuffering() {
-  if (m_pReadBuffer == nullptr) {
-    m_pReadBuffer = new char[BSIZE];
+  if (read_buffer_ == nullptr) {
+    read_buffer_ = new char[BSIZE];
   }
 }
 
-void RageFileObj::EnableWriteBuffering(int iBytes) {
-  if (m_pWriteBuffer == nullptr) {
-    m_pWriteBuffer = new char[iBytes];
-    m_iWriteBufferPos = m_iFilePos;
-    m_iWriteBufferSize = iBytes;
+void RageFileObj::EnableWriteBuffering(int bytes) {
+  if (write_buffer_ == nullptr) {
+    write_buffer_ = new char[bytes];
+    write_buffer_pos_ = file_pos_;
+    write_buffer_size_ = bytes;
   }
 }
 
-void RageFileObj::EnableCRC32(bool bOn) {
-  if (!bOn) {
-    m_bCRC32Enabled = false;
+void RageFileObj::EnableCRC32(bool on) {
+  if (!on) {
+    crc32_enabled_ = false;
     return;
   }
 
-  m_bCRC32Enabled = true;
-  m_iCRC32 = 0;
+  crc32_enabled_ = true;
+  crc32_ = 0;
 }
 
-bool RageFileObj::GetCRC32(uint32_t* iRet) {
-  if (!m_bCRC32Enabled) {
+bool RageFileObj::GetCRC32(uint32_t* ret) {
+  if (!crc32_enabled_) {
     return false;
   }
 
-  *iRet = m_iCRC32;
+  *ret = crc32_;
   return true;
 }
 
 /* Read up to the next \n, and return it in out.  Strip the \n.  If the \n is
  * preceded by a \r (DOS newline), strip that, too. */
-int RageFileObj::GetLine(std::string& sOut) {
-  sOut = "";
+int RageFileObj::GetLine(std::string& out) {
+  out = "";
 
-  if (m_bEOF) {
+  if (eof_) {
     return 0;
   }
   EnableReadBuffering();
 
-  bool bGotData = false;
+  bool got_data = false;
   for (;;) {
-    bool bDone = false;
+    bool done = false;
 
     /* Find the end of the block we'll move to out. */
-    char* p = (char*)memchr(m_pReadBuf, '\n', m_iReadBufAvail);
-    bool bReAddCR = false;
+    char* p = (char*)memchr(read_buf_, '\n', read_buf_avail_);
+    bool re_add_cr = false;
     if (p == nullptr) {
       /* Hack: If the last character of the buffer is \r, then it's likely that
        * an
@@ -345,65 +345,65 @@ int RageFileObj::GetLine(std::string& sOut) {
        * the
        * \r to the beginning of the buffer and handle it the next time around
        * the loop. */
-      if (m_iReadBufAvail && m_pReadBuf[m_iReadBufAvail - 1] == '\r') {
-        bReAddCR = true;
-        --m_iReadBufAvail;
+      if (read_buf_avail_ && read_buf_[read_buf_avail_ - 1] == '\r') {
+        re_add_cr = true;
+        --read_buf_avail_;
       }
 
-      p = m_pReadBuf + m_iReadBufAvail; /* everything */
+      p = read_buf_ + read_buf_avail_; /* everything */
     } else {
-      bDone = true;
+      done = true;
     }
 
-    if (p >= m_pReadBuf) {
-      char* RealEnd = p;
-      if (bDone && p > m_pReadBuf && p[-1] == '\r') {
-        --RealEnd; /* not including \r */
+    if (p >= read_buf_) {
+      char* real_end = p;
+      if (done && p > read_buf_ && p[-1] == '\r') {
+        --real_end; /* not including \r */
       }
-      sOut.append(m_pReadBuf, RealEnd);
+      out.append(read_buf_, real_end);
 
-      if (bDone) {
+      if (done) {
         ++p; /* skip \n */
       }
-      const int iUsed = p - m_pReadBuf;
-      if (iUsed) {
-        m_iReadBufAvail -= iUsed;
-        m_iFilePos += iUsed;
-        bGotData = true;
-        m_pReadBuf = p;
+      const int used = p - read_buf_;
+      if (used) {
+        read_buf_avail_ -= used;
+        file_pos_ += used;
+        got_data = true;
+        read_buf_ = p;
       }
     }
 
-    if (bReAddCR) {
-      ASSERT(m_iReadBufAvail == 0);
-      m_pReadBuf = m_pReadBuffer;
-      m_pReadBuffer[m_iReadBufAvail] = '\r';
-      ++m_iReadBufAvail;
+    if (re_add_cr) {
+      ASSERT(read_buf_avail_ == 0);
+      read_buf_ = read_buffer_;
+      read_buffer_[read_buf_avail_] = '\r';
+      ++read_buf_avail_;
     }
 
-    if (bDone) {
+    if (done) {
       break;
     }
 
     /* We need more data. */
-    m_pReadBuf = m_pReadBuffer;
+    read_buf_ = read_buffer_;
 
-    const int iSize = FillReadBuf();
+    const int size = FillReadBuf();
 
     /* If we've read data already, then don't mark EOF yet.  Wait until the
      * next time we're called. */
-    if (iSize == 0 && !bGotData) {
-      m_bEOF = true;
+    if (size == 0 && !got_data) {
+      eof_ = true;
       return 0;
     }
-    if (iSize == -1) {
+    if (size == -1) {
       return -1;  // error
     }
-    if (iSize == 0) {
+    if (size == 0) {
       break;  // EOF or error
     }
   }
-  return bGotData ? 1 : 0;
+  return got_data ? 1 : 0;
 }
 
 // Always use "\r\n".  Even though the program may be running on Unix, the
@@ -414,8 +414,8 @@ int RageFileObj::GetLine(std::string& sOut) {
 // #define NEWLINE "\n"
 // #endif
 
-int RageFileObj::PutLine(const std::string& sStr) {
-  if (Write(sStr) == -1) {
+int RageFileObj::PutLine(const std::string& str) {
+  if (Write(str) == -1) {
     return -1;
   }
   return Write(std::string(NEWLINE));
@@ -426,28 +426,28 @@ int RageFileObj::PutLine(const std::string& sStr) {
  * disabling buffering shouldn't cause the results of AtEOF to change.) */
 int RageFileObj::FillReadBuf() {
   /* Don't call this unless buffering is enabled. */
-  ASSERT(m_pReadBuffer != nullptr);
+  ASSERT(read_buffer_ != nullptr);
 
   /* The buffer starts at m_Buffer; any data in it starts at m_pReadBuf; space
    * between the two is old data that we've read.  (Don't mangle that data; we
    * can use it for seeking backwards.) */
-  const int iBufAvail = BSIZE - (m_pReadBuf - m_pReadBuffer) - m_iReadBufAvail;
+  const int buf_avail = BSIZE - (read_buf_ - read_buffer_) - read_buf_avail_;
   ASSERT_M(
-      iBufAvail >= 0, ssprintf(
-                          "%p, %p, %i", static_cast<void*>(m_pReadBuf),
-                          static_cast<void*>(m_pReadBuffer), BSIZE));
-  const int iSize = this->ReadInternal(m_pReadBuf + m_iReadBufAvail, iBufAvail);
+      buf_avail >= 0, ssprintf(
+                          "%p, %p, %i", static_cast<void*>(read_buf_),
+                          static_cast<void*>(read_buffer_), BSIZE));
+  const int size = this->ReadInternal(read_buf_ + read_buf_avail_, buf_avail);
 
-  if (iSize > 0) {
-    m_iReadBufAvail += iSize;
+  if (size > 0) {
+    read_buf_avail_ += size;
   }
 
-  return iSize;
+  return size;
 }
 
 void RageFileObj::ResetReadBuf() {
-  m_iReadBufAvail = 0;
-  m_pReadBuf = m_pReadBuffer;
+  read_buf_avail_ = 0;
+  read_buf_ = read_buffer_;
 }
 
 /*

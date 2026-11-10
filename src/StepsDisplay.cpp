@@ -48,82 +48,80 @@ StepsDisplay::StepsDisplay() {}
  */
 
 void StepsDisplay::Load(
-    const std::string& sMetricsGroup, const PlayerState* pPlayerState) {
-  m_sMetricsGroup = sMetricsGroup;
+    const std::string& metrics_group, const PlayerState* p_player_state) {
+  metrics_group_ = metrics_group;
 
   /* We can't use global ThemeMetric<std::string>s, because we can have multiple
    * StepsDisplays on screen at once, with different names. */
-  m_iNumTicks.Load(m_sMetricsGroup, "NumTicks");
-  m_iMaxTicks.Load(m_sMetricsGroup, "MaxTicks");
-  m_bShowTicks.Load(m_sMetricsGroup, "ShowTicks");
-  m_bShowMeter.Load(m_sMetricsGroup, "ShowMeter");
-  m_bShowDescription.Load(m_sMetricsGroup, "ShowDescription");
-  m_bShowCredit.Load(m_sMetricsGroup, "ShowCredit");
-  m_bShowAutogen.Load(m_sMetricsGroup, "ShowAutogen");
-  m_bShowStepsType.Load(m_sMetricsGroup, "ShowStepsType");
-  m_sZeroMeterString.Load(m_sMetricsGroup, "ZeroMeterString");
-  m_sMeterFormatString.Load(m_sMetricsGroup, "MeterFormatString");
+  num_ticks_.Load(metrics_group_, "NumTicks");
+  max_ticks_.Load(metrics_group_, "MaxTicks");
+  show_ticks_.Load(metrics_group_, "ShowTicks");
+  show_meter_.Load(metrics_group_, "ShowMeter");
+  show_description_.Load(metrics_group_, "ShowDescription");
+  show_credit_.Load(metrics_group_, "ShowCredit");
+  show_autogen_.Load(metrics_group_, "ShowAutogen");
+  show_steps_type_.Load(metrics_group_, "ShowStepsType");
+  zero_meter_string_.Load(metrics_group_, "ZeroMeterString");
+  meter_format_string_.Load(metrics_group_, "MeterFormatString");
 
-  m_sprFrame.Load(THEME->GetPathG(m_sMetricsGroup, "frame"));
-  m_sprFrame->SetName("Frame");
-  ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(m_sprFrame, m_sMetricsGroup);
-  this->AddChild(m_sprFrame);
+  spr_frame_.Load(THEME->GetPathG(metrics_group_, "frame"));
+  spr_frame_->SetName("Frame");
+  ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(spr_frame_, metrics_group_);
+  this->AddChild(spr_frame_);
 
-  if (m_bShowTicks) {
-    std::string sChars = "10";  // on, off (todo: make this metricable -aj)
-    m_textTicks.SetName("Ticks");
-    m_textTicks.LoadFromTextureAndChars(
-        THEME->GetPathF(m_sMetricsGroup, "ticks"), sChars);
-    ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(
-        m_textTicks, m_sMetricsGroup);
-    this->AddChild(&m_textTicks);
+  if (show_ticks_) {
+    std::string chars = "10";  // on, off (todo: make this metricable -aj)
+    text_ticks_.SetName("Ticks");
+    text_ticks_.LoadFromTextureAndChars(
+        THEME->GetPathF(metrics_group_, "ticks"), chars);
+    ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(text_ticks_, metrics_group_);
+    this->AddChild(&text_ticks_);
   }
 
-  if (m_bShowMeter) {
-    m_textMeter.SetName("Meter");
-    m_textMeter.LoadFromFont(THEME->GetPathF(m_sMetricsGroup, "meter"));
-    ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(
-        m_textMeter, m_sMetricsGroup);
-    this->AddChild(&m_textMeter);
+  if (show_meter_) {
+    text_meter_.SetName("Meter");
+    text_meter_.LoadFromFont(THEME->GetPathF(metrics_group_, "meter"));
+    ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(text_meter_, metrics_group_);
+    this->AddChild(&text_meter_);
 
     // These commands should have been loaded by SetXYAndOnCommand above.
-    ASSERT(m_textMeter.HasCommand("Set"));
+    ASSERT(text_meter_.HasCommand("Set"));
   }
 
-  if (m_bShowDescription) {
-    m_textDescription.SetName("Description");
-    m_textDescription.LoadFromFont(
-        THEME->GetPathF(m_sMetricsGroup, "Description"));
+  if (show_description_) {
+    text_description_.SetName("Description");
+    text_description_.LoadFromFont(
+        THEME->GetPathF(metrics_group_, "Description"));
     ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(
-        m_textDescription, m_sMetricsGroup);
-    this->AddChild(&m_textDescription);
+        text_description_, metrics_group_);
+    this->AddChild(&text_description_);
   }
-  if (m_bShowCredit) {
-    m_textAuthor.SetName("Step Author");
-    m_textAuthor.LoadFromFont(THEME->GetPathF(m_sMetricsGroup, "Credit"));
+  if (show_credit_) {
+    text_author_.SetName("Step Author");
+    text_author_.LoadFromFont(THEME->GetPathF(metrics_group_, "Credit"));
     ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(
-        m_textAuthor, m_sMetricsGroup);
-    this->AddChild(&m_textAuthor);
-  }
-
-  if (m_bShowAutogen) {
-    m_sprAutogen.Load(THEME->GetPathG(m_sMetricsGroup, "Autogen"));
-    m_sprAutogen->SetName("Autogen");
-    ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(
-        m_sprAutogen, m_sMetricsGroup);
-    this->AddChild(m_sprAutogen);
+        text_author_, metrics_group_);
+    this->AddChild(&text_author_);
   }
 
-  if (m_bShowStepsType) {
-    m_sprStepsType.Load(THEME->GetPathG(m_sMetricsGroup, "StepsType"));
-    m_sprStepsType->SetName("StepsType");
+  if (show_autogen_) {
+    spr_autogen_.Load(THEME->GetPathG(metrics_group_, "Autogen"));
+    spr_autogen_->SetName("Autogen");
     ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(
-        m_sprStepsType, m_sMetricsGroup);
-    this->AddChild(m_sprStepsType);
+        spr_autogen_, metrics_group_);
+    this->AddChild(spr_autogen_);
+  }
+
+  if (show_steps_type_) {
+    spr_steps_type_.Load(THEME->GetPathG(metrics_group_, "StepsType"));
+    spr_steps_type_->SetName("StepsType");
+    ActorUtil::LoadAllCommandsAndSetXYAndOnCommand(
+        spr_steps_type_, metrics_group_);
+    this->AddChild(spr_steps_type_);
   }
 
   // Play Load Command
-  PlayerState* pPlayerState_ = const_cast<PlayerState*>(pPlayerState);
+  PlayerState* pPlayerState_ = const_cast<PlayerState*>(p_player_state);
   Message msg("Load");
   if (pPlayerState_) {
     msg.SetParam("PlayerState", LuaReference::CreateFromPush(*pPlayerState_));
@@ -136,63 +134,63 @@ void StepsDisplay::Load(
 void StepsDisplay::SetFromGameState(PlayerNumber pn) {
   if (GAMESTATE->IsCourseMode()) {
     // figure out what course type is selected somehow.
-    const Trail* pTrail = GAMESTATE->m_pCurTrail[pn];
-    if (pTrail) {
-      SetFromTrail(pTrail);
+    const Trail* trail = GAMESTATE->cur_trail_[pn];
+    if (trail) {
+      SetFromTrail(trail);
     } else {
       SetFromStepsTypeAndMeterAndDifficultyAndCourseType(
-          StepsType_Invalid, 0, GAMESTATE->m_PreferredCourseDifficulty[pn],
+          StepsType_Invalid, 0, GAMESTATE->preferred_course_difficulty_[pn],
           CourseType_Invalid);
     }
   } else {
-    const Steps* pSteps = GAMESTATE->m_pCurSteps[pn];
-    if (pSteps) {
-      SetFromSteps(pSteps);
+    const Steps* steps = GAMESTATE->cur_steps_[pn];
+    if (steps) {
+      SetFromSteps(steps);
     } else {
       SetFromStepsTypeAndMeterAndDifficultyAndCourseType(
-          StepsType_Invalid, 0, GAMESTATE->m_PreferredDifficulty[pn],
+          StepsType_Invalid, 0, GAMESTATE->preferred_difficulty_[pn],
           CourseType_Invalid);
     }
   }
 }
 
-void StepsDisplay::SetFromSteps(const Steps* pSteps) {
-  if (pSteps == nullptr) {
+void StepsDisplay::SetFromSteps(const Steps* steps) {
+  if (steps == nullptr) {
     Unset();
     return;
   }
 
   SetParams params = {
-      pSteps,
+      steps,
       nullptr,
-      pSteps->GetMeter(),
-      pSteps->m_StepsType,
-      pSteps->GetDifficulty(),
+      steps->GetMeter(),
+      steps->steps_type_,
+      steps->GetDifficulty(),
       CourseType_Invalid};
   SetInternal(params);
 }
 
-void StepsDisplay::SetFromTrail(const Trail* pTrail) {
-  if (pTrail == nullptr) {
+void StepsDisplay::SetFromTrail(const Trail* trail) {
+  if (trail == nullptr) {
     Unset();
     return;
   }
 
   SetParams params = {
       nullptr,
-      pTrail,
-      pTrail->GetMeter(),
-      pTrail->m_StepsType,
-      pTrail->m_CourseDifficulty,
-      pTrail->m_CourseType};
+      trail,
+      trail->GetMeter(),
+      trail->steps_type_,
+      trail->course_difficulty_,
+      trail->course_type_};
   SetInternal(params);
 }
 
 void StepsDisplay::Unset() { this->SetVisible(false); }
 
 void StepsDisplay::SetFromStepsTypeAndMeterAndDifficultyAndCourseType(
-    StepsType st, int iMeter, Difficulty dc, CourseType ct) {
-  SetParams params = {nullptr, nullptr, iMeter, st, dc, ct};
+    StepsType st, int meter, Difficulty dc, CourseType ct) {
+  SetParams params = {nullptr, nullptr, meter, st, dc, ct};
   SetInternal(params);
 }
 
@@ -200,91 +198,91 @@ void StepsDisplay::SetInternal(const SetParams& params) {
   this->SetVisible(true);
   Message msg("Set");
 
-  std::string sCustomDifficulty;
-  if (params.pSteps) {
-    sCustomDifficulty = StepsToCustomDifficulty(params.pSteps);
-  } else if (params.pTrail) {
-    sCustomDifficulty = TrailToCustomDifficulty(params.pTrail);
+  std::string custom_difficulty;
+  if (params.steps_) {
+    custom_difficulty = StepsToCustomDifficulty(params.steps_);
+  } else if (params.trail_) {
+    custom_difficulty = TrailToCustomDifficulty(params.trail_);
   } else {
-    sCustomDifficulty = GetCustomDifficulty(params.st, params.dc, params.ct);
+    custom_difficulty = GetCustomDifficulty(params.st_, params.dc_, params.ct_);
   }
-  msg.SetParam("CustomDifficulty", sCustomDifficulty);
+  msg.SetParam("CustomDifficulty", custom_difficulty);
 
-  std::string sDisplayDescription;
-  if (params.pSteps && params.pSteps->IsAnEdit()) {
-    sDisplayDescription = params.pSteps->GetDescription();
-  } else if (sCustomDifficulty.empty()) {
-    sDisplayDescription = std::string();
+  std::string display_description;
+  if (params.steps_ && params.steps_->IsAnEdit()) {
+    display_description = params.steps_->GetDescription();
+  } else if (custom_difficulty.empty()) {
+    display_description = std::string();
   } else {
-    sDisplayDescription = CustomDifficultyToLocalizedString(sCustomDifficulty);
+    display_description = CustomDifficultyToLocalizedString(custom_difficulty);
   }
-  msg.SetParam("DisplayDescription", sDisplayDescription);
+  msg.SetParam("DisplayDescription", display_description);
 
-  std::string sDisplayCredit;
-  if (params.pSteps) {
-    sDisplayCredit = params.pSteps->GetCredit();
+  std::string display_credit;
+  if (params.steps_) {
+    display_credit = params.steps_->GetCredit();
   }
 
-  if (params.pSteps) {
-    msg.SetParam("Steps", LuaReference::CreateFromPush(*(Steps*)params.pSteps));
+  if (params.steps_) {
+    msg.SetParam("Steps", LuaReference::CreateFromPush(*(Steps*)params.steps_));
   }
-  if (params.pTrail) {
-    msg.SetParam("Trail", LuaReference::CreateFromPush(*(Trail*)params.pTrail));
+  if (params.trail_) {
+    msg.SetParam("Trail", LuaReference::CreateFromPush(*(Trail*)params.trail_));
   }
-  msg.SetParam("Meter", params.iMeter);
-  msg.SetParam("StepsType", params.st);
+  msg.SetParam("Meter", params.meter_);
+  msg.SetParam("StepsType", params.st_);
 
-  m_sprFrame->HandleMessage(msg);
+  spr_frame_->HandleMessage(msg);
 
-  if (m_bShowTicks) {
+  if (show_ticks_) {
     // todo: let themers handle the logic of tick text. -aj
     char on = char('1');
     char off = '0';
 
-    std::string sNewText;
-    int iNumOn = std::min((int)m_iMaxTicks, params.iMeter);
-    sNewText.insert(sNewText.end(), iNumOn, on);
-    int iNumOff = std::max(0, m_iNumTicks - iNumOn);
-    sNewText.insert(sNewText.end(), iNumOff, off);
-    m_textTicks.SetText(sNewText);
-    m_textTicks.HandleMessage(msg);
+    std::string new_text;
+    int num_on = std::min((int)max_ticks_, params.meter_);
+    new_text.insert(new_text.end(), num_on, on);
+    int num_off = std::max(0, num_ticks_ - num_on);
+    new_text.insert(new_text.end(), num_off, off);
+    text_ticks_.SetText(new_text);
+    text_ticks_.HandleMessage(msg);
   }
 
-  if (m_bShowMeter) {
-    if (params.iMeter == 0)  // Unset calls with this
+  if (show_meter_) {
+    if (params.meter_ == 0)  // Unset calls with this
     {
-      m_textMeter.SetText(m_sZeroMeterString);
+      text_meter_.SetText(zero_meter_string_);
     } else {
-      const std::string sMeter =
-          ssprintf(m_sMeterFormatString.GetValue().c_str(), params.iMeter);
-      m_textMeter.SetText(sMeter);
-      m_textMeter.HandleMessage(msg);
+      const std::string meter =
+          ssprintf(meter_format_string_.GetValue().c_str(), params.meter_);
+      text_meter_.SetText(meter);
+      text_meter_.HandleMessage(msg);
     }
   }
 
-  if (m_bShowDescription) {
-    m_textDescription.SetText(sDisplayDescription);
-    m_textDescription.HandleMessage(msg);
+  if (show_description_) {
+    text_description_.SetText(display_description);
+    text_description_.HandleMessage(msg);
   }
-  if (m_bShowCredit) {
-    m_textAuthor.SetText(sDisplayCredit);
-    m_textAuthor.HandleMessage(msg);
-  }
-
-  if (m_bShowAutogen) {
-    bool b = params.pSteps && params.pSteps->IsAutogen();
-    m_sprAutogen->HandleMessage(msg);
-    m_sprAutogen->SetVisible(b);
+  if (show_credit_) {
+    text_author_.SetText(display_credit);
+    text_author_.HandleMessage(msg);
   }
 
-  if (m_bShowStepsType) {
-    if (params.st != StepsType_Invalid) {
+  if (show_autogen_) {
+    bool b = params.steps_ && params.steps_->IsAutogen();
+    spr_autogen_->HandleMessage(msg);
+    spr_autogen_->SetVisible(b);
+  }
+
+  if (show_steps_type_) {
+    if (params.st_ != StepsType_Invalid) {
       /*
       std::string sStepsType = GAMEMAN->GetStepsTypeInfo(params.st).szName;
       m_sprStepsType.Load( THEME->GetPathG(m_sMetricsGroup,"StepsType
       "+sStepsType) );
       */
-      m_sprStepsType->HandleMessage(msg);
+      spr_steps_type_->HandleMessage(msg);
     }
   }
 
@@ -305,8 +303,8 @@ class LunaStepsDisplay : public Luna<StepsDisplay> {
     if (lua_isnil(L, 1)) {
       p->SetFromSteps(nullptr);
     } else {
-      Steps* pS = Luna<Steps>::check(L, 1);
-      p->SetFromSteps(pS);
+      Steps* s = Luna<Steps>::check(L, 1);
+      p->SetFromSteps(s);
     }
     COMMON_RETURN_SELF;
   }
@@ -314,8 +312,8 @@ class LunaStepsDisplay : public Luna<StepsDisplay> {
     if (lua_isnil(L, 1)) {
       p->SetFromTrail(nullptr);
     } else {
-      Trail* pT = Luna<Trail>::check(L, 1);
-      p->SetFromTrail(pT);
+      Trail* t = Luna<Trail>::check(L, 1);
+      p->SetFromTrail(t);
     }
     COMMON_RETURN_SELF;
   }

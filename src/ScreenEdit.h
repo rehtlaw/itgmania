@@ -1,6 +1,7 @@
 #ifndef SCREEN_EDIT_H
 #define SCREEN_EDIT_H
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,7 @@
 #include "Song.h"
 #include "SongPosition.h"
 #include "Steps.h"
+#include "TempoDetector.h"
 #include "ThemeMetric.h"
 #include "TimingData.h"
 #include "TimingSegments.h"
@@ -169,7 +171,13 @@ enum EditButton {
 
   EDIT_BUTTON_SAVE, /**< Save the present changes into the chart. */
 
-  EDIT_BUTTON_UNDO, /**< Undo a recent change. */
+  EDIT_BUTTON_UNDO,  /**< Undo a recent change. */
+  EDIT_BUTTON_REDO,  /**< Redo a change that was undone. */
+  EDIT_BUTTON_COPY,  /**< Copy the current selection to the clipboard. */
+  EDIT_BUTTON_CUT,   /**< Cut the current selection to the clipboard. */
+  EDIT_BUTTON_PASTE, /**< Paste the clipboard at the current beat. */
+
+  EDIT_BUTTON_TOGGLE_WAVEFORM, /**< Show/hide the song waveform. */
 
   EDIT_BUTTON_ADD_COURSE_MODS,
 
@@ -193,13 +201,13 @@ const int NUM_EDIT_TO_MENU_SLOTS = 2;
  * input in g_MapEditToDIHold must be held when pressing any key in
  * g_MapEditToDI for the input to occur. */
 struct MapEditToDI {
-  DeviceInput button[NUM_EditButton][NUM_EDIT_TO_DEVICE_SLOTS];
-  DeviceInput hold[NUM_EditButton][NUM_EDIT_TO_DEVICE_SLOTS];
+  DeviceInput button_[NUM_EditButton][NUM_EDIT_TO_DEVICE_SLOTS];
+  DeviceInput hold_[NUM_EditButton][NUM_EDIT_TO_DEVICE_SLOTS];
   void Clear() {
     FOREACH_EditButton(e) for (int slot = 0; slot < NUM_EDIT_TO_DEVICE_SLOTS;
                                ++slot) {
-      button[e][slot].MakeInvalid();
-      hold[e][slot].MakeInvalid();
+      button_[e][slot].MakeInvalid();
+      hold_[e][slot].MakeInvalid();
     }
   }
 };
@@ -208,10 +216,11 @@ struct MapEditToDI {
  * @brief This is similar to MapEditToDI,
  * but maps GameButton instead of DeviceInput. */
 struct MapEditButtonToMenuButton {
-  GameButton button[NUM_EditButton][NUM_EDIT_TO_MENU_SLOTS];
+  GameButton button_[NUM_EditButton][NUM_EDIT_TO_MENU_SLOTS];
+  MapEditButtonToMenuButton() { Clear(); }
   void Clear() {
     FOREACH_EditButton(e) for (int slot = 0; slot < NUM_EDIT_TO_MENU_SLOTS;
-                               ++slot) button[e][slot] = GameButton_Invalid;
+                               ++slot) button_[e][slot] = GameButton_Invalid;
   }
 };
 /** @brief Edit, record, playback, and synchronize notes. */
@@ -222,22 +231,22 @@ class ScreenEdit : public ScreenWithMenuElements {
   virtual void EndScreen();
 
   virtual ~ScreenEdit();
-  virtual void Update(float fDeltaTime);
+  virtual void Update(float delta_time);
   virtual void DrawPrimitives();
   virtual bool Input(const InputEventPlus& input);
-  bool InputEdit(const InputEventPlus& input, EditButton EditB);
-  bool InputRecord(const InputEventPlus& input, EditButton EditB);
-  bool InputRecordPaused(const InputEventPlus& input, EditButton EditB);
-  bool InputPlay(const InputEventPlus& input, EditButton EditB);
+  bool InputEdit(const InputEventPlus& input, EditButton edit_b);
+  bool InputRecord(const InputEventPlus& input, EditButton edit_b);
+  bool InputRecordPaused(const InputEventPlus& input, EditButton edit_b);
+  bool InputPlay(const InputEventPlus& input, EditButton edit_b);
   virtual void HandleMessage(const Message& msg);
-  virtual void HandleScreenMessage(const ScreenMessage SM);
+  virtual void HandleScreenMessage(const ScreenMessage sm);
 
   void SetDirty(bool dirty);
-  bool IsDirty() const { return m_dirty; }
+  bool IsDirty() const { return dirty_; }
 
   void PerformSave(bool autosave);
 
-  EditState GetEditState() { return m_EditState; }
+  EditState GetEditState() { return edit_state_; }
 
   // For seeking through the song instantly.
   void SeekSong(float second);
@@ -247,22 +256,36 @@ class ScreenEdit : public ScreenWithMenuElements {
 
  protected:
   virtual ScreenType GetScreenType() const {
-    return m_EditState == STATE_PLAYING
+    return edit_state_ == STATE_PLAYING
                ? gameplay
                : ScreenWithMenuElements::GetScreenType();
   }
 
   void TransitionEditState(EditState em);
-  void ScrollTo(float fDestinationBeat);
+  void ScrollTo(float destination_beat);
   void PlayTicks();
   void PlayPreviewMusic();
 
   // Call this before modifying m_NoteDataEdit.
-  void SaveUndo();
+  void SaveUndo(const std::string& description = "Edit");
   /** @brief Revert the last change made to m_NoteDataEdit. */
   void Undo();
-  /** @brief Remove the previously stored NoteData to prevent undoing. */
+  /** @brief Reapply the last change that was undone. */
+  void Redo();
+  /** @brief Remove the previously stored NoteData to prevent undoing/redoing.
+   */
   void ClearUndo();
+  /** @brief Cut/copy the current area selection to the clipboard, or report
+   * failure via a system message if there is no selection. When bIncludeTiming
+   * is set, the timing segments in the selection travel with the notes. */
+  void CutSelectionToClipboard(bool include_timing);
+  void CopySelectionToClipboard(bool include_timing);
+  /** @brief Paste the clipboard at the current beat, reporting the result via
+   * a system message. */
+  void PasteClipboardAtCurrentBeat(bool include_timing);
+  /** @brief Show/hide the song waveform, reporting the new state via a
+   * system message. */
+  void ToggleWaveform();
   /**
    * @brief This is to be called after modifying m_NoteDataEdit.
    *
@@ -287,130 +310,176 @@ class ScreenEdit : public ScreenWithMenuElements {
   /** @brief Display the TimingData menu for editing song and step timing. */
   void DisplayTimingMenu();
 
+  /** @brief Convert a screen y coordinate to the beat drawn at that point. */
+  float MouseYToBeat(float screen_y);
+  /** @brief Turn the area the mouse was dragged over into an area selection. */
+  void FinishMouseDragSelection();
+
+  /** @brief Display the menu for detecting and applying BPM/offset. */
+  void DisplayAdjustSyncMenu();
+  /** @brief Start detecting the BPM/offset of the current chart's music. */
+  void StartTempoDetection();
+
   enum TimingChangeMenuPurpose {
     menu_is_for_copying,
     menu_is_for_shifting,
     menu_is_for_clearing
   };
-  TimingChangeMenuPurpose m_timing_change_menu_purpose;
-  int m_timing_rows_being_shitted;  // How far the timing is being shitted.
+  TimingChangeMenuPurpose timing_change_menu_purpose_;
+  int timing_rows_being_shitted_;  // How far the timing is being shitted.
   void DisplayTimingChangeMenu();
 
-  EditState m_EditState;
+  EditState edit_state_;
 
-  Song* m_pSong;
-  Steps* m_pSteps;
+  Song* song_;
+  Steps* steps_;
 
-  PlayerNumber m_InputPlayerNumber;
+  PlayerNumber input_player_number_;
   PlayerNumber main_player_;
-  PlayerState m_PlayerStateEdit;
-  NoteField m_NoteFieldEdit;
-  NoteData m_NoteDataEdit;
-  SnapDisplay m_SnapDisplay;
+  PlayerState player_state_edit_;
+  NoteField note_field_edit_;
+  NoteData note_data_edit_;
+  SnapDisplay snap_display_;
 
-  BitmapText m_textInputTips;
+  BitmapText text_input_tips_;
 
   /** @brief The player options before messing with attacks. */
-  ModsGroup<PlayerOptions> originalPlayerOptions;
+  ModsGroup<PlayerOptions> original_player_options_;
 
   /**
    * @brief Keep a backup of the present Step TimingData when
    * entering a playing or recording state.
    *
    * This is mainly to allow playing a chart with Song Timing. */
-  TimingData backupStepTiming;
+  TimingData backup_step_timing_;
 
   /**
    * @brief Allow for copying and pasting a song's (or steps's) full Timing
    * Data.
+   *
+   * Static so this persists across ScreenEdit instances (see m_Clipboard).
    */
-  TimingData clipboardFullTiming;
+  static TimingData clipboard_full_timing_;
 
   /** @brief The current TapNote that would be inserted. */
-  TapNote m_selectedTap;
+  TapNote selected_tap_;
 
   /** @brief The type of segment users will jump back and forth between. */
-  TimingSegmentType currentCycleSegment;
+  TimingSegmentType current_cycle_segment_;
+
+  /** @brief Runs while the music is being analyzed for its BPM and offset. */
+  TempoDetector* tempo_detector_;
+  std::vector<TempoResult> tempo_results_;
+  std::string tempo_progress_;
 
   void UpdateTextInfo();
-  BitmapText m_textInfo;  // status information that changes
-  bool m_bTextInfoNeedsUpdate;
+  BitmapText text_info_;  // status information that changes
+  bool text_info_needs_update_;
 
-  BitmapText m_textPlayRecordHelp;
+  BitmapText text_play_record_help_;
 
   // keep track of where we are and what we're doing
-  float m_fTrailingBeat;
+  float trailing_beat_;
   // the above approaches GAMESTATE->m_fSongBeat, which is the actual beat
   /**
    * @brief The location we were at when shift was pressed.
    *
    * If shift wasn't pressed, this will be -1. */
-  int m_iShiftAnchor;
+  int shift_anchor_;
 
-  /** @brief The NoteData that has been cut or copied. */
-  NoteData m_Clipboard;
-  bool m_bHasUndo;
   /**
-   * @brief The NoteData as it once just one action prior.
+   * @brief The NoteData that has been cut or copied.
    *
-   * TODO: Convert this into a stack or vector of NoteData to allow multiple
-   * undos. -aj
-   * TODO: Look into a redo option. -aj */
-  NoteData m_Undo;
+   * This is static so that the clipboard persists when switching between
+   * charts/difficulties, which destroys and recreates ScreenEdit. */
+  static NoteData clipboard_;
+
+  /** @brief Whether the last cut/copy also captured the timing segments in
+   * the selection, so that pasting can restore them. */
+  static bool clipboard_has_timing_;
+
+  /** @brief The marquee used to select an area with the mouse. */
+  bool mouse_dragging_;
+  float mouse_drag_start_x_, mouse_drag_start_y_;
+  float mouse_drag_current_x_, mouse_drag_current_y_;
+  Quad rect_mouse_selection_;
+
+  /** @brief One saved state in the undo/redo history. */
+  struct UndoState {
+    NoteData note_data_;
+    std::string description_;
+  };
+  static const size_t kMaxUndoStates = 50;
+  /** @brief States that can be restored via Undo(), most recent last. */
+  std::vector<UndoState> undo_stack_;
+  /** @brief States that can be restored via Redo(), most recent last. */
+  std::vector<UndoState> redo_stack_;
 
   /** @brief Has the NoteData been changed such that a user should be prompted
    * to save? */
-  bool m_dirty;
-  float m_next_autosave_time;
+  bool dirty_;
+  float next_autosave_time_;
 
   /** @brief The sound that is played when a note is added. */
-  RageSound m_soundAddNote;
+  RageSound sound_add_note_;
   /** @brief The sound that is played when a note is removed. */
-  RageSound m_soundRemoveNote;
-  RageSound m_soundChangeLine;
-  RageSound m_soundChangeSnap;
-  RageSound m_soundMarker;
-  RageSound m_soundValueIncrease;
-  RageSound m_soundValueDecrease;
+  RageSound sound_remove_note_;
+  RageSound sound_change_line_;
+  RageSound sound_change_snap_;
+  RageSound sound_marker_;
+  RageSound sound_value_increase_;
+  RageSound sound_value_decrease_;
   /** @brief The sound that is played when switching players for Routine. */
-  RageSound m_soundSwitchPlayer;
+  RageSound sound_switch_player_;
   /** @brief The sound that is played when switching song/step timing. */
-  RageSound m_soundSwitchTiming;
+  RageSound sound_switch_timing_;
   /** @brief The sound that is played when switching to a different chart. */
-  RageSound m_soundSwitchSteps;
+  RageSound sound_switch_steps_;
   /** @brief The sound that is played when the chart is saved. */
-  RageSound m_soundSave;
+  RageSound sound_save_;
 
   // used for reverting
   void CopyToLastSave();
   void CopyFromLastSave();
   void RevertFromDisk();
 
-  Song m_SongLastSave;
-  std::vector<Steps> m_vStepsLastSave;
+  Song song_last_save_;
+  std::vector<Steps> steps_last_save_;
 
   // for MODE_RECORD
-  NoteField m_NoteFieldRecord;
-  NoteData m_NoteDataRecord;
-  RageTimer m_RemoveNoteButtonLastChanged;
-  bool m_bRemoveNoteButtonDown;
+  NoteField note_field_record_;
+  NoteData note_data_record_;
+  RageTimer remove_note_button_last_changed_;
+  bool remove_note_button_down_;
 
   // for MODE_PLAY
   EditModePlayerManager player_manager_;
   void SetupCourseAttacks();
-  Background m_Background;
-  Foreground m_Foreground;
-  bool m_bReturnToRecordMenuAfterPlay;
+  Background background_;
+  Foreground foreground_;
+  bool return_to_record_menu_after_play_;
 
   // for MODE_RECORD and MODE_PLAY
-  int m_iStartPlayingAt, m_iStopPlayingAt;
-  float m_fBeatToReturnTo;
+  int start_playing_at_, stop_playing_at_;
+  float beat_to_return_to_;
 
-  AutoKeysounds m_AutoKeysounds;
-  RageSound* m_pSoundMusic;
-  GameplayAssist m_GameplayAssist;
+  AutoKeysounds auto_keysounds_;
+  RageSound* sound_music_;
+  GameplayAssist gameplay_assist_;
 
   ThemeMetric<EditMode> EDIT_MODE;
+
+  // Scroll acceleration tracking for mouse wheel
+  RageTimer last_wheel_scroll_time_;
+  int consecutive_wheel_scrolls_;
+  float scroll_acceleration_multiplier_;
+  static const float kScrollAccelerationResetTime;  // Time in seconds to
+                                                    // reset scroll counter
+  static const float kMaxScrollAccelerationMultiplier;
+
+  // Scroll-speed presets stepped through by EDIT_BUTTON_SCROLL_SPEED_UP/DOWN
+  // (CTRL+Up/Down) and CTRL+wheel; parsed from the ScrollSpeedPresets metric.
+  std::vector<float> scroll_speed_presets_;
 
  public:
   /** @brief What are the choices that one can make on the main menu? */
@@ -428,6 +497,7 @@ class ScreenEdit : public ScreenWithMenuElements {
     options,            /**< Modify the PlayerOptions and SongOptions. */
     edit_song_info,     /**< Edit some general information about the song. */
     edit_timing_data,   /**< Edit the chart's timing data. */
+    adjust_sync,        /**< Detect and apply the music's BPM and offset. */
     view_steps_data,    /**< View step statistics. */
     play_preview_music, /**< Play the song's preview music. */
     exit,
@@ -436,12 +506,12 @@ class ScreenEdit : public ScreenWithMenuElements {
     MAIN_MENU_CHOICE_INVALID
   };
   int GetSongOrNotesEnd();
-  void HandleMainMenuChoice(MainMenuChoice c, const std::vector<int>& iAnswers);
+  void HandleMainMenuChoice(MainMenuChoice c, const std::vector<int>& answers);
   void HandleMainMenuChoice(MainMenuChoice c) {
     const std::vector<int> v;
     HandleMainMenuChoice(c, v);
   }
-  MainMenuChoice m_CurrentAction;
+  MainMenuChoice current_action_;
 
   /** @brief How does one alter a selection of NoteData? */
   enum AlterMenuChoice {
@@ -495,11 +565,11 @@ class ScreenEdit : public ScreenWithMenuElements {
   }
 
   void HandleAreaMenuChoice(
-      AreaMenuChoice c, const std::vector<int>& iAnswers,
-      bool bAllowUndo = true);
-  void HandleAreaMenuChoice(AreaMenuChoice c, bool bAllowUndo = true) {
+      AreaMenuChoice c, const std::vector<int>& answers,
+      bool allow_undo = true);
+  void HandleAreaMenuChoice(AreaMenuChoice c, bool allow_undo = true) {
     const std::vector<int> v;
-    HandleAreaMenuChoice(c, v, bAllowUndo);
+    HandleAreaMenuChoice(c, v, allow_undo);
   }
   /** @brief How should the selected notes be transformed? */
   enum TurnType {
@@ -577,7 +647,7 @@ class ScreenEdit : public ScreenWithMenuElements {
     NUM_STEPS_INFORMATION_CHOICES
   };
   void HandleStepsInformationChoice(
-      StepsInformationChoice c, const std::vector<int>& iAnswers);
+      StepsInformationChoice c, const std::vector<int>& answers);
 
   enum StepsDataChoice {
     tap_notes,
@@ -618,7 +688,7 @@ class ScreenEdit : public ScreenWithMenuElements {
     NUM_SONG_INFORMATION_CHOICES
   };
   void HandleSongInformationChoice(
-      SongInformationChoice c, const std::vector<int>& iAnswers);
+      SongInformationChoice c, const std::vector<int>& answers);
 
   enum TimingDataInformationChoice {
     beat_0_offset,
@@ -647,7 +717,7 @@ class ScreenEdit : public ScreenWithMenuElements {
     NUM_TIMING_DATA_INFORMATION_CHOICES
   };
   void HandleTimingDataInformationChoice(
-      TimingDataInformationChoice c, const std::vector<int>& iAnswers);
+      TimingDataInformationChoice c, const std::vector<int>& answers);
 
   enum TimingDataChangeChoice {
     timing_all,
@@ -666,6 +736,18 @@ class ScreenEdit : public ScreenWithMenuElements {
   };
   void HandleTimingDataChangeChoice(
       TimingDataChangeChoice choice, const std::vector<int>& answers);
+
+  /**
+   * @brief The rows of the Adjust Sync menu.
+   *
+   * Each detected result adds an "apply" row followed by two read-only rows,
+   * so apply rows use adjust_sync_apply plus the index of the result. */
+  enum AdjustSyncChoice {
+    adjust_sync_find_bpm,
+    adjust_sync_readonly,
+    adjust_sync_apply
+  };
+  void HandleAdjustSyncMenuChoice(int row_code);
 
   enum BGChangeChoice {
     layer,
@@ -702,7 +784,7 @@ class ScreenEdit : public ScreenWithMenuElements {
    * It is important that this is only called in Song Timing mode.
    * @param c the Background Change style requested.
    * @param iAnswers the other settings involving the change. */
-  void HandleBGChangeChoice(BGChangeChoice c, const std::vector<int>& iAnswers);
+  void HandleBGChangeChoice(BGChangeChoice c, const std::vector<int>& answers);
 
   enum CourseAttackChoice {
     duration,
@@ -711,42 +793,46 @@ class ScreenEdit : public ScreenWithMenuElements {
     NUM_CourseAttackChoice
   };
 
-  enum StepAttackChoice {
-    sa_duration,
-    sa_set_mods,
-    sa_remove,
-    NUM_StepAttackChoice
-  };
-
   void InitEditMappings();
-  EditButton DeviceToEdit(const DeviceInput& DeviceI) const;
-  EditButton MenuButtonToEditButton(GameButton MenuI) const;
+  EditButton DeviceToEdit(const DeviceInput& device_i) const;
+  EditButton MenuButtonToEditButton(GameButton menu_i) const;
   bool EditToDevice(
-      EditButton button, int iSlotNum, DeviceInput& DeviceI) const;
-  bool EditPressed(EditButton button, const DeviceInput& DeviceI);
+      EditButton button, int slot_num, DeviceInput& device_i) const;
+  bool EditPressed(EditButton button, const DeviceInput& device_i);
   bool EditIsBeingPressed(EditButton button) const;
   const MapEditToDI* GetCurrentDeviceInputMap() const;
   const MapEditButtonToMenuButton* GetCurrentMenuButtonMap() const;
   void LoadKeymapSectionIntoMappingsMember(
       const XNode* section, MapEditToDI& mappings);
-  MapEditToDI m_EditMappingsDeviceInput;
-  MapEditToDI m_PlayMappingsDeviceInput;
-  MapEditToDI m_RecordMappingsDeviceInput;
-  MapEditToDI m_RecordPausedMappingsDeviceInput;
-  MapEditButtonToMenuButton m_EditMappingsMenuButton;
-  MapEditButtonToMenuButton m_PlayMappingsMenuButton;
-  MapEditButtonToMenuButton m_RecordMappingsMenuButton;
-  MapEditButtonToMenuButton m_RecordPausedMappingsMenuButton;
+  MapEditToDI edit_mappings_device_input_;
+  MapEditToDI play_mappings_device_input_;
+  MapEditToDI record_mappings_device_input_;
+  MapEditToDI record_paused_mappings_device_input_;
+  MapEditButtonToMenuButton edit_mappings_menu_button_;
+  MapEditButtonToMenuButton play_mappings_menu_button_;
+  MapEditButtonToMenuButton record_mappings_menu_button_;
+  MapEditButtonToMenuButton record_paused_mappings_menu_button_;
 
-  void MakeFilteredMenuDef(const MenuDef* pDef, MenuDef& menu);
+  void MakeFilteredMenuDef(const MenuDef* def, MenuDef& menu);
   void EditMiniMenu(
-      const MenuDef* pDef, ScreenMessage SM_SendOnOK = SM_None,
-      ScreenMessage SM_SendOnCancel = SM_None);
-
-  int attackInProcess;
-  int modInProcess;
+      const MenuDef* def, ScreenMessage sm_send_on_ok = SM_None,
+      ScreenMessage sm_send_on_cancel = SM_None);
 
  private:
+  int mod_in_process_;
+
+  enum class AttackSource { Song, Steps };
+  struct SelectedAttack {
+    AttackSource source_;
+    int index_;
+  };
+  std::optional<SelectedAttack> selected_attack_;
+
+  AttackArray GetAttacksForEditing() const;
+  AttackArray& GetAttackArray(AttackSource source);
+  AttackArray& GetSelectedAttackArray();
+  Attack& GetSelectedAttack();
+  SelectedAttack ResolveAttackIndex(int combined_index) const;
   /**
    * @brief Retrieve the appropriate TimingData based on GAMESTATE.
    * @return the proper TimingData. */
@@ -758,7 +844,7 @@ class ScreenEdit : public ScreenWithMenuElements {
    * @brief Retrieve the appropriate SongPosition data based on GAMESTATE.
    * @return the proper SongPosition. */
   SongPosition& GetAppropriatePosition() const;
-  void SetBeat(float fBeat);
+  void SetBeat(float beat);
   float GetBeat();
   int GetRow();
 };

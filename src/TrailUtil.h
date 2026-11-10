@@ -18,31 +18,29 @@ namespace TrailUtil {
  * <a class="el" href="class_song.html">Songs</a> in the Trail.
  * @param pTrail the Trail itself.
  * @return the number of <a class="el" href="class_song.html">Songs</a>. */
-int GetNumSongs(const Trail* pTrail);
+int GetNumSongs(const Trail* trail);
 /**
  * @brief Retrieve how long the Trail will last in seconds.
  * @param pTrail the Trail itself.
  * @return the total run time of the Trail. */
-float GetTotalSeconds(const Trail* pTrail);
+float GetTotalSeconds(const Trail* trail);
 };  // namespace TrailUtil
 
 class TrailID {
-  StepsType st;
-  CourseDifficulty cd;
+  StepsType st_;
+  CourseDifficulty cd_;
 
  public:
-  TrailID() : st(StepsType_Invalid), cd(Difficulty_Invalid) {}
+  TrailID() : st_(StepsType_Invalid), cd_(Difficulty_Invalid) {}
   void Unset() { FromTrail(nullptr); }
   void FromTrail(const Trail* p);
-  Trail* ToTrail(const Course* p, bool bAllowNull) const;
   bool operator<(const TrailID& rhs) const;
-  bool MatchesStepsType(StepsType s) const { return st == s; }
+  bool MatchesStepsType(StepsType s) const { return st_ == s; }
 
   XNode* CreateNode() const;
-  void LoadFromNode(const XNode* pNode);
-  std::string ToString() const;
+  void LoadFromNode(const XNode* node);
   bool IsValid() const;
-  static void Invalidate(Song* pStaleSong);
+  static void Invalidate(Song* stale_song);
 };
 
 #endif

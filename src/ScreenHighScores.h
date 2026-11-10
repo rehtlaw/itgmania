@@ -33,29 +33,29 @@ LuaDeclareType(HighScoresType);
 class ScoreScroller : public DynamicActorScroller {
  public:
   ScoreScroller();
-  void LoadSongs(int iNumRecentScores);
-  void LoadCourses(CourseType ct, int iNumRecentScores);
-  void Load(std::string sClassName);
+  void LoadSongs(int num_recent_scores);
+  void LoadCourses(CourseType ct, int num_recent_scores);
+  void Load(std::string class_name);
   void SetDisplay(
-      const std::vector<DifficultyAndStepsType>& DifficultiesToShow);
-  bool Scroll(int iDir);
+      const std::vector<DifficultyAndStepsType>& difficulties_to_show);
+  bool Scroll(int dir);
   void ScrollTop();
 
  protected:
-  virtual void ConfigureActor(Actor* pActor, int iItem);
-  std::vector<DifficultyAndStepsType> m_DifficultiesToShow;
+  virtual void ConfigureActor(Actor* actor, int item);
+  std::vector<DifficultyAndStepsType> difficulties_to_show_;
 
   struct ScoreRowItemData  // for all_steps and all_courses
   {
     ScoreRowItemData() {
-      m_pSong = nullptr;
-      m_pCourse = nullptr;
+      song_ = nullptr;
+      course_ = nullptr;
     }
 
-    Song* m_pSong;
-    Course* m_pCourse;
+    Song* song_;
+    Course* course_;
   };
-  std::vector<ScoreRowItemData> m_vScoreRowItemData;
+  std::vector<ScoreRowItemData> score_row_item_data_;
 
   ThemeMetric<int> SCROLLER_ITEMS_TO_DRAW;
   ThemeMetric<float> SCROLLER_SECONDS_PER_ITEM;
@@ -66,7 +66,7 @@ class ScreenHighScores : public ScreenAttract {
   virtual void Init();
   virtual void BeginScreen();
 
-  void HandleScreenMessage(const ScreenMessage SM);
+  void HandleScreenMessage(const ScreenMessage sm);
   virtual bool Input(const InputEventPlus& input);
   virtual bool MenuStart(const InputEventPlus& input);
   virtual bool MenuBack(const InputEventPlus& input);
@@ -88,7 +88,7 @@ class ScreenHighScores : public ScreenAttract {
   }
 
  private:
-  void DoScroll(int iDir);
+  void DoScroll(int dir);
 
   ThemeMetric<bool> MANUAL_SCROLLING;
   ThemeMetric<HighScoresType> HIGH_SCORES_TYPE;
@@ -96,7 +96,7 @@ class ScreenHighScores : public ScreenAttract {
   ThemeMetric1D<Difficulty> COLUMN_DIFFICULTY;
   ThemeMetric1D<StepsType> COLUMN_STEPS_TYPE;
   ThemeMetric<int> MAX_ITEMS_TO_SHOW;
-  ScoreScroller m_Scroller;
+  ScoreScroller scroller_;
 };
 
 #endif

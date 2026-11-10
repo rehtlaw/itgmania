@@ -92,7 +92,7 @@ StringToX(InputMode);
 // REGISTER_SCREEN_CLASS( ScreenOptions );	// can't be instantiated
 ScreenOptions::ScreenOptions() {
   // These can be overridden in a derived Init().
-  switch (PREFSMAN->m_iArcadeOptionsNavigation) {
+  switch (PREFSMAN->arcade_options_navigation_) {
     case 0:
       SetNavigation(NAV_FIVE_KEY);
       break;
@@ -103,151 +103,151 @@ ScreenOptions::ScreenOptions() {
       SetNavigation(NAV_THREE_KEY_ALT);
       break;
   }
-  m_InputMode = INPUTMODE_SHARE_CURSOR;
+  input_mode_ = INPUTMODE_SHARE_CURSOR;
 }
 
 void ScreenOptions::Init() {
-  NUM_ROWS_SHOWN.Load(m_sName, "NumRowsShown");
-  ROW_INIT_COMMAND.Load(m_sName, "RowInitCommand");
-  ROW_ON_COMMAND.Load(m_sName, "RowOnCommand");
-  ROW_OFF_COMMAND.Load(m_sName, "RowOffCommand");
-  SHOW_SCROLL_BAR.Load(m_sName, "ShowScrollBar");
-  SCROLL_BAR_HEIGHT.Load(m_sName, "ScrollBarHeight");
-  SCROLL_BAR_TIME.Load(m_sName, "ScrollBarTime");
-  LINE_HIGHLIGHT_X.Load(m_sName, "LineHighlightX");
-  SHOW_EXIT_ROW.Load(m_sName, "ShowExitRow");
-  SEPARATE_EXIT_ROW.Load(m_sName, "SeparateExitRow");
-  SEPARATE_EXIT_ROW_Y.Load(m_sName, "SeparateExitRowY");
-  SHOW_EXPLANATIONS.Load(m_sName, "ShowExplanations");
+  NUM_ROWS_SHOWN.Load(name_, "NumRowsShown");
+  ROW_INIT_COMMAND.Load(name_, "RowInitCommand");
+  ROW_ON_COMMAND.Load(name_, "RowOnCommand");
+  ROW_OFF_COMMAND.Load(name_, "RowOffCommand");
+  SHOW_SCROLL_BAR.Load(name_, "ShowScrollBar");
+  SCROLL_BAR_HEIGHT.Load(name_, "ScrollBarHeight");
+  SCROLL_BAR_TIME.Load(name_, "ScrollBarTime");
+  LINE_HIGHLIGHT_X.Load(name_, "LineHighlightX");
+  SHOW_EXIT_ROW.Load(name_, "ShowExitRow");
+  SEPARATE_EXIT_ROW.Load(name_, "SeparateExitRow");
+  SEPARATE_EXIT_ROW_Y.Load(name_, "SeparateExitRowY");
+  SHOW_EXPLANATIONS.Load(name_, "ShowExplanations");
   ALLOW_REPEATING_CHANGE_VALUE_INPUT.Load(
-      m_sName, "AllowRepeatingChangeValueInput");
-  CURSOR_TWEEN_SECONDS.Load(m_sName, "CursorTweenSeconds");
-  WRAP_VALUE_IN_ROW.Load(m_sName, "WrapValueInRow");
-  OPTION_ROW_NORMAL_METRICS_GROUP.Load(m_sName, "OptionRowNormalMetricsGroup");
-  OPTION_ROW_EXIT_METRICS_GROUP.Load(m_sName, "OptionRowExitMetricsGroup");
+      name_, "AllowRepeatingChangeValueInput");
+  CURSOR_TWEEN_SECONDS.Load(name_, "CursorTweenSeconds");
+  WRAP_VALUE_IN_ROW.Load(name_, "WrapValueInRow");
+  OPTION_ROW_NORMAL_METRICS_GROUP.Load(name_, "OptionRowNormalMetricsGroup");
+  OPTION_ROW_EXIT_METRICS_GROUP.Load(name_, "OptionRowExitMetricsGroup");
 
-  m_exprRowPositionTransformFunction.SetFromReference(
-      THEME->GetMetricR(m_sName, "RowPositionTransformFunction"));
+  expr_row_position_transform_function_.SetFromReference(
+      THEME->GetMetricR(name_, "RowPositionTransformFunction"));
 
   ScreenWithMenuElements::Init();
 
-  m_SoundChangeCol.Load(THEME->GetPathS(m_sName, "change"), true);
-  m_SoundNextRow.Load(THEME->GetPathS(m_sName, "next"), true);
-  m_SoundPrevRow.Load(THEME->GetPathS(m_sName, "prev"), true);
-  m_SoundToggleOn.Load(THEME->GetPathS(m_sName, "toggle on"), true);
-  m_SoundToggleOff.Load(THEME->GetPathS(m_sName, "toggle off"), true);
-  m_SoundStart.Load(THEME->GetPathS(m_sName, "start"), true);
+  sound_change_col_.Load(THEME->GetPathS(name_, "change"), true);
+  sound_next_row_.Load(THEME->GetPathS(name_, "next"), true);
+  sound_prev_row_.Load(THEME->GetPathS(name_, "prev"), true);
+  sound_toggle_on_.Load(THEME->GetPathS(name_, "toggle on"), true);
+  sound_toggle_off_.Load(THEME->GetPathS(name_, "toggle off"), true);
+  sound_start_.Load(THEME->GetPathS(name_, "start"), true);
 
   // add everything to m_frameContainer so we can animate everything at once
-  m_frameContainer.SetName("Container");
-  LOAD_ALL_COMMANDS(m_frameContainer);
-  this->AddChild(&m_frameContainer);
+  frame_container_.SetName("Container");
+  LOAD_ALL_COMMANDS(frame_container_);
+  this->AddChild(&frame_container_);
 
-  m_sprPage.Load(THEME->GetPathG(m_sName, "page"));
-  m_sprPage->SetName("Page");
-  LOAD_ALL_COMMANDS_AND_SET_XY(m_sprPage);
-  m_frameContainer.AddChild(m_sprPage);
+  spr_page_.Load(THEME->GetPathG(name_, "page"));
+  spr_page_->SetName("Page");
+  LOAD_ALL_COMMANDS_AND_SET_XY(spr_page_);
+  frame_container_.AddChild(spr_page_);
 
   // init line highlights
   FOREACH_PlayerNumber(p) {
-    m_sprLineHighlight[p].Load(
-        THEME->GetPathG(m_sName, ssprintf("LineHighlight P%d", p + 1)));
-    m_sprLineHighlight[p]->SetName(ssprintf("LineHighlightP%d", p + 1));
-    m_sprLineHighlight[p]->SetX(LINE_HIGHLIGHT_X);
-    LOAD_ALL_COMMANDS(m_sprLineHighlight[p]);
-    m_frameContainer.AddChild(m_sprLineHighlight[p]);
+    spr_line_highlight_[p].Load(
+        THEME->GetPathG(name_, ssprintf("LineHighlight P%d", p + 1)));
+    spr_line_highlight_[p]->SetName(ssprintf("LineHighlightP%d", p + 1));
+    spr_line_highlight_[p]->SetX(LINE_HIGHLIGHT_X);
+    LOAD_ALL_COMMANDS(spr_line_highlight_[p]);
+    frame_container_.AddChild(spr_line_highlight_[p]);
   }
 
   // init cursors
   FOREACH_PlayerNumber(p) {
-    m_Cursor[p].Load("OptionsCursor" + PlayerNumberToString(p), true);
-    m_Cursor[p].SetName("Cursor");
-    LOAD_ALL_COMMANDS(m_Cursor[p]);
-    m_frameContainer.AddChild(&m_Cursor[p]);
+    cursor_[p].Load("OptionsCursor" + PlayerNumberToString(p), true);
+    cursor_[p].SetName("Cursor");
+    LOAD_ALL_COMMANDS(cursor_[p]);
+    frame_container_.AddChild(&cursor_[p]);
   }
 
-  switch (m_InputMode) {
+  switch (input_mode_) {
     case INPUTMODE_INDIVIDUAL:
       FOREACH_PlayerNumber(p) {
-        m_textExplanation[p].LoadFromFont(
-            THEME->GetPathF(m_sName, "explanation"));
-        m_textExplanation[p].SetDrawOrder(2);
-        m_textExplanation[p].SetName("Explanation" + PlayerNumberToString(p));
-        LOAD_ALL_COMMANDS_AND_SET_XY(m_textExplanation[p]);
-        m_frameContainer.AddChild(&m_textExplanation[p]);
+        text_explanation_[p].LoadFromFont(
+            THEME->GetPathF(name_, "explanation"));
+        text_explanation_[p].SetDrawOrder(2);
+        text_explanation_[p].SetName("Explanation" + PlayerNumberToString(p));
+        LOAD_ALL_COMMANDS_AND_SET_XY(text_explanation_[p]);
+        frame_container_.AddChild(&text_explanation_[p]);
       }
       break;
     case INPUTMODE_SHARE_CURSOR:
-      m_textExplanationTogether.LoadFromFont(
-          THEME->GetPathF(m_sName, "explanation"));
-      m_textExplanationTogether.SetDrawOrder(2);
-      m_textExplanationTogether.SetName("ExplanationTogether");
-      LOAD_ALL_COMMANDS_AND_SET_XY(m_textExplanationTogether);
-      m_frameContainer.AddChild(&m_textExplanationTogether);
+      text_explanation_together_.LoadFromFont(
+          THEME->GetPathF(name_, "explanation"));
+      text_explanation_together_.SetDrawOrder(2);
+      text_explanation_together_.SetName("ExplanationTogether");
+      LOAD_ALL_COMMANDS_AND_SET_XY(text_explanation_together_);
+      frame_container_.AddChild(&text_explanation_together_);
       break;
     default:
-      FAIL_M(ssprintf("Invalid InputMode: %i", m_InputMode));
+      FAIL_M(ssprintf("Invalid InputMode: %i", input_mode_));
   }
 
   if (SHOW_SCROLL_BAR) {
-    m_ScrollBar.SetName("ScrollBar");
-    m_ScrollBar.SetBarHeight(SCROLL_BAR_HEIGHT);
-    m_ScrollBar.SetBarTime(SCROLL_BAR_TIME);
-    m_ScrollBar.Load("DualScrollBar");
+    scroll_bar_.SetName("ScrollBar");
+    scroll_bar_.SetBarHeight(SCROLL_BAR_HEIGHT);
+    scroll_bar_.SetBarTime(SCROLL_BAR_TIME);
+    scroll_bar_.Load("DualScrollBar");
     FOREACH_PlayerNumber(p)
-        m_ScrollBar.EnablePlayer(p, GAMESTATE->IsHumanPlayer(p));
-    LOAD_ALL_COMMANDS_AND_SET_XY(m_ScrollBar);
-    m_ScrollBar.SetDrawOrder(2);
-    m_frameContainer.AddChild(&m_ScrollBar);
+        scroll_bar_.EnablePlayer(p, GAMESTATE->IsHumanPlayer(p));
+    LOAD_ALL_COMMANDS_AND_SET_XY(scroll_bar_);
+    scroll_bar_.SetDrawOrder(2);
+    frame_container_.AddChild(&scroll_bar_);
   }
 
-  m_sprMore.Load(THEME->GetPathG(m_sName, "more"));
-  m_sprMore->SetName("More");
-  LOAD_ALL_COMMANDS_AND_SET_XY(m_sprMore);
-  m_sprMore->SetDrawOrder(2);
-  m_sprMore->PlayCommand("LoseFocus");
-  m_frameContainer.AddChild(m_sprMore);
+  spr_more_.Load(THEME->GetPathG(name_, "more"));
+  spr_more_->SetName("More");
+  LOAD_ALL_COMMANDS_AND_SET_XY(spr_more_);
+  spr_more_->SetDrawOrder(2);
+  spr_more_->PlayCommand("LoseFocus");
+  frame_container_.AddChild(spr_more_);
 
-  m_OptionRowTypeNormal.Load(OPTION_ROW_NORMAL_METRICS_GROUP, this);
-  m_OptionRowTypeExit.Load(OPTION_ROW_EXIT_METRICS_GROUP, this);
+  option_row_type_normal_.Load(OPTION_ROW_NORMAL_METRICS_GROUP, this);
+  option_row_type_exit_.Load(OPTION_ROW_EXIT_METRICS_GROUP, this);
 }
 
-void ScreenOptions::InitMenu(const std::vector<OptionRowHandler*>& vHands) {
+void ScreenOptions::InitMenu(const std::vector<OptionRowHandler*>& hands) {
   LOG->Trace("ScreenOptions::InitMenu()");
 
-  for (unsigned i = 0; i < m_pRows.size(); i++) {
-    m_frameContainer.RemoveChild(m_pRows[i]);
-    RageUtil::SafeDelete(m_pRows[i]);
+  for (unsigned i = 0; i < rows_.size(); i++) {
+    frame_container_.RemoveChild(rows_[i]);
+    RageUtil::SafeDelete(rows_[i]);
   }
-  m_pRows.clear();
+  rows_.clear();
 
-  for (unsigned r = 0; r < vHands.size(); r++)  // foreach row
+  for (unsigned r = 0; r < hands.size(); r++)  // foreach row
   {
-    m_pRows.push_back(new OptionRow(&m_OptionRowTypeNormal));
-    OptionRow& row = *m_pRows.back();
+    rows_.push_back(new OptionRow(&option_row_type_normal_));
+    OptionRow& row = *rows_.back();
     row.SetDrawOrder(1);
-    m_frameContainer.AddChild(&row);
+    frame_container_.AddChild(&row);
 
-    bool bFirstRowGoesDown = m_OptionsNavigation == NAV_TOGGLE_THREE_KEY;
+    bool first_row_goes_down = options_navigation_ == NAV_TOGGLE_THREE_KEY;
 
-    row.LoadNormal(vHands[r], bFirstRowGoesDown);
+    row.LoadNormal(hands[r], first_row_goes_down);
   }
 
   if (SHOW_EXIT_ROW) {
-    m_pRows.push_back(new OptionRow(&m_OptionRowTypeExit));
-    OptionRow& row = *m_pRows.back();
+    rows_.push_back(new OptionRow(&option_row_type_exit_));
+    OptionRow& row = *rows_.back();
     row.LoadExit();
     row.SetDrawOrder(1);
-    m_frameContainer.AddChild(&row);
+    frame_container_.AddChild(&row);
   }
 
-  m_frameContainer.SortByDrawOrder();
+  frame_container_.SortByDrawOrder();
 
-  int iIndex = 0;
-  for (OptionRow* p : m_pRows) {
+  int index = 0;
+  for (OptionRow* p : rows_) {
     Lua* L = LUA->Get();
-    LuaHelpers::Push(L, iIndex++);
-    p->m_pLuaInstance->Set(L, "iIndex");
+    LuaHelpers::Push(L, index++);
+    p->lua_instance_->Set(L, "iIndex");
     LUA->Release(L);
 
     p->RunCommands(ROW_INIT_COMMAND);
@@ -255,7 +255,7 @@ void ScreenOptions::InitMenu(const std::vector<OptionRowHandler*>& vHands) {
 
   // poke once at all the explanation metrics so that we catch missing ones
   // early
-  for (int r = 0; r < (int)m_pRows.size(); r++)  // foreach row
+  for (int r = 0; r < (int)rows_.size(); r++)  // foreach row
   {
     GetExplanationText(r);
   }
@@ -263,45 +263,45 @@ void ScreenOptions::InitMenu(const std::vector<OptionRowHandler*>& vHands) {
 
 /* Call when option rows have been re-initialized. */
 void ScreenOptions::RestartOptions() {
-  m_exprRowPositionTransformFunction.ClearCache();
+  expr_row_position_transform_function_.ClearCache();
   std::vector<PlayerNumber> vpns;
   FOREACH_HumanPlayer(p) vpns.push_back(p);
 
-  for (unsigned r = 0; r < m_pRows.size(); r++)  // foreach row
+  for (unsigned r = 0; r < rows_.size(); r++)  // foreach row
   {
-    OptionRow* pRow = m_pRows[r];
-    pRow->Reload();
+    OptionRow* p_row = rows_[r];
+    p_row->Reload();
 
     this->ImportOptions(r, vpns);
 
     // HACK: Process disabled players, too, to hide inactive underlines.
-    FOREACH_PlayerNumber(p) pRow->AfterImportOptions(p);
+    FOREACH_PlayerNumber(p) p_row->AfterImportOptions(p);
   }
 
   FOREACH_PlayerNumber(p) {
-    m_iCurrentRow[p] = -1;
-    m_iFocusX[p] = -1;
-    m_bWasOnExit[p] = false;
+    current_row_[p] = -1;
+    focus_x_[p] = -1;
+    was_on_exit_[p] = false;
 
     // put focus on the first enabled row
-    for (unsigned r = 0; r < m_pRows.size(); r++) {
-      const OptionRow& row = *m_pRows[r];
+    for (unsigned r = 0; r < rows_.size(); r++) {
+      const OptionRow& row = *rows_[r];
       if (row.GetRowDef().IsEnabledForPlayer(p)) {
-        m_iCurrentRow[p] = r;
+        current_row_[p] = r;
         break;
       }
     }
 
     // Hide the highlight if no rows are enabled.
-    m_sprLineHighlight[p]->SetVisible(
-        m_iCurrentRow[p] != -1 && GAMESTATE->IsHumanPlayer(p));
+    spr_line_highlight_[p]->SetVisible(
+        current_row_[p] != -1 && GAMESTATE->IsHumanPlayer(p));
   }
 
   CHECKPOINT_M("About to get the rows positioned right.");
 
   PositionRows(false);
   FOREACH_HumanPlayer(pn) {
-    for (unsigned r = 0; r < m_pRows.size(); ++r) {
+    for (unsigned r = 0; r < rows_.size(); ++r) {
       this->RefreshIcons(r, pn);
     }
     PositionCursor(pn);
@@ -316,13 +316,13 @@ void ScreenOptions::BeginScreen() {
 
   RestartOptions();
 
-  FOREACH_PlayerNumber(p) m_bGotAtLeastOneStartPressed[p] = false;
+  FOREACH_PlayerNumber(p) got_at_least_one_start_pressed_[p] = false;
 
-  ON_COMMAND(m_frameContainer);
+  ON_COMMAND(frame_container_);
 
   FOREACH_PlayerNumber(p) {
-    m_Cursor[p].SetVisible(GAMESTATE->IsHumanPlayer(p));
-    ON_COMMAND(m_Cursor[p]);
+    cursor_[p].SetVisible(GAMESTATE->IsHumanPlayer(p));
+    ON_COMMAND(cursor_[p]);
   }
 
   this->SortByDrawOrder();
@@ -331,178 +331,177 @@ void ScreenOptions::BeginScreen() {
 void ScreenOptions::TweenOnScreen() {
   ScreenWithMenuElements::TweenOnScreen();
 
-  for (OptionRow* p : m_pRows) {
+  for (OptionRow* p : rows_) {
     p->RunCommands(ROW_ON_COMMAND);
   }
 
-  m_frameContainer.SortByDrawOrder();
+  frame_container_.SortByDrawOrder();
 }
 
 void ScreenOptions::TweenOffScreen() {
   ScreenWithMenuElements::TweenOffScreen();
 
-  for (OptionRow* p : m_pRows) {
+  for (OptionRow* p : rows_) {
     p->RunCommands(ROW_OFF_COMMAND);
   }
 }
 
 ScreenOptions::~ScreenOptions() {
   LOG->Trace("ScreenOptions::~ScreenOptions()");
-  for (unsigned i = 0; i < m_pRows.size(); i++) {
-    RageUtil::SafeDelete(m_pRows[i]);
+  for (unsigned i = 0; i < rows_.size(); i++) {
+    RageUtil::SafeDelete(rows_[i]);
   }
 }
 
-std::string ScreenOptions::GetExplanationText(int iRow) const {
-  const OptionRow& row = *m_pRows[iRow];
+std::string ScreenOptions::GetExplanationText(int i_row) const {
+  const OptionRow& row = *rows_[i_row];
 
-  bool bAllowExplanation = row.GetRowDef().m_bAllowExplanation;
-  bool bShowExplanations = bAllowExplanation && SHOW_EXPLANATIONS.GetValue();
-  if (!bShowExplanations) {
+  bool allow_explanation = row.GetRowDef().allow_explanation_;
+  bool show_explanations = allow_explanation && SHOW_EXPLANATIONS.GetValue();
+  if (!show_explanations) {
     return std::string();
   }
 
-  std::string sExplanationName = row.GetRowDef().m_sExplanationName;
-  if (sExplanationName.empty()) {
-    sExplanationName = row.GetRowDef().m_sName;
+  std::string explanation_name = row.GetRowDef().explanation_name_;
+  if (explanation_name.empty()) {
+    explanation_name = row.GetRowDef().name_;
   }
-  ASSERT(!sExplanationName.empty());
+  ASSERT(!explanation_name.empty());
 
-  return OPTION_EXPLANATION(sExplanationName);
+  return OPTION_EXPLANATION(explanation_name);
 }
 
 void ScreenOptions::GetWidthXY(
-    PlayerNumber pn, int iRow, int iChoiceOnRow, int& iWidthOut, int& iXOut,
-    int& iYOut) const {
+    PlayerNumber pn, int i_row, int choice_on_row, int& width_out, int& x_out,
+    int& y_out) const {
   ASSERT_M(
-      iRow < (int)m_pRows.size(),
-      ssprintf("%i < %i", iRow, (int)m_pRows.size()));
-  const OptionRow& row = *m_pRows[iRow];
-  row.GetWidthXY(pn, iChoiceOnRow, iWidthOut, iXOut, iYOut);
+      i_row < (int)rows_.size(), ssprintf("%i < %i", i_row, (int)rows_.size()));
+  const OptionRow& row = *rows_[i_row];
+  row.GetWidthXY(pn, choice_on_row, width_out, x_out, y_out);
 }
 
-void ScreenOptions::RefreshIcons(int iRow, PlayerNumber pn) {
-  OptionRow& row = *m_pRows[iRow];
+void ScreenOptions::RefreshIcons(int i_row, PlayerNumber pn) {
+  OptionRow& row = *rows_[i_row];
 
   const OptionRowDefinition& def = row.GetRowDef();
 
   // find first selection and whether multiple are selected
-  int iFirstSelection = row.GetOneSelection(pn, true);
+  int first_selection = row.GetOneSelection(pn, true);
 
   // set icon name and bullet
-  std::string sIcon;
+  std::string icon;
   GameCommand gc;
 
-  if (iFirstSelection == -1) {
-    sIcon = "Multi";
-  } else if (iFirstSelection != -1) {
-    const OptionRowHandler* pHand = row.GetHandler();
-    if (pHand) {
-      int iSelection = iFirstSelection +
-                       (m_OptionsNavigation == NAV_TOGGLE_THREE_KEY ? -1 : 0);
-      pHand->GetIconTextAndGameCommand(iSelection, sIcon, gc);
+  if (first_selection == -1) {
+    icon = "Multi";
+  } else if (first_selection != -1) {
+    const OptionRowHandler* hand = row.GetHandler();
+    if (hand) {
+      int selection = first_selection +
+                      (options_navigation_ == NAV_TOGGLE_THREE_KEY ? -1 : 0);
+      hand->GetIconTextAndGameCommand(selection, icon, gc);
     }
   }
 
   // XXX: hack to not display text in the song options menu
-  if (def.m_bOneChoiceForAllPlayers) {
-    sIcon = "";
+  if (def.one_choice_for_all_players_) {
+    icon = "";
   }
 
-  m_pRows[iRow]->SetModIcon(pn, sIcon, gc);
+  rows_[i_row]->SetModIcon(pn, icon, gc);
 }
 
 void ScreenOptions::PositionCursor(PlayerNumber pn) {
   // Set the position of the cursor showing the current option the user is
   // changing.
-  const int iRow = m_iCurrentRow[pn];
-  if (iRow == -1) {
+  const int i_row = current_row_[pn];
+  if (i_row == -1) {
     return;
   }
 
   ASSERT_M(
-      iRow >= 0 && iRow < (int)m_pRows.size(),
-      ssprintf("%i < %i", iRow, (int)m_pRows.size()));
-  const OptionRow& row = *m_pRows[iRow];
+      i_row >= 0 && i_row < (int)rows_.size(),
+      ssprintf("%i < %i", i_row, (int)rows_.size()));
+  const OptionRow& row = *rows_[i_row];
 
-  const int iChoiceWithFocus = row.GetChoiceInRowWithFocus(pn);
-  if (iChoiceWithFocus == -1) {
+  const int choice_with_focus = row.GetChoiceInRowWithFocus(pn);
+  if (choice_with_focus == -1) {
     return;
   }
 
-  int iWidth, iX, iY;
-  GetWidthXY(pn, iRow, iChoiceWithFocus, iWidth, iX, iY);
+  int width, x, y;
+  GetWidthXY(pn, i_row, choice_with_focus, width, x, y);
 
-  OptionsCursor& cursor = m_Cursor[pn];
-  cursor.SetBarWidth(iWidth);
-  cursor.SetXY((float)iX, (float)iY);
-  bool bCanGoLeft = iChoiceWithFocus > 0;
-  bool bCanGoRight =
-      iChoiceWithFocus >= 0 &&
-      iChoiceWithFocus < (int)row.GetRowDef().m_vsChoices.size() - 1;
-  cursor.SetCanGo(bCanGoLeft, bCanGoRight);
+  OptionsCursor& cursor = cursor_[pn];
+  cursor.SetBarWidth(width);
+  cursor.SetXY((float)x, (float)y);
+  bool can_go_left = choice_with_focus > 0;
+  bool can_go_right =
+      choice_with_focus >= 0 &&
+      choice_with_focus < (int)row.GetRowDef().choices_.size() - 1;
+  cursor.SetCanGo(can_go_left, can_go_right);
 }
 
 void ScreenOptions::TweenCursor(PlayerNumber pn) {
   // Set the position of the cursor showing the current option the user is
   // changing.
-  const int iRow = m_iCurrentRow[pn];
+  const int i_row = current_row_[pn];
   ASSERT_M(
-      iRow >= 0 && iRow < (int)m_pRows.size(),
-      ssprintf("%i < %i", iRow, (int)m_pRows.size()));
+      i_row >= 0 && i_row < (int)rows_.size(),
+      ssprintf("%i < %i", i_row, (int)rows_.size()));
 
-  const OptionRow& row = *m_pRows[iRow];
-  const int iChoiceWithFocus = row.GetChoiceInRowWithFocus(pn);
+  const OptionRow& row = *rows_[i_row];
+  const int choice_with_focus = row.GetChoiceInRowWithFocus(pn);
 
-  int iWidth, iX, iY;
-  GetWidthXY(pn, iRow, iChoiceWithFocus, iWidth, iX, iY);
+  int width, x, y;
+  GetWidthXY(pn, i_row, choice_with_focus, width, x, y);
 
-  OptionsCursor& cursor = m_Cursor[pn];
-  if (cursor.GetDestX() != (float)iX || cursor.GetDestY() != (float)iY ||
-      cursor.GetBarWidth() != iWidth) {
+  OptionsCursor& cursor = cursor_[pn];
+  if (cursor.GetDestX() != (float)x || cursor.GetDestY() != (float)y ||
+      cursor.GetBarWidth() != width) {
     cursor.StopTweening();
     cursor.BeginTweening(CURSOR_TWEEN_SECONDS);
-    cursor.SetXY((float)iX, (float)iY);
-    cursor.SetBarWidth(iWidth);
+    cursor.SetXY((float)x, (float)y);
+    cursor.SetBarWidth(width);
   }
 
-  bool bCanGoLeft = false;
-  bool bCanGoRight = false;
-  switch (row.GetRowDef().m_layoutType) {
+  bool can_go_left = false;
+  bool can_go_right = false;
+  switch (row.GetRowDef().layout_type_) {
     case LAYOUT_SHOW_ONE_IN_ROW:
-      bCanGoLeft = iChoiceWithFocus > 0;
-      bCanGoRight =
-          iChoiceWithFocus >= 0 &&
-          iChoiceWithFocus < (int)row.GetRowDef().m_vsChoices.size() - 1;
+      can_go_left = choice_with_focus > 0;
+      can_go_right =
+          choice_with_focus >= 0 &&
+          choice_with_focus < (int)row.GetRowDef().choices_.size() - 1;
       break;
     case LAYOUT_SHOW_ALL_IN_ROW:
       break;
     default:
       break;
   }
-  cursor.SetCanGo(bCanGoLeft, bCanGoRight);
+  cursor.SetCanGo(can_go_left, can_go_right);
 
   if (GAMESTATE->IsHumanPlayer(pn)) {
-    COMMAND(m_sprLineHighlight[pn], "Change");
+    COMMAND(spr_line_highlight_[pn], "Change");
     if (row.GetRowType() == OptionRow::RowType_Exit) {
-      COMMAND(m_sprLineHighlight[pn], "ChangeToExit");
+      COMMAND(spr_line_highlight_[pn], "ChangeToExit");
     }
 
-    m_sprLineHighlight[pn]->SetY((float)iY);
+    spr_line_highlight_[pn]->SetY((float)y);
   }
 }
 
-void ScreenOptions::Update(float fDeltaTime) {
+void ScreenOptions::Update(float delta_time) {
   // LOG->Trace( "ScreenOptions::Update(%f)", fDeltaTime );
 
-  ScreenWithMenuElements::Update(fDeltaTime);
+  ScreenWithMenuElements::Update(delta_time);
 }
 
 bool ScreenOptions::Input(const InputEventPlus& input) {
   // HACK: This screen eats mouse inputs if we don't check for them first.
   bool mouse_evt = false;
   for (int i = MOUSE_LEFT; i <= MOUSE_WHEELDOWN; i++) {
-    if (input.DeviceI == DeviceInput(DEVICE_MOUSE, (DeviceButton)i)) {
+    if (input.device_i_ == DeviceInput(DEVICE_MOUSE, (DeviceButton)i)) {
       mouse_evt = true;
     }
   }
@@ -512,24 +511,24 @@ bool ScreenOptions::Input(const InputEventPlus& input) {
 
   /* Allow input when transitioning in (m_In.IsTransitioning()), but ignore it
    * when we're transitioning out. */
-  if (m_Cancel.IsTransitioning() || m_Out.IsTransitioning() ||
-      m_fLockInputSecs > 0) {
+  if (cancel_.IsTransitioning() || out_.IsTransitioning() ||
+      lock_input_secs_ > 0) {
     return false;
   }
 
-  if (!GAMESTATE->IsHumanPlayer(input.pn)) {
+  if (!GAMESTATE->IsHumanPlayer(input.pn_)) {
     return false;
   }
 
-  if (input.type == IET_RELEASE) {
-    switch (input.MenuI) {
+  if (input.type_ == IET_RELEASE) {
+    switch (input.menu_i_) {
       case GAME_BUTTON_START:
       case GAME_BUTTON_SELECT:
       case GAME_BUTTON_MENURIGHT:
       case GAME_BUTTON_MENULEFT:
-        INPUTMAPPER->ResetKeyRepeat(GAME_BUTTON_START, input.pn);
-        INPUTMAPPER->ResetKeyRepeat(GAME_BUTTON_RIGHT, input.pn);
-        INPUTMAPPER->ResetKeyRepeat(GAME_BUTTON_LEFT, input.pn);
+        INPUTMAPPER->ResetKeyRepeat(GAME_BUTTON_START, input.pn_);
+        INPUTMAPPER->ResetKeyRepeat(GAME_BUTTON_RIGHT, input.pn_);
+        INPUTMAPPER->ResetKeyRepeat(GAME_BUTTON_LEFT, input.pn_);
       default:
         break;
     }
@@ -539,19 +538,19 @@ bool ScreenOptions::Input(const InputEventPlus& input) {
   return Screen::Input(input);
 }
 
-void ScreenOptions::HandleScreenMessage(const ScreenMessage SM) {
-  if (SM == SM_MenuTimer) {
+void ScreenOptions::HandleScreenMessage(const ScreenMessage sm) {
+  if (sm == SM_MenuTimer) {
     this->BeginFadingOut();
-  } else if (SM == SM_BeginFadingOut) {
+  } else if (sm == SM_BeginFadingOut) {
     if (IsTransitioning()) {
       return;  // already transitioning
     }
 
     // If the selected option sets a screen, honor it.
-    std::string sThisScreen =
+    std::string this_screen =
         GetNextScreenForFocusedItem(GAMESTATE->GetMasterPlayerNumber());
-    if (sThisScreen != "") {
-      m_sNextScreen = sThisScreen;
+    if (this_screen != "") {
+      next_screen_ = this_screen;
     }
 
     // If options set a NextScreen or one is specified in metrics, then fade out
@@ -559,17 +558,17 @@ void ScreenOptions::HandleScreenMessage(const ScreenMessage SM) {
       LuaHelpers::ReportScriptErrorFmt(
           "%s::HandleScreenMessage: Tried to fade out, but we have no next "
           "screen",
-          m_sName.c_str());
+          name_.c_str());
       return;
     }
 
     StartTransitioningScreen(SM_ExportOptions);
-  } else if (SM == SM_ExportOptions) {
+  } else if (sm == SM_ExportOptions) {
     std::vector<PlayerNumber> vpns;
     FOREACH_HumanPlayer(p) vpns.push_back(p);
-    for (unsigned r = 0; r < m_pRows.size(); r++)  // foreach row
+    for (unsigned r = 0; r < rows_.size(); r++)  // foreach row
     {
-      if (m_pRows[r]->GetRowType() == OptionRow::RowType_Exit) {
+      if (rows_[r]->GetRowType() == OptionRow::RowType_Exit) {
         continue;
       }
       this->ExportOptions(r, vpns);
@@ -578,10 +577,10 @@ void ScreenOptions::HandleScreenMessage(const ScreenMessage SM) {
     this->HandleScreenMessage(SM_GoToNextScreen);
   }
 
-  ScreenWithMenuElements::HandleScreenMessage(SM);
+  ScreenWithMenuElements::HandleScreenMessage(sm);
 }
 
-void ScreenOptions::PositionRows(bool bTween) {
+void ScreenOptions::PositionRows(bool tween) {
   const int total = NUM_ROWS_SHOWN;
   const int halfsize = total / 2;
 
@@ -589,81 +588,103 @@ void ScreenOptions::PositionRows(bool bTween) {
 
   // Choices for each player. If only one player is active, it's the same for
   // both.
-  int P1Choice = GAMESTATE->IsHumanPlayer(PLAYER_1) ? m_iCurrentRow[PLAYER_1]
-                                                    : m_iCurrentRow[PLAYER_2];
-  int P1VisibleChoice = 0;
-  int P2Choice = GAMESTATE->IsHumanPlayer(PLAYER_2) ? m_iCurrentRow[PLAYER_2]
-                                                    : m_iCurrentRow[PLAYER_1];
-  int P2VisibleChoice = 0;
-  std::vector<OptionRow*> Rows(m_pRows);
-  OptionRow* pSeparateExitRow = nullptr;
+  int p1_choice = GAMESTATE->IsHumanPlayer(PLAYER_1) ? current_row_[PLAYER_1]
+                                                     : current_row_[PLAYER_2];
+  int p1_visible_choice = 0;
+  int p2_choice = GAMESTATE->IsHumanPlayer(PLAYER_2) ? current_row_[PLAYER_2]
+                                                     : current_row_[PLAYER_1];
+  int p2_visible_choice = 0;
+  std::vector<OptionRow*> rows(rows_);
+  OptionRow* separate_exit_row = nullptr;
 
-  if ((bool)SEPARATE_EXIT_ROW && !Rows.empty() &&
-      Rows.back()->GetRowType() == OptionRow::RowType_Exit) {
-    pSeparateExitRow = Rows.back();
+  if ((bool)SEPARATE_EXIT_ROW && !rows.empty() &&
+      rows.back()->GetRowType() == OptionRow::RowType_Exit) {
+    separate_exit_row = rows.back();
 
     // Remove the exit row for purposes of positioning everything else.
-    if (P1Choice == (int)Rows.size() - 1) {
-      --P1Choice;
+    if (p1_choice == (int)rows.size() - 1) {
+      --p1_choice;
     }
-    if (P2Choice == (int)Rows.size() - 1) {
-      --P2Choice;
+    if (p2_choice == (int)rows.size() - 1) {
+      --p2_choice;
     }
 
-    Rows.pop_back();
+    rows.pop_back();
   }
 
-  std::vector<int> visibleRows;
-  for (int i = 0; i < (int)Rows.size(); i++) {
-    if (!Rows[i]->GetRowDef().m_vEnabledForPlayers.empty()) {
-      visibleRows.push_back(i);
-    }
-  }
+  std::vector<int> visible_rows;
 
-  bool bFoundP1 = false;
-  bool bFoundP2 = false;
-  for (int vi = 0; vi < (int)visibleRows.size(); vi++) {
-    if (visibleRows[vi] == P1Choice) {
-      P1VisibleChoice = vi;
-      bFoundP1 = true;
-    }
-    if (visibleRows[vi] == P2Choice) {
-      P2VisibleChoice = vi;
-      bFoundP2 = true;
-    }
-  }
-  if (!bFoundP1) {
-    if (P1Choice <= visibleRows.front()) {
-      P1VisibleChoice = 0;
-    } else {
-      P1VisibleChoice = (int)visibleRows.size() - 1;
-    }
-  }
-  if (!bFoundP2) {
-    if (P2Choice <= visibleRows.front()) {
-      P2VisibleChoice = 0;
-    } else {
-      P2VisibleChoice = (int)visibleRows.size() - 1;
+  for (int i = 0; i < (int)rows.size(); i++) {
+    const OptionRowDefinition& def = rows[i]->GetRowDef();
+    // We only hide rows if HideOnDisable is true, and the row is not enabled
+    // for any player. If HideOnDisable is false, we show all rows, even if
+    // they are not enabled for any player. Disabled rows show up faded out if
+    // they are not enabled
+    if (!def.enabled_for_players_.empty() ||
+        !rows[i]->GetRowDef().hide_on_disable_) {
+      visible_rows.push_back(i);
     }
   }
 
-  const int visibleCount = (int)visibleRows.size();
+  const bool treat_all_rows_visible = visible_rows.empty();
+  if (treat_all_rows_visible) {
+    // If no rows have enabled players, treat all rows as
+    // visible for layout. The EditMode help screen relies on this behavior
+    // to render a view-only menu.
+    // TODO: Provide a better way to specify view-only menus, and remove this
+    // fallback.
+    for (int i = 0; i < (int)rows.size(); i++) {
+      visible_rows.push_back(i);
+    }
+  }
 
-  const bool BothPlayersActivated =
+  bool found_p1 = false;
+  bool found_p2 = false;
+  for (int vi = 0; vi < (int)visible_rows.size(); vi++) {
+    if (visible_rows[vi] == p1_choice) {
+      p1_visible_choice = vi;
+      found_p1 = true;
+    }
+    if (visible_rows[vi] == p2_choice) {
+      p2_visible_choice = vi;
+      found_p2 = true;
+    }
+  }
+
+  if (!visible_rows.empty()) {
+    if (!found_p1) {
+      if (p1_choice <= visible_rows.front()) {
+        p1_visible_choice = 0;
+      } else {
+        p1_visible_choice = (int)visible_rows.size() - 1;
+      }
+    }
+    if (!found_p2) {
+      if (p2_choice <= visible_rows.front()) {
+        p2_visible_choice = 0;
+      } else {
+        p2_visible_choice = (int)visible_rows.size() - 1;
+      }
+    }
+  }
+
+  const int visible_count = (int)visible_rows.size();
+
+  const bool both_players_activated =
       GAMESTATE->IsHumanPlayer(PLAYER_1) && GAMESTATE->IsHumanPlayer(PLAYER_2);
-  if (m_InputMode == INPUTMODE_SHARE_CURSOR || !BothPlayersActivated) {
+  if (input_mode_ == INPUTMODE_SHARE_CURSOR || !both_players_activated) {
     // Simply center the cursor.
-    first_start = std::max(P1VisibleChoice - halfsize, 0);
+    first_start = std::max(p1_visible_choice - halfsize, 0);
     first_end = first_start + total;
     second_start = second_end = first_end;
   } else {
     // First half:
-    const int earliest = std::min(P1VisibleChoice, P2VisibleChoice);
+    const int earliest = std::min(p1_visible_choice, p2_visible_choice);
     first_start = std::max(earliest - halfsize / 2, 0);
     first_end = first_start + halfsize;
 
     // Second half:
-    const int latest = std::max(P1VisibleChoice, P2VisibleChoice);
+    const int latest = std::max(p1_visible_choice, p2_visible_choice);
 
     second_start = std::max(latest - halfsize / 2, 0);
 
@@ -673,14 +694,14 @@ void ScreenOptions::PositionRows(bool bTween) {
     second_end = second_start + halfsize;
   }
 
-  first_end = std::min(first_end, visibleCount);
-  second_end = std::min(second_end, visibleCount);
+  first_end = std::min(first_end, visible_count);
+  second_end = std::min(second_end, visible_count);
 
   /* If less than total (and Rows.size()) are displayed, fill in the empty
    * space intelligently. */
   for (;;) {
     const int sum = (first_end - first_start) + (second_end - second_start);
-    if (sum >= visibleCount || sum >= total) {
+    if (sum >= visible_count || sum >= total) {
       break;  // nothing more to display, or no room
     }
     /* First priority: expand the top of the second half until it meets
@@ -691,7 +712,7 @@ void ScreenOptions::PositionRows(bool bTween) {
     // Otherwise, expand either end.
     else if (first_start > 0) {
       first_start--;
-    } else if (second_end < visibleCount) {
+    } else if (second_end < visible_count) {
       second_end++;
     } else {
       FAIL_M("Do we have room to grow or don't we?");
@@ -699,65 +720,69 @@ void ScreenOptions::PositionRows(bool bTween) {
   }
 
   int pos = 0;
-  int visibleIndex = 0;
-  for (int i = 0; i < (int)Rows.size(); i++)  // foreach row
+  int visible_index = 0;
+  for (int i = 0; i < (int)rows.size(); i++)  // foreach row
   {
-    OptionRow& row = *Rows[i];
+    OptionRow& row = *rows[i];
+    const OptionRowDefinition& def = row.GetRowDef();
 
-    bool bRowEnabled = !row.GetRowDef().m_vEnabledForPlayers.empty();
-    int thisVisibleIndex = -1;
-    if (bRowEnabled) {
-      thisVisibleIndex = visibleIndex;
-      visibleIndex++;
+    const bool row_enabled = !def.enabled_for_players_.empty();
+    const bool hide_disabled = def.hide_on_disable_;
+    const bool row_visible =
+        row_enabled || !hide_disabled || treat_all_rows_visible;
+    int this_visible_index = -1;
+    if (row_visible) {
+      this_visible_index = visible_index;
+      visible_index++;
     }
 
-    float fPos = (float)pos;
+    float f_pos = (float)pos;
 
-    if (bRowEnabled && thisVisibleIndex < first_start) {
-      fPos = -0.5f;
+    if (row_visible && this_visible_index < first_start) {
+      f_pos = -0.5f;
     } else if (
-        bRowEnabled && thisVisibleIndex >= first_end &&
-        thisVisibleIndex < second_start) {
-      fPos = ((int)NUM_ROWS_SHOWN) / 2 - 0.5f;
-    } else if (bRowEnabled && thisVisibleIndex >= second_end) {
-      fPos = ((int)NUM_ROWS_SHOWN) - 0.5f;
+        row_visible && this_visible_index >= first_end &&
+        this_visible_index < second_start) {
+      f_pos = ((int)NUM_ROWS_SHOWN) / 2 - 0.5f;
+    } else if (row_visible && this_visible_index >= second_end) {
+      f_pos = ((int)NUM_ROWS_SHOWN) - 0.5f;
     }
 
-    Actor::TweenState tsDestination =
-        m_exprRowPositionTransformFunction.GetTransformCached(
-            fPos, i, std::min((int)Rows.size(), (int)NUM_ROWS_SHOWN));
+    Actor::TweenState destination =
+        expr_row_position_transform_function_.GetTransformCached(
+            f_pos, i, std::min((int)rows.size(), (int)NUM_ROWS_SHOWN));
 
-    bool bHidden = !bRowEnabled;
-    if (bRowEnabled) {
-      bHidden =
-          thisVisibleIndex < first_start ||
-          (thisVisibleIndex >= first_end && thisVisibleIndex < second_start) ||
-          thisVisibleIndex >= second_end;
+    bool hidden = !row_visible;
+    if (row_visible) {
+      hidden = this_visible_index < first_start ||
+               (this_visible_index >= first_end &&
+                this_visible_index < second_start) ||
+               this_visible_index >= second_end;
     }
-    if (!bRowEnabled) {
-      bHidden = true;
+    if (!row_enabled && hide_disabled) {
+      hidden = true;
       row.SetVisible(false);
     } else {
       row.SetVisible(true);
     }
     for (int j = 0; j < NUM_DIFFUSE_COLORS; j++) {
-      tsDestination.diffuse[j].a = bHidden ? 0.0f : 1.0f;
+      destination.diffuse_[j].a_ = hidden ? 0.0f : 1.0f;
     }
-    if (!bHidden) {
+    if (!hidden) {
       pos++;
     }
-    row.SetDestination(tsDestination, bTween);
+    row.SetDestination(destination, tween);
   }
 
-  if (pSeparateExitRow) {
-    Actor::TweenState tsDestination;
-    tsDestination.Init();
-    tsDestination.pos.y = SEPARATE_EXIT_ROW_Y;
+  if (separate_exit_row) {
+    Actor::TweenState destination;
+    destination.Init();
+    destination.pos_.y_ = SEPARATE_EXIT_ROW_Y;
 
     for (int j = 0; j < NUM_DIFFUSE_COLORS; j++) {
-      tsDestination.diffuse[j].a = 1.0f;
+      destination.diffuse_[j].a_ = 1.0f;
     }
-    pSeparateExitRow->SetDestination(tsDestination, bTween);
+    separate_exit_row->SetDestination(destination, tween);
   }
 }
 
@@ -766,9 +791,9 @@ void ScreenOptions::AfterChangeValueOrRow(PlayerNumber pn) {
     return;
   }
 
-  const int iCurRow = m_iCurrentRow[pn];
+  const int cur_row = current_row_[pn];
 
-  if (iCurRow == -1) {
+  if (cur_row == -1) {
     return;
   }
 
@@ -776,61 +801,61 @@ void ScreenOptions::AfterChangeValueOrRow(PlayerNumber pn) {
   PositionRows(true);
 
   // Do positioning.
-  RefreshIcons(iCurRow, pn);
-  for (unsigned r = 0; r < m_pRows.size(); r++) {
+  RefreshIcons(cur_row, pn);
+  for (unsigned r = 0; r < rows_.size(); r++) {
     /* After changing a value, position underlines. Do this for both players,
      * since underlines for both players will change with
      * m_bOneChoiceForAllPlayers. */
-    FOREACH_HumanPlayer(p) m_pRows[r]->PositionUnderlines(p);
-    m_pRows[r]->PositionIcons(pn);
-    m_pRows[r]->SetRowHasFocus(
-        pn, GAMESTATE->IsHumanPlayer(pn) && iCurRow == (int)r);
-    m_pRows[r]->UpdateEnabledDisabled();
+    FOREACH_HumanPlayer(p) rows_[r]->PositionUnderlines(p);
+    rows_[r]->PositionIcons(pn);
+    rows_[r]->SetRowHasFocus(
+        pn, GAMESTATE->IsHumanPlayer(pn) && cur_row == (int)r);
+    rows_[r]->UpdateEnabledDisabled();
   }
 
   if (SHOW_SCROLL_BAR) {
-    float fPercent = 0;
-    if (m_pRows.size() > 1) {
-      fPercent = iCurRow / float(m_pRows.size() - 1);
+    float percent = 0;
+    if (rows_.size() > 1) {
+      percent = cur_row / float(rows_.size() - 1);
     }
-    m_ScrollBar.SetPercentage(pn, fPercent);
+    scroll_bar_.SetPercentage(pn, percent);
   }
 
   // Update all players, since changing one player can move both cursors.
   FOREACH_HumanPlayer(p) TweenCursor(p);
 
   FOREACH_PlayerNumber(p) {
-    OptionRow& row = *m_pRows[iCurRow];
-    const bool bExitSelected = row.GetRowType() == OptionRow::RowType_Exit;
+    OptionRow& row = *rows_[cur_row];
+    const bool exit_selected = row.GetRowType() == OptionRow::RowType_Exit;
     if (GAMESTATE->GetNumHumanPlayers() != 1 && p != pn) {
       continue;
     }
-    if (m_bWasOnExit[p] != bExitSelected) {
-      m_bWasOnExit[p] = bExitSelected;
+    if (was_on_exit_[p] != exit_selected) {
+      was_on_exit_[p] = exit_selected;
       COMMAND(
-          m_sprMore,
+          spr_more_,
           ssprintf(
-              "Exit%sP%i", bExitSelected ? "Selected" : "Unselected", p + 1));
-      m_sprMore->PlayCommand(bExitSelected ? "GainFocus" : "LoseFocus");
+              "Exit%sP%i", exit_selected ? "Selected" : "Unselected", p + 1));
+      spr_more_->PlayCommand(exit_selected ? "GainFocus" : "LoseFocus");
     }
   }
 
-  const std::string text = GetExplanationText(iCurRow);
-  BitmapText* pText = nullptr;
-  switch (m_InputMode) {
+  const std::string text = GetExplanationText(cur_row);
+  BitmapText* p_text = nullptr;
+  switch (input_mode_) {
     case INPUTMODE_INDIVIDUAL:
-      pText = &m_textExplanation[pn];
+      p_text = &text_explanation_[pn];
       break;
     case INPUTMODE_SHARE_CURSOR:
-      pText = &m_textExplanationTogether;
+      p_text = &text_explanation_together_;
       break;
     default:
       break;
   }
-  if (pText->GetText() != text) {
-    pText->FinishTweening();
-    ON_COMMAND(pText);
-    pText->SetText(text);
+  if (p_text->GetText() != text) {
+    p_text->FinishTweening();
+    ON_COMMAND(p_text);
+    p_text->SetText(text);
   }
 }
 
@@ -841,7 +866,7 @@ bool ScreenOptions::MenuBack(const InputEventPlus&) {
 
 bool ScreenOptions::AllAreOnLastRow() const {
   FOREACH_HumanPlayer(p) {
-    if (m_iCurrentRow[p] != (int)(m_pRows.size() - 1)) {
+    if (current_row_[p] != (int)(rows_.size() - 1)) {
       return false;
     }
   }
@@ -849,15 +874,15 @@ bool ScreenOptions::AllAreOnLastRow() const {
 }
 
 bool ScreenOptions::MenuStart(const InputEventPlus& input) {
-  PlayerNumber pn = input.pn;
-  switch (input.type) {
+  PlayerNumber pn = input.pn_;
+  switch (input.type_) {
     case IET_FIRST_PRESS:
-      m_bGotAtLeastOneStartPressed[pn] = true;
+      got_at_least_one_start_pressed_[pn] = true;
       break;
     case IET_RELEASE:
       return false;  // ignore
     default:         // repeat type
-      if (!m_bGotAtLeastOneStartPressed[pn]) {
+      if (!got_at_least_one_start_pressed_[pn]) {
         return false;  // don't allow repeat
       }
       break;
@@ -865,15 +890,15 @@ bool ScreenOptions::MenuStart(const InputEventPlus& input) {
 
   /* If we are in a three-button mode, check to see if GAME_BUTTON_LEFT and
    * GAME_BUTTON_RIGHT are being held. */
-  switch (m_OptionsNavigation) {
+  switch (options_navigation_) {
     case NAV_THREE_KEY:
     case NAV_TOGGLE_THREE_KEY: {
-      bool bHoldingLeftAndRight =
+      bool holding_left_and_right =
           INPUTMAPPER->IsBeingPressed(GAME_BUTTON_RIGHT, pn) &&
           INPUTMAPPER->IsBeingPressed(GAME_BUTTON_LEFT, pn);
-      if (bHoldingLeftAndRight) {
-        if (MoveRowRelative(pn, -1, input.type != IET_FIRST_PRESS)) {
-          m_SoundPrevRow.Play(true);
+      if (holding_left_and_right) {
+        if (MoveRowRelative(pn, -1, input.type_ != IET_FIRST_PRESS)) {
+          sound_prev_row_.Play(true);
         }
         return true;
       }
@@ -887,135 +912,133 @@ bool ScreenOptions::MenuStart(const InputEventPlus& input) {
 }
 
 void ScreenOptions::ProcessMenuStart(const InputEventPlus& input) {
-  PlayerNumber pn = input.pn;
+  PlayerNumber pn = input.pn_;
 
-  int iCurRow = m_iCurrentRow[pn];
+  int cur_row = current_row_[pn];
 
-  if (iCurRow < 0) {
+  if (cur_row < 0) {
     // this shouldn't be happening, but it is, so we need to bail out. -aj
-    m_SoundStart.PlayCopy(true);
+    sound_start_.PlayCopy(true);
     this->BeginFadingOut();
     return;
   }
 
-  OptionRow& row = *m_pRows[iCurRow];
+  OptionRow& row = *rows_[cur_row];
 
-  if (m_OptionsNavigation == NAV_THREE_KEY_MENU &&
+  if (options_navigation_ == NAV_THREE_KEY_MENU &&
       row.GetRowType() != OptionRow::RowType_Exit) {
     /* In NAV_THREE_KEY_MENU mode, if a row doesn't set a screen, it does
      * something.  Apply it now, and don't go to the next screen. */
-    if (!FocusedItemEndsScreen(input.pn)) {
+    if (!FocusedItemEndsScreen(input.pn_)) {
       std::vector<PlayerNumber> vpns;
-      vpns.push_back(input.pn);
-      ExportOptions(iCurRow, vpns);
+      vpns.push_back(input.pn_);
+      ExportOptions(cur_row, vpns);
       return;
     }
   }
 
   // Check whether Start ends this screen.
   {
-    bool bEndThisScreen = false;
+    bool end_this_screen = false;
 
     // If we didn't apply and return above in NAV_THREE_KEY_MENU, then the
     // selection sets a screen.
-    if (m_OptionsNavigation == NAV_THREE_KEY_MENU) {
-      bEndThisScreen = true;
+    if (options_navigation_ == NAV_THREE_KEY_MENU) {
+      end_this_screen = true;
     }
 
     // If there's no exit row, then pressing Start on any row ends the screen.
     if (!SHOW_EXIT_ROW) {
-      bEndThisScreen = true;
+      end_this_screen = true;
     }
 
     // If all players are on "Exit"
     if (AllAreOnLastRow()) {
-      bEndThisScreen = true;
+      end_this_screen = true;
     }
 
     // Don't accept START to go to the next screen if we're still transitioning
     // in.
-    if (bEndThisScreen &&
-        (input.type != IET_FIRST_PRESS || IsTransitioning())) {
+    if (end_this_screen &&
+        (input.type_ != IET_FIRST_PRESS || IsTransitioning())) {
       return;
     }
 
-    if (bEndThisScreen) {
-      m_SoundStart.PlayCopy(true);
+    if (end_this_screen) {
+      sound_start_.PlayCopy(true);
       this->BeginFadingOut();
       return;
     }
   }
 
   if (row.GetFirstItemGoesDown()) {
-    int iChoiceInRow = row.GetChoiceInRowWithFocus(pn);
-    if (iChoiceInRow == 0) {
+    int choice_in_row = row.GetChoiceInRowWithFocus(pn);
+    if (choice_in_row == 0) {
       MenuDown(input);
       return;
     }
   }
 
-  if (row.GetRowDef().m_selectType == SELECT_MULTIPLE) {
-    int iChoiceInRow = row.GetChoiceInRowWithFocus(pn);
-    bool bSelected = !row.GetSelected(pn, iChoiceInRow);
-    bool changed = row.SetSelected(pn, iChoiceInRow, bSelected);
+  if (row.GetRowDef().select_type_ == SELECT_MULTIPLE) {
+    int choice_in_row = row.GetChoiceInRowWithFocus(pn);
+    bool selected = !row.GetSelected(pn, choice_in_row);
+    bool changed = row.SetSelected(pn, choice_in_row, selected);
     if (changed) {
       AfterChangeValueOrRow(pn);
     }
 
-    if (bSelected) {
-      m_SoundToggleOn.Play(true);
+    if (selected) {
+      sound_toggle_on_.Play(true);
     } else {
-      m_SoundToggleOff.Play(true);
+      sound_toggle_off_.Play(true);
     }
 
-    m_pRows[iCurRow]->PositionUnderlines(pn);
-    RefreshIcons(iCurRow, pn);
+    rows_[cur_row]->PositionUnderlines(pn);
+    RefreshIcons(cur_row, pn);
 
     Message msg("SelectMultiple");
     msg.SetParam("PlayerNumber", pn);
-    msg.SetParam("RowIndex", iCurRow);
-    msg.SetParam("ChoiceInRow", iChoiceInRow);
-    msg.SetParam("Selected", bSelected);
+    msg.SetParam("RowIndex", cur_row);
+    msg.SetParam("ChoiceInRow", choice_in_row);
+    msg.SetParam("Selected", selected);
     MESSAGEMAN->Broadcast(msg);
 
     if (row.GetFirstItemGoesDown() && row.GoToFirstOnStart()) {
       // move to the first choice in the row
-      ChangeValueInRowRelative(
-          m_iCurrentRow[pn], pn, -row.GetChoiceInRowWithFocus(pn),
-          input.type != IET_FIRST_PRESS);
+      ChangeValueInRowAbsolute(
+          current_row_[pn], pn, 0, input.type_ != IET_FIRST_PRESS);
     }
   } else  // data.selectType != SELECT_MULTIPLE
   {
-    switch (m_OptionsNavigation) {
+    switch (options_navigation_) {
       case NAV_THREE_KEY:
         // don't wrap
-        if (iCurRow == (int)m_pRows.size() - 1) {
+        if (cur_row == (int)rows_.size() - 1) {
           return;
         }
         MenuDown(input);
         break;
       case NAV_THREE_KEY_ALT:
         ChangeValueInRowRelative(
-            m_iCurrentRow[input.pn], input.pn, +1,
-            input.type != IET_FIRST_PRESS);
+            current_row_[input.pn_], input.pn_, +1,
+            input.type_ != IET_FIRST_PRESS);
         break;
 
       case NAV_TOGGLE_THREE_KEY:
       case NAV_TOGGLE_FIVE_KEY: {
-        int iChoiceInRow = row.GetChoiceInRowWithFocus(pn);
-        if (row.GetRowDef().m_bOneChoiceForAllPlayers) {
-          row.SetOneSharedSelection(iChoiceInRow);
+        int choice_in_row = row.GetChoiceInRowWithFocus(pn);
+        if (row.GetRowDef().one_choice_for_all_players_) {
+          row.SetOneSharedSelection(choice_in_row);
         } else {
-          row.SetOneSelection(pn, iChoiceInRow);
+          row.SetOneSelection(pn, choice_in_row);
         }
 
         if (row.GetFirstItemGoesDown()) {
-          ChangeValueInRowRelative(
-              m_iCurrentRow[pn], pn, -row.GetChoiceInRowWithFocus(pn),
-              input.type != IET_FIRST_PRESS);  // move to the first choice
+          ChangeValueInRowAbsolute(
+              current_row_[pn], pn, 0, input.type_ != IET_FIRST_PRESS);
         } else {
           ChangeValueInRowRelative(
-              m_iCurrentRow[pn], pn, 0, input.type != IET_FIRST_PRESS);
+              current_row_[pn], pn, 0, input.type_ != IET_FIRST_PRESS);
         }
         break;
       }
@@ -1024,8 +1047,8 @@ void ScreenOptions::ProcessMenuStart(const InputEventPlus& input) {
       case NAV_FIVE_KEY:
         /* Jump to the exit row.  (If everyone's already on the exit row, then
          * we'll have already gone to the next screen above.) */
-        if (MoveRowAbsolute(pn, m_pRows.size() - 1)) {
-          m_SoundNextRow.Play(true);
+        if (MoveRowAbsolute(pn, rows_.size() - 1)) {
+          sound_next_row_.Play(true);
         }
 
         break;
@@ -1035,51 +1058,51 @@ void ScreenOptions::ProcessMenuStart(const InputEventPlus& input) {
 
 void ScreenOptions::StoreFocus(PlayerNumber pn) {
   // Long rows always put us in the center, so don't update the focus.
-  int iCurrentRow = m_iCurrentRow[pn];
-  const OptionRow& row = *m_pRows[iCurrentRow];
-  if (row.GetRowDef().m_layoutType == LAYOUT_SHOW_ONE_IN_ROW) {
+  int current_row = current_row_[pn];
+  const OptionRow& row = *rows_[current_row];
+  if (row.GetRowDef().layout_type_ == LAYOUT_SHOW_ONE_IN_ROW) {
     return;
   }
 
-  int iWidth, iY;
+  int width, y;
   GetWidthXY(
-      pn, m_iCurrentRow[pn], row.GetChoiceInRowWithFocus(pn), iWidth,
-      m_iFocusX[pn], iY);
+      pn, current_row_[pn], row.GetChoiceInRowWithFocus(pn), width,
+      focus_x_[pn], y);
   LOG->Trace(
-      "cur selection %ix%i @ %i", m_iCurrentRow[pn],
-      row.GetChoiceInRowWithFocus(pn), m_iFocusX[pn]);
+      "cur selection %ix%i @ %i", current_row_[pn],
+      row.GetChoiceInRowWithFocus(pn), focus_x_[pn]);
 }
 
 bool ScreenOptions::FocusedItemEndsScreen(PlayerNumber pn) const {
-  std::string sScreen = GetNextScreenForFocusedItem(pn);
-  return !sScreen.empty();
+  std::string screen = GetNextScreenForFocusedItem(pn);
+  return !screen.empty();
 }
 
 std::string ScreenOptions::GetNextScreenForFocusedItem(PlayerNumber pn) const {
-  int iCurRow = this->GetCurrentRow(pn);
+  int cur_row = this->GetCurrentRow(pn);
 
-  if (iCurRow == -1) {
+  if (cur_row == -1) {
     return std::string();
   }
 
-  ASSERT(iCurRow >= 0 && iCurRow < (int)m_pRows.size());
-  const OptionRow* pRow = m_pRows[iCurRow];
+  ASSERT(cur_row >= 0 && cur_row < (int)rows_.size());
+  const OptionRow* row = rows_[cur_row];
 
-  int iChoice = pRow->GetChoiceInRowWithFocus(pn);
-  if (pRow->GetFirstItemGoesDown()) {
-    iChoice--;
+  int choice = row->GetChoiceInRowWithFocus(pn);
+  if (row->GetFirstItemGoesDown()) {
+    choice--;
   }
 
   // not the "goes down" item
-  if (iChoice == -1) {
+  if (choice == -1) {
     return std::string();
   }
 
-  const OptionRowHandler* pHand = pRow->GetHandler();
-  if (pHand == nullptr) {
+  const OptionRowHandler* hand = row->GetHandler();
+  if (hand == nullptr) {
     return std::string();
   }
-  return pHand->GetScreen(iChoice);
+  return hand->GetScreen(choice);
 }
 
 void ScreenOptions::BeginFadingOut() {
@@ -1088,38 +1111,99 @@ void ScreenOptions::BeginFadingOut() {
 
 // Left/right
 void ScreenOptions::ChangeValueInRowAbsolute(
-    int iRow, PlayerNumber pn, int iChoiceIndex, bool bRepeat) {
-  if (iRow == -1) {  // no row selected
-    return;          // don't allow a move
+    int i_row, PlayerNumber pn, int choice_index, bool repeat) {
+  if (i_row == -1) {  // no row selected
+    return;           // don't allow a move
   }
 
-  OptionRow& row = *m_pRows[iRow];
+  OptionRow& row = *rows_[i_row];
 
-  const int iNumChoices = row.GetRowDef().m_vsChoices.size();
-  ASSERT(iNumChoices >= 0 && iChoiceIndex < iNumChoices);
+  const int num_choices = row.GetRowDef().choices_.size();
+  ASSERT(num_choices >= 0 && choice_index < num_choices);
 
-  int iCurrentChoiceWithFocus = row.GetChoiceInRowWithFocus(pn);
-  int iDelta = iChoiceIndex - iCurrentChoiceWithFocus;
+  if (repeat && !ALLOW_REPEATING_CHANGE_VALUE_INPUT) {
+    return;
+  }
+
+  int current_choice_with_focus = row.GetChoiceInRowWithFocus(pn);
+  bool one_changed = (current_choice_with_focus != choice_index);
 
   Message msg("ChangeValue");
   msg.SetParam("PlayerNumber", pn);
-  msg.SetParam("RowIndex", iRow);
+  msg.SetParam("RowIndex", i_row);
   MESSAGEMAN->Broadcast(msg);
 
-  ChangeValueInRowRelative(iRow, pn, iDelta, bRepeat);
+  row.SetChoiceInRowWithFocus(pn, choice_index);
+  StoreFocus(pn);
+
+  if (row.GetRowDef().one_choice_for_all_players_) {
+    /* If this row is bOneChoiceForAllPlayers, then lock the cursors together
+     * for this row. Don't do this in toggle modes, since the current selection
+     * and the current focus are detached. */
+    bool force_focused_choice_together = false;
+    if (options_navigation_ != NAV_TOGGLE_THREE_KEY &&
+        options_navigation_ != NAV_TOGGLE_FIVE_KEY &&
+        row.GetRowDef().one_choice_for_all_players_) {
+      force_focused_choice_together = true;
+    }
+
+    // Also lock focus if the screen is explicitly set to share cursors.
+    if (input_mode_ == INPUTMODE_SHARE_CURSOR) {
+      force_focused_choice_together = true;
+    }
+
+    if (force_focused_choice_together) {
+      // lock focus together
+      FOREACH_HumanPlayer(p) {
+        row.SetChoiceInRowWithFocus(p, choice_index);
+        StoreFocus(p);
+      }
+    }
+  }
+
+  FOREACH_PlayerNumber(p) {
+    if (!row.GetRowDef().one_choice_for_all_players_ && p != pn) {
+      continue;
+    }
+
+    // Don't auto-select the ▼ on value-arrow rows.
+    if (choice_index == 0 && row.IsShowOneValueWithGoDown()) {
+      continue;
+    }
+
+    // Value-arrow rows auto-select on Left/Right even in toggle mode.
+    bool auto_select = options_navigation_ != NAV_TOGGLE_THREE_KEY ||
+                       row.IsShowOneValueWithGoDown();
+
+    if (row.GetRowDef().select_type_ == SELECT_ONE && auto_select) {
+      row.SetOneSelection(p, choice_index);
+    }
+  }
+
+  if (one_changed) {
+    sound_change_col_.Play(true);
+  }
+
+  if (row.GetRowDef().export_on_change_) {
+    std::vector<PlayerNumber> vpns;
+    FOREACH_HumanPlayer(p) vpns.push_back(p);
+    ExportOptions(i_row, vpns);
+  }
+
+  this->AfterChangeValueInRow(i_row, pn);
 }
 
 void ScreenOptions::ChangeValueInRowRelative(
-    int iRow, PlayerNumber pn, int iDelta, bool bRepeat) {
-  if (iRow == -1) {  // no row selected
-    return;          // don't allow a move
+    int i_row, PlayerNumber pn, int delta, bool repeat) {
+  if (i_row == -1) {  // no row selected
+    return;           // don't allow a move
   }
 
-  OptionRow& row = *m_pRows[iRow];
+  OptionRow& row = *rows_[i_row];
 
-  const int iNumChoices = row.GetRowDef().m_vsChoices.size();
+  const int num_choices = row.GetRowDef().choices_.size();
 
-  if (m_OptionsNavigation == NAV_THREE_KEY_MENU && iNumChoices <= 1)  // 1 or 0
+  if (options_navigation_ == NAV_THREE_KEY_MENU && num_choices <= 1)  // 1 or 0
   {
     /* There are no other options on the row; move up or down instead of
      * left and right. This allows navigating the options menu with
@@ -1127,158 +1211,116 @@ void ScreenOptions::ChangeValueInRowRelative(
      * XXX: Only allow repeats if the opposite key isn't pressed; otherwise,
      * holding both directions will repeat in place continuously, which is
      * weird. */
-    if (MoveRowRelative(pn, iDelta, bRepeat)) {
-      if (iDelta < 0) {
-        m_SoundPrevRow.Play(true);
+    if (MoveRowRelative(pn, delta, repeat)) {
+      if (delta < 0) {
+        sound_prev_row_.Play(true);
       } else {
-        m_SoundNextRow.Play(true);
+        sound_next_row_.Play(true);
       }
     }
     return;
   }
 
-  if (iNumChoices <= 1) {  // nowhere to move
+  if (num_choices <= 1) {  // nowhere to move
     return;
   }
 
-  if (bRepeat && !ALLOW_REPEATING_CHANGE_VALUE_INPUT) {
-    return;
-  }
+  int current_choice_with_focus = row.GetChoiceInRowWithFocus(pn);
 
-  bool bOneChanged = false;
+  // Value-arrow rows confine Left/Right to value choices [1, N-1]; the ▼
+  // (choice 0) is reached only via the Start key.
+  bool confine_to_values = row.IsShowOneValueWithGoDown();
 
-  int iCurrentChoiceWithFocus = row.GetChoiceInRowWithFocus(pn);
-  int iNewChoiceWithFocus = iCurrentChoiceWithFocus + iDelta;
-  if (!bRepeat && WRAP_VALUE_IN_ROW.GetValue()) {
-    wrap(iNewChoiceWithFocus, iNumChoices);
+  int new_choice_with_focus;
+  if (confine_to_values && current_choice_with_focus == 0) {
+    // Leaving the ▼; hover the current value without changing it.
+    int selected = row.GetOneSelection(pn, true);
+    new_choice_with_focus = (selected >= 1) ? selected : 1;
   } else {
-    rage_clamp(iNewChoiceWithFocus, 0, iNumChoices - 1);
-  }
-
-  if (iCurrentChoiceWithFocus != iNewChoiceWithFocus) {
-    bOneChanged = true;
-  }
-
-  row.SetChoiceInRowWithFocus(pn, iNewChoiceWithFocus);
-  StoreFocus(pn);
-
-  if (row.GetRowDef().m_bOneChoiceForAllPlayers) {
-    /* If this row is bOneChoiceForAllPlayers, then lock the cursors together
-     * for this row. Don't do this in toggle modes, since the current selection
-     * and the current focus are detached. */
-    bool bForceFocusedChoiceTogether = false;
-    if (m_OptionsNavigation != NAV_TOGGLE_THREE_KEY &&
-        m_OptionsNavigation != NAV_TOGGLE_FIVE_KEY &&
-        row.GetRowDef().m_bOneChoiceForAllPlayers) {
-      bForceFocusedChoiceTogether = true;
-    }
-
-    // Also lock focus if the screen is explicitly set to share cursors.
-    if (m_InputMode == INPUTMODE_SHARE_CURSOR) {
-      bForceFocusedChoiceTogether = true;
-    }
-
-    if (bForceFocusedChoiceTogether) {
-      // lock focus together
-      FOREACH_HumanPlayer(p) {
-        row.SetChoiceInRowWithFocus(p, iNewChoiceWithFocus);
-        StoreFocus(p);
+    int lo = confine_to_values ? 1 : 0;
+    int hi = num_choices - 1;
+    new_choice_with_focus = current_choice_with_focus + delta;
+    if (!repeat && WRAP_VALUE_IN_ROW.GetValue()) {
+      if (confine_to_values) {
+        if (new_choice_with_focus < lo) {
+          new_choice_with_focus = hi;
+        } else if (new_choice_with_focus > hi) {
+          new_choice_with_focus = lo;
+        }
+      } else {
+        wrap(new_choice_with_focus, num_choices);
       }
-    }
-  }
-
-  FOREACH_PlayerNumber(p) {
-    if (!row.GetRowDef().m_bOneChoiceForAllPlayers && p != pn) {
-      continue;
-    }
-
-    if (m_OptionsNavigation == NAV_TOGGLE_THREE_KEY ||
-        m_OptionsNavigation == NAV_TOGGLE_FIVE_KEY) {
-      ;  // do nothing
     } else {
-      if (row.GetRowDef().m_selectType == SELECT_MULTIPLE)
-        ;  // do nothing. User must press Start to toggle the selection.
-      else {
-        row.SetOneSelection(p, iNewChoiceWithFocus);
-      }
+      rage_clamp(new_choice_with_focus, lo, hi);
     }
   }
 
-  if (bOneChanged) {
-    m_SoundChangeCol.Play(true);
-  }
-
-  if (row.GetRowDef().m_bExportOnChange) {
-    std::vector<PlayerNumber> vpns;
-    FOREACH_HumanPlayer(p) vpns.push_back(p);
-    ExportOptions(iRow, vpns);
-  }
-
-  this->AfterChangeValueInRow(iRow, pn);
+  ChangeValueInRowAbsolute(i_row, pn, new_choice_with_focus, repeat);
 }
 
-void ScreenOptions::AfterChangeValueInRow(int iRow, PlayerNumber pn) {
+void ScreenOptions::AfterChangeValueInRow(int row, PlayerNumber pn) {
   AfterChangeValueOrRow(pn);
 }
 
 // Move up/down. Returns true if we actually moved.
-bool ScreenOptions::MoveRowRelative(PlayerNumber pn, int iDir, bool bRepeat) {
+bool ScreenOptions::MoveRowRelative(PlayerNumber pn, int dir, bool repeat) {
   // LOG->Trace( "MoveRowRelative(pn %i, dir %i, rep %i)", pn, iDir, bRepeat );
 
-  int iDest = -1;
-  ASSERT(m_pRows.size() != 0);
-  for (int r = 1; r < (int)m_pRows.size(); r++) {
-    int iDelta = r * iDir;
-    iDest = m_iCurrentRow[pn] + iDelta;
-    wrap(iDest, m_pRows.size());
+  int dest = -1;
+  ASSERT(rows_.size() != 0);
+  for (int r = 1; r < (int)rows_.size(); r++) {
+    int delta = r * dir;
+    dest = current_row_[pn] + delta;
+    wrap(dest, rows_.size());
 
-    OptionRow& row = *m_pRows[iDest];
+    OptionRow& row = *rows_[dest];
     if (row.GetRowDef().IsEnabledForPlayer(pn)) {
       break;
     }
 
-    iDest = -1;
+    dest = -1;
   }
 
-  if (iDest == -1) {
+  if (dest == -1) {
     return false;
   }
-  if (bRepeat) {
+  if (repeat) {
     // Don't wrap on repeating inputs.
-    if (iDir > 0 && iDest < m_iCurrentRow[pn]) {
+    if (dir > 0 && dest < current_row_[pn]) {
       return false;
     }
-    if (iDir < 0 && iDest > m_iCurrentRow[pn]) {
+    if (dir < 0 && dest > current_row_[pn]) {
       return false;
     }
   }
 
-  return MoveRowAbsolute(pn, iDest);
+  return MoveRowAbsolute(pn, dest);
 }
 
 void ScreenOptions::AfterChangeRow(PlayerNumber pn) {
-  const int iRow = m_iCurrentRow[pn];
-  if (iRow != -1) {
-    // In FIVE_KEY, keep the selection in the row near the focus.
-    OptionRow& row = *m_pRows[iRow];
-    switch (m_OptionsNavigation) {
-      case NAV_TOGGLE_FIVE_KEY: {
-        if (row.GetRowDef().m_layoutType != LAYOUT_SHOW_ONE_IN_ROW) {
-          int iSelectionDist = -1;
-          for (unsigned i = 0; i < row.GetTextItemsSize(); ++i) {
-            int iWidth, iX, iY;
-            GetWidthXY(pn, m_iCurrentRow[pn], i, iWidth, iX, iY);
-            const int iDist = std::abs(iX - m_iFocusX[pn]);
-            if (iSelectionDist == -1 || iDist < iSelectionDist) {
-              iSelectionDist = iDist;
-              row.SetChoiceInRowWithFocus(pn, i);
-            }
+  const int i_row = current_row_[pn];
+  if (i_row != -1) {
+    OptionRow& row = *rows_[i_row];
+    if (options_navigation_ == NAV_TOGGLE_FIVE_KEY) {
+      if (row.GetRowDef().select_type_ == SELECT_ONE) {
+        // For SELECT_ONE, keep focus on selected choice.
+        int selection = row.GetOneSelection(pn, true);
+        if (selection != -1) {
+          row.SetChoiceInRowWithFocus(pn, selection);
+        }
+      } else if (row.GetRowDef().layout_type_ != LAYOUT_SHOW_ONE_IN_ROW) {
+        // Else keep the selection in the row near the focus.
+        int selection_dist = -1;
+        for (unsigned i = 0; i < row.GetTextItemsSize(); ++i) {
+          int width, x, y;
+          GetWidthXY(pn, current_row_[pn], i, width, x, y);
+          const int dist = std::abs(x - focus_x_[pn]);
+          if (selection_dist == -1 || dist < selection_dist) {
+            selection_dist = dist;
+            row.SetChoiceInRowWithFocus(pn, i);
           }
         }
-        break;
       }
-      default:
-        break;
     }
 
     if (row.GetFirstItemGoesDown()) {
@@ -1291,23 +1333,23 @@ void ScreenOptions::AfterChangeRow(PlayerNumber pn) {
   AfterChangeValueOrRow(pn);
 }
 
-bool ScreenOptions::MoveRowAbsolute(PlayerNumber pn, int iRow) {
-  bool bChanged = false;
+bool ScreenOptions::MoveRowAbsolute(PlayerNumber pn, int i_row) {
+  bool changed = false;
   FOREACH_PlayerNumber(p) {
-    if (m_InputMode == INPUTMODE_INDIVIDUAL && p != pn) {
+    if (input_mode_ == INPUTMODE_INDIVIDUAL && p != pn) {
       continue;  // skip
     }
 
-    if (m_iCurrentRow[p] == iRow) {
+    if (current_row_[p] == i_row) {
       continue;
     }
 
-    m_iCurrentRow[p] = iRow;
+    current_row_[p] = i_row;
 
     AfterChangeRow(p);
-    bChanged = true;
+    changed = true;
 
-    const OptionRow& row = *m_pRows[iRow];
+    const OptionRow& row = *rows_[i_row];
     Message msg("ChangeRow");
     msg.SetParam("PlayerNumber", p);
     msg.SetParam("RowIndex", GetCurrentRow(p));
@@ -1315,32 +1357,32 @@ bool ScreenOptions::MoveRowAbsolute(PlayerNumber pn, int iRow) {
     MESSAGEMAN->Broadcast(msg);
   }
 
-  return bChanged;
+  return changed;
 }
 
 bool ScreenOptions::MenuLeft(const InputEventPlus& input) {
-  if (m_OptionsNavigation == NAV_THREE_KEY_ALT) {
+  if (options_navigation_ == NAV_THREE_KEY_ALT) {
     MenuUpDown(input, -1);
   } else {
     ChangeValueInRowRelative(
-        m_iCurrentRow[input.pn], input.pn, -1, input.type != IET_FIRST_PRESS);
+        current_row_[input.pn_], input.pn_, -1, input.type_ != IET_FIRST_PRESS);
   }
 
-  PlayerNumber pn = input.pn;
+  PlayerNumber pn = input.pn_;
   MESSAGEMAN->Broadcast(
       (MessageID)(Message_MenuLeftP1 + Enum::to_integral(pn)));
   return true;
 }
 
 bool ScreenOptions::MenuRight(const InputEventPlus& input) {
-  if (m_OptionsNavigation == NAV_THREE_KEY_ALT) {
+  if (options_navigation_ == NAV_THREE_KEY_ALT) {
     MenuUpDown(input, +1);
   } else {
     ChangeValueInRowRelative(
-        m_iCurrentRow[input.pn], input.pn, +1, input.type != IET_FIRST_PRESS);
+        current_row_[input.pn_], input.pn_, +1, input.type_ != IET_FIRST_PRESS);
   }
 
-  PlayerNumber pn = input.pn;
+  PlayerNumber pn = input.pn_;
   MESSAGEMAN->Broadcast(
       (MessageID)(Message_MenuRightP1 + Enum::to_integral(pn)));
   return true;
@@ -1348,14 +1390,14 @@ bool ScreenOptions::MenuRight(const InputEventPlus& input) {
 
 bool ScreenOptions::MenuUp(const InputEventPlus& input) {
   MenuUpDown(input, -1);
-  PlayerNumber pn = input.pn;
+  PlayerNumber pn = input.pn_;
   MESSAGEMAN->Broadcast((MessageID)(Message_MenuUpP1 + Enum::to_integral(pn)));
   return true;
 }
 
 bool ScreenOptions::MenuDown(const InputEventPlus& input) {
   MenuUpDown(input, +1);
-  PlayerNumber pn = input.pn;
+  PlayerNumber pn = input.pn_;
   MESSAGEMAN->Broadcast(
       (MessageID)(Message_MenuDownP1 + Enum::to_integral(pn)));
   return true;
@@ -1366,14 +1408,14 @@ bool ScreenOptions::MenuSelect(const InputEventPlus& input) {
   return true;
 }
 
-void ScreenOptions::MenuUpDown(const InputEventPlus& input, int iDir) {
-  ASSERT(iDir == -1 || iDir == +1);
-  PlayerNumber pn = input.pn;
+void ScreenOptions::MenuUpDown(const InputEventPlus& input, int dir) {
+  ASSERT(dir == -1 || dir == +1);
+  PlayerNumber pn = input.pn_;
 
-  if (input.type == IET_REPEAT) {
+  if (input.type_ == IET_REPEAT) {
     /* If down is pressed, don't allow up to repeat, and vice versa. This
      * prevents holding both up and down from toggling repeatedly in-place. */
-    if (iDir == +1) {
+    if (dir == +1) {
       if (INPUTMAPPER->IsBeingPressed(GAME_BUTTON_MENUUP, pn) ||
           INPUTMAPPER->IsBeingPressed(GAME_BUTTON_SELECT, pn)) {
         return;
@@ -1386,18 +1428,18 @@ void ScreenOptions::MenuUpDown(const InputEventPlus& input, int iDir) {
     }
   }
 
-  if (MoveRowRelative(pn, iDir, input.type != IET_FIRST_PRESS)) {
-    if (iDir < 0) {
-      m_SoundPrevRow.Play(true);
+  if (MoveRowRelative(pn, dir, input.type_ != IET_FIRST_PRESS)) {
+    if (dir < 0) {
+      sound_prev_row_.Play(true);
     } else {
-      m_SoundNextRow.Play(true);
+      sound_next_row_.Play(true);
     }
   }
 }
 void ScreenOptions::RedrawOptions() {
   // Save current row indices before redraw
   int saved_row[NUM_PLAYERS];
-  FOREACH_PlayerNumber(pn) saved_row[pn] = m_iCurrentRow[pn];
+  FOREACH_PlayerNumber(pn) saved_row[pn] = current_row_[pn];
 
   // RestartOptions();
 
@@ -1406,7 +1448,7 @@ void ScreenOptions::RedrawOptions() {
     if (saved_row[pn] >= 0 && saved_row[pn] < GetNumRows()) {
       const OptionRow& row = *GetRow(saved_row[pn]);
       if (row.GetRowDef().IsEnabledForPlayer(pn)) {
-        m_iCurrentRow[pn] = saved_row[pn];
+        current_row_[pn] = saved_row[pn];
       }
     }
   }
@@ -1421,32 +1463,34 @@ void ScreenOptions::RedrawOptions() {
 }
 
 void ScreenOptions::SetOptionRowVisible(
-    int row_index, bool visible, bool bRedraw) {
-  if (row_index < 0 || row_index >= (int)m_pRows.size()) {
+    int row_index, bool visible, bool redraw) {
+  if (row_index < 0 || row_index >= (int)rows_.size()) {
     LuaHelpers::ReportScriptErrorFmt(
         "SetOptionRowVisible: Row index %d is out of bounds", row_index);
     return;
   }
 
-  OptionRow* pOptRow = m_pRows[row_index];
-  if (pOptRow == nullptr) {
+  OptionRow* opt_row = rows_[row_index];
+  if (opt_row == nullptr) {
     LuaHelpers::ReportScriptErrorFmt(
         "SetOptionRowVisible: Row index %d is invalid", row_index);
     return;
   }
 
-  pOptRow->SetVisible(visible);
+  opt_row->SetVisible(visible);
 
-  OptionRowDefinition& def = pOptRow->GetRowDef();
+  OptionRowDefinition& def = opt_row->GetRowDef();
   if (visible) {
-    if (def.m_vEnabledForPlayers.empty()) {
-      FOREACH_PlayerNumber(pn) def.m_vEnabledForPlayers.insert(pn);
+    def.hide_on_disable_ = false;
+    if (def.enabled_for_players_.empty()) {
+      FOREACH_PlayerNumber(pn) def.enabled_for_players_.insert(pn);
     }
   } else {
-    def.m_vEnabledForPlayers.clear();
+    def.hide_on_disable_ = true;
+    def.enabled_for_players_.clear();
   }
 
-  if (bRedraw) {
+  if (redraw) {
     RedrawOptions();
   }
 
@@ -1480,9 +1524,9 @@ class LunaScreenOptions : public Luna<ScreenOptions> {
     if (row_index < 0 || row_index >= p->GetNumRows()) {
       luaL_error(L, "Row index %d is invalid.", row_index);
     }
-    OptionRow* pOptRow = p->GetRow(row_index);
-    if (pOptRow) {
-      pOptRow->PushSelf(L);
+    OptionRow* opt_row = p->GetRow(row_index);
+    if (opt_row) {
+      opt_row->PushSelf(L);
     } else {
       lua_pushnil(L);
     }

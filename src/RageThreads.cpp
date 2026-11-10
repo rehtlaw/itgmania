@@ -16,69 +16,63 @@
 #include "arch/Threads/Threads.h"
 #include "global.h"
 
-#if defined(CRASH_HANDLER)
 #if defined(_WIN32)
 #include "archutils/Win32/crash.h"
 #elif defined(LINUX) || defined(MACOSX)
 #include "archutils/Unix/CrashHandler.h"
 #endif
-#endif
-
-/* Assume TLS doesn't work until told otherwise.  It's ArchHooks's job to set
- * this. */
-bool RageThread::s_bSystemSupportsTLS = false;
 
 // Set in Dialog.cpp via SetIsShowingDialog, but read in RageThread.cpp.
-std::atomic<bool> RageThread::s_bIsShowingDialog(false);
+std::atomic<bool> RageThread::is_showing_dialog_(false);
 
 #define MAX_THREADS 128
 // static std::vector<RageMutex*> *g_MutexList = nullptr; /* watch out for
 // static initialization order problems */
 
 struct ThreadSlot {
-  mutable char m_szName[1024]; /* mutable so we can force nul-termination */
+  mutable char name_[1024]; /* mutable so we can force nul-termination */
 
   /* Format this beforehand, since it's easier to do that than to do it under
    * crash conditions. */
-  char m_szThreadFormattedOutput[1024];
+  char thread_formatted_output_[1024];
 
-  std::atomic<bool> m_bUsed;
-  uint64_t m_iID;
+  std::atomic<bool> used_;
+  uint64_t id_;
 
-  ThreadImpl* m_pImpl;
+  ThreadImpl* impl_;
 
 #undef CHECKPOINT_COUNT
 #define CHECKPOINT_COUNT 5
   struct ThreadCheckpoint {
-    const char *m_szFile, *m_szMessage;
-    int m_iLine;
-    char m_szFormattedBuf[1024];
+    const char *file_, *message_;
+    int line_;
+    char formatted_buf_[1024];
 
     ThreadCheckpoint() { Set(nullptr, 0, nullptr); }
-    void Set(const char* szFile, int iLine, const char* szMessage = nullptr);
+    void Set(const char* file, int line, const char* message = nullptr);
     const char* GetFormattedCheckpoint();
   };
-  ThreadCheckpoint m_Checkpoints[CHECKPOINT_COUNT];
-  int m_iCurCheckpoint, m_iNumCheckpoints;
+  ThreadCheckpoint checkpoints_[CHECKPOINT_COUNT];
+  int cur_checkpoint_, num_checkpoints_;
   const char* GetFormattedCheckpoint(int lineno);
 
   ThreadSlot()
-      : m_bUsed{false},
-        m_iID(GetInvalidThreadId()),
-        m_pImpl(nullptr),
-        m_iCurCheckpoint(0),
-        m_iNumCheckpoints(0) {}
+      : used_{false},
+        id_(GetInvalidThreadId()),
+        impl_(nullptr),
+        cur_checkpoint_(0),
+        num_checkpoints_(0) {}
   void Init() {
-    m_iID = GetInvalidThreadId();
-    m_iCurCheckpoint = m_iNumCheckpoints = 0;
-    m_pImpl = nullptr;
+    id_ = GetInvalidThreadId();
+    cur_checkpoint_ = num_checkpoints_ = 0;
+    impl_ = nullptr;
 
     /* Reset used last; otherwise, a thread creation might pick up the slot. */
-    m_bUsed.store(false, std::memory_order_release);
+    used_.store(false, std::memory_order_release);
   }
 
   void Release() {
-    RageUtil::SafeDelete(m_pImpl);
+    RageUtil::SafeDelete(impl_);
     Init();
   }
 
@@ -86,49 +80,49 @@ struct ThreadSlot {
 };
 
 void ThreadSlot::ThreadCheckpoint::Set(
-    const char* szFile, int iLine, const char* szMessage) {
-  m_szFile = szFile;
-  m_iLine = iLine;
-  m_szMessage = szMessage;
+    const char* file, int line, const char* message) {
+  file_ = file;
+  line_ = line;
+  message_ = message;
 
   /* Skip any path components. */
-  if (m_szFile != nullptr) {
-    const char* p = strrchr(m_szFile, '/');
+  if (file_ != nullptr) {
+    const char* p = strrchr(file_, '/');
     if (p == nullptr) {
-      p = strrchr(m_szFile, '\\');
+      p = strrchr(file_, '\\');
     }
     if (p != nullptr && p[1] != '\0') {
-      m_szFile = p + 1;
+      file_ = p + 1;
     }
   }
 
   snprintf(
-      m_szFormattedBuf, sizeof(m_szFormattedBuf), "        %s:%i %s", m_szFile,
-      m_iLine, m_szMessage ? m_szMessage : "");
+      formatted_buf_, sizeof(formatted_buf_), "        %s:%i %s", file_, line_,
+      message_ ? message_ : "");
 }
 
 const char* ThreadSlot::ThreadCheckpoint::GetFormattedCheckpoint() {
-  if (m_szFile == nullptr) {
+  if (file_ == nullptr) {
     return nullptr;
   }
 
   /* Make sure it's terminated: */
-  m_szFormattedBuf[sizeof(m_szFormattedBuf) - 1] = 0;
+  formatted_buf_[sizeof(formatted_buf_) - 1] = 0;
 
-  return m_szFormattedBuf;
+  return formatted_buf_;
 }
 
 const char* ThreadSlot::GetFormattedCheckpoint(int lineno) {
-  if (lineno >= CHECKPOINT_COUNT || lineno >= m_iNumCheckpoints) {
+  if (lineno >= CHECKPOINT_COUNT || lineno >= num_checkpoints_) {
     return nullptr;
   }
 
-  if (m_iNumCheckpoints == CHECKPOINT_COUNT) {
-    lineno += m_iCurCheckpoint;
+  if (num_checkpoints_ == CHECKPOINT_COUNT) {
+    lineno += cur_checkpoint_;
     lineno %= CHECKPOINT_COUNT;
   }
 
-  return m_Checkpoints[lineno].GetFormattedCheckpoint();
+  return checkpoints_[lineno].GetFormattedCheckpoint();
 }
 
 static ThreadSlot g_ThreadSlots[MAX_THREADS];
@@ -138,25 +132,25 @@ struct ThreadSlot* g_pUnknownThreadSlot = nullptr;
  * identifiers, so possibly racing over them is harmless (simply using a stale
  * thread ID, etc). */
 static RageMutex& GetThreadSlotsLock() {
-  static RageMutex* pLock = new RageMutex("ThreadSlots");
-  return *pLock;
+  static RageMutex* lock = new RageMutex("ThreadSlots");
+  return *lock;
 }
 
 /* All unkown threads are put into the same slot in g_ThreadSlots. This
  * mutex synchronizes access to that slot. */
 static RageMutex& GetUnknownThreadSlotLock() {
-  static RageMutex* pLock = new RageMutex("UnknownThreadSlot");
-  return *pLock;
+  static RageMutex* lock = new RageMutex("UnknownThreadSlot");
+  return *lock;
 }
 
 static int FindEmptyThreadSlot() {
   LockMut(GetThreadSlotsLock());
   for (int entry = 0; entry < MAX_THREADS; ++entry) {
-    if (g_ThreadSlots[entry].m_bUsed.load(std::memory_order_acquire)) {
+    if (g_ThreadSlots[entry].used_.load(std::memory_order_acquire)) {
       continue;
     }
 
-    g_ThreadSlots[entry].m_bUsed.store(true, std::memory_order_release);
+    g_ThreadSlots[entry].used_.store(true, std::memory_order_release);
     return entry;
   }
 
@@ -166,8 +160,8 @@ static int FindEmptyThreadSlot() {
 static void InitThreads() {
   /* We don't have to worry about two threads calling this at once, since it's
    * called when we create a thread. */
-  static bool bInitialized = false;
-  if (bInitialized) {
+  static bool initialized = false;
+  if (initialized) {
     return;
   }
 
@@ -176,28 +170,28 @@ static void InitThreads() {
   /* Libraries might start threads on their own, which might call user
    * callbacks, which could come back here.  Make sure we don't accidentally
    * initialize twice. */
-  if (bInitialized) {
+  if (initialized) {
     return;
   }
 
-  bInitialized = true;
+  initialized = true;
 
   /* Register the "unknown thread" slot. */
   int slot = FindEmptyThreadSlot();
-  strcpy(g_ThreadSlots[slot].m_szName, "Unknown thread");
-  g_ThreadSlots[slot].m_iID = GetInvalidThreadId();
-  sprintf(g_ThreadSlots[slot].m_szThreadFormattedOutput, "Unknown thread");
+  strcpy(g_ThreadSlots[slot].name_, "Unknown thread");
+  g_ThreadSlots[slot].id_ = GetInvalidThreadId();
+  sprintf(g_ThreadSlots[slot].thread_formatted_output_, "Unknown thread");
   g_pUnknownThreadSlot = &g_ThreadSlots[slot];
 }
 
-static ThreadSlot* GetThreadSlotFromID(uint64_t iID) {
+static ThreadSlot* GetThreadSlotFromID(uint64_t id) {
   InitThreads();
 
   for (int entry = 0; entry < MAX_THREADS; ++entry) {
-    if (!g_ThreadSlots[entry].m_bUsed.load(std::memory_order_acquire)) {
+    if (!g_ThreadSlots[entry].used_.load(std::memory_order_acquire)) {
       continue;
     }
-    if (g_ThreadSlots[entry].m_iID == iID) {
+    if (g_ThreadSlots[entry].id_ == id) {
       return &g_ThreadSlots[entry];
     }
   }
@@ -210,14 +204,14 @@ static ThreadSlot* GetCurThreadSlot() {
 
 static ThreadSlot* GetUnknownThreadSlot() { return g_pUnknownThreadSlot; }
 
-RageThread::RageThread() : m_pSlot(nullptr), m_sName("unnamed") {}
+RageThread::RageThread() : slot_(nullptr), name_("unnamed") {}
 
 /* Copying a thread does not start the copy. */
 RageThread::RageThread(const RageThread& cpy)
-    : m_pSlot(nullptr), m_sName(cpy.m_sName) {}
+    : slot_(nullptr), name_(cpy.name_) {}
 
 RageThread::~RageThread() {
-  if (m_pSlot != nullptr) {
+  if (slot_ != nullptr) {
     Wait();
   }
 }
@@ -225,14 +219,14 @@ RageThread::~RageThread() {
 const char* ThreadSlot::GetThreadName() const {
   /* This function may be called in crash conditions, so guarantee the string
    * is null-terminated. */
-  m_szName[sizeof(m_szName) - 1] = 0;
+  name_[sizeof(name_) - 1] = 0;
 
-  return m_szName;
+  return name_;
 }
 
 void RageThread::Create(int (*fn)(void*), void* data) {
   /* Don't create a thread that's already running: */
-  ASSERT(m_pSlot == nullptr);
+  ASSERT(slot_ == nullptr);
 
   InitThreads();
 
@@ -240,49 +234,49 @@ void RageThread::Create(int (*fn)(void*), void* data) {
   LockMut(GetThreadSlotsLock());
 
   int slotno = FindEmptyThreadSlot();
-  m_pSlot = &g_ThreadSlots[slotno];
+  slot_ = &g_ThreadSlots[slotno];
 
-  strcpy(m_pSlot->m_szName, m_sName.c_str());
+  strcpy(slot_->name_, name_.c_str());
 
   if (LOG) {
-    LOG->Trace("Starting thread: %s", m_sName.c_str());
+    LOG->Trace("Starting thread: %s", name_.c_str());
   }
-  sprintf(m_pSlot->m_szThreadFormattedOutput, "Thread: %s", m_sName.c_str());
+  sprintf(slot_->thread_formatted_output_, "Thread: %s", name_.c_str());
 
   /* Start a thread using our own startup function.  We pass the id to fill in,
    * to make sure it's set before the thread actually starts.  (Otherwise, early
    * checkpoints might not have a completely set-up thread slot.) */
-  m_pSlot->m_pImpl = MakeThread(fn, data, &m_pSlot->m_iID);
+  slot_->impl_ = MakeThread(fn, data, &slot_->id_);
 }
 
-RageThreadRegister::RageThreadRegister(const std::string& sName) {
+RageThreadRegister::RageThreadRegister(const std::string& name) {
   InitThreads();
   LockMut(GetThreadSlotsLock());
 
-  int iSlot = FindEmptyThreadSlot();
+  int slot = FindEmptyThreadSlot();
 
-  m_pSlot = &g_ThreadSlots[iSlot];
+  slot_ = &g_ThreadSlots[slot];
 
-  strcpy(m_pSlot->m_szName, sName.c_str());
-  sprintf(m_pSlot->m_szThreadFormattedOutput, "Thread: %s", sName.c_str());
+  strcpy(slot_->name_, name.c_str());
+  sprintf(slot_->thread_formatted_output_, "Thread: %s", name.c_str());
 
-  m_pSlot->m_iID = GetThisThreadId();
-  m_pSlot->m_pImpl = MakeThisThread();
+  slot_->id_ = GetThisThreadId();
+  slot_->impl_ = MakeThisThread();
 }
 
 RageThreadRegister::~RageThreadRegister() {
   LockMut(GetThreadSlotsLock());
 
-  m_pSlot->Release();
-  m_pSlot = nullptr;
+  slot_->Release();
+  slot_ = nullptr;
 }
 
 const char* RageThread::GetCurrentThreadName() {
   return GetThreadNameByID(GetCurrentThreadID());
 }
 
-const char* RageThread::GetThreadNameByID(uint64_t iID) {
-  ThreadSlot* slot = GetThreadSlotFromID(iID);
+const char* RageThread::GetThreadNameByID(uint64_t id) {
+  ThreadSlot* slot = GetThreadSlotFromID(id);
   if (slot == nullptr) {
     return "???";
   }
@@ -290,7 +284,7 @@ const char* RageThread::GetThreadNameByID(uint64_t iID) {
   return slot->GetThreadName();
 }
 
-bool RageThread::EnumThreadIDs(int n, uint64_t& iID) {
+bool RageThread::EnumThreadIDs(int n, uint64_t& id) {
   if (n >= MAX_THREADS) {
     return false;
   }
@@ -298,66 +292,66 @@ bool RageThread::EnumThreadIDs(int n, uint64_t& iID) {
   LockMut(GetThreadSlotsLock());
   const ThreadSlot* slot = &g_ThreadSlots[n];
 
-  if (slot->m_bUsed.load(std::memory_order_acquire)) {
-    iID = slot->m_iID;
+  if (slot->used_.load(std::memory_order_acquire)) {
+    id = slot->id_;
   } else {
-    iID = GetInvalidThreadId();
+    id = GetInvalidThreadId();
   }
 
   return true;
 }
 
 int RageThread::Wait() {
-  ASSERT(m_pSlot != nullptr);
-  ASSERT(m_pSlot->m_pImpl != nullptr);
-  int ret = m_pSlot->m_pImpl->Wait();
+  ASSERT(slot_ != nullptr);
+  ASSERT(slot_->impl_ != nullptr);
+  int ret = slot_->impl_->Wait();
 
   LockMut(GetThreadSlotsLock());
 
-  m_pSlot->Release();
-  m_pSlot = nullptr;
+  slot_->Release();
+  slot_ = nullptr;
 
   return ret;
 }
 
-void RageThread::Halt(bool Kill) {
-  ASSERT(m_pSlot != nullptr);
-  ASSERT(m_pSlot->m_pImpl != nullptr);
-  m_pSlot->m_pImpl->Halt(Kill);
+void RageThread::Halt(bool kill) {
+  ASSERT(slot_ != nullptr);
+  ASSERT(slot_->impl_ != nullptr);
+  slot_->impl_->Halt(kill);
 }
 
 void RageThread::Resume() {
-  ASSERT(m_pSlot != nullptr);
-  ASSERT(m_pSlot->m_pImpl != nullptr);
-  m_pSlot->m_pImpl->Resume();
+  ASSERT(slot_ != nullptr);
+  ASSERT(slot_->impl_ != nullptr);
+  slot_->impl_->Resume();
 }
 
-void RageThread::HaltAllThreads(bool Kill) {
-  const uint64_t ThisThreadID = GetThisThreadId();
+void RageThread::HaltAllThreads(bool kill) {
+  const uint64_t this_thread_id = GetThisThreadId();
   for (int entry = 0; entry < MAX_THREADS; ++entry) {
-    if (!g_ThreadSlots[entry].m_bUsed.load(std::memory_order_acquire)) {
+    if (!g_ThreadSlots[entry].used_.load(std::memory_order_acquire)) {
       continue;
     }
-    if (ThisThreadID == g_ThreadSlots[entry].m_iID ||
-        g_ThreadSlots[entry].m_pImpl == nullptr) {
+    if (this_thread_id == g_ThreadSlots[entry].id_ ||
+        g_ThreadSlots[entry].impl_ == nullptr) {
       continue;
     }
-    g_ThreadSlots[entry].m_pImpl->Halt(Kill);
+    g_ThreadSlots[entry].impl_->Halt(kill);
   }
 }
 
 void RageThread::ResumeAllThreads() {
-  const uint64_t ThisThreadID = GetThisThreadId();
+  const uint64_t this_thread_id = GetThisThreadId();
   for (int entry = 0; entry < MAX_THREADS; ++entry) {
-    if (!g_ThreadSlots[entry].m_bUsed.load(std::memory_order_acquire)) {
+    if (!g_ThreadSlots[entry].used_.load(std::memory_order_acquire)) {
       continue;
     }
-    if (ThisThreadID == g_ThreadSlots[entry].m_iID ||
-        g_ThreadSlots[entry].m_pImpl == nullptr) {
+    if (this_thread_id == g_ThreadSlots[entry].id_ ||
+        g_ThreadSlots[entry].impl_ == nullptr) {
       continue;
     }
 
-    g_ThreadSlots[entry].m_pImpl->Resume();
+    g_ThreadSlots[entry].impl_->Resume();
   }
 }
 
@@ -376,10 +370,10 @@ void Checkpoints::SetCheckpoint(
 
 void Checkpoints::SetCheckpoint(
     const char* file, int line, const char* message) {
-  bool bUnknownThread = false;
+  bool unknown_thread = false;
   ThreadSlot* slot = GetCurThreadSlot();
   if (slot == nullptr) {
-    bUnknownThread = true;
+    unknown_thread = true;
     slot = GetUnknownThreadSlot();
     /* We can't ASSERT here, since that uses checkpoints. */
     if (slot == nullptr) {
@@ -393,23 +387,22 @@ void Checkpoints::SetCheckpoint(
     file = temp + 4;
   }
 
-  if (bUnknownThread) {
+  if (unknown_thread) {
     GetUnknownThreadSlotLock().Lock();
   }
 
-  slot->m_Checkpoints[slot->m_iCurCheckpoint].Set(file, line, message);
+  slot->checkpoints_[slot->cur_checkpoint_].Set(file, line, message);
 
   if (g_LogCheckpoints) {
-    LOG->Trace(
-        "%s", slot->m_Checkpoints[slot->m_iCurCheckpoint].m_szFormattedBuf);
+    LOG->Trace("%s", slot->checkpoints_[slot->cur_checkpoint_].formatted_buf_);
   }
 
-  ++slot->m_iCurCheckpoint;
-  slot->m_iNumCheckpoints =
-      std::max(slot->m_iNumCheckpoints, slot->m_iCurCheckpoint);
-  slot->m_iCurCheckpoint %= CHECKPOINT_COUNT;
+  ++slot->cur_checkpoint_;
+  slot->num_checkpoints_ =
+      std::max(slot->num_checkpoints_, slot->cur_checkpoint_);
+  slot->cur_checkpoint_ %= CHECKPOINT_COUNT;
 
-  if (bUnknownThread) {
+  if (unknown_thread) {
     GetUnknownThreadSlotLock().Unlock();
   }
 }
@@ -417,7 +410,7 @@ void Checkpoints::SetCheckpoint(
 /* This is called under crash conditions.  Be careful. */
 static const char* GetCheckpointLog(int slotno, int lineno) {
   ThreadSlot& slot = g_ThreadSlots[slotno];
-  if (!slot.m_bUsed.load(std::memory_order_acquire)) {
+  if (!slot.used_.load(std::memory_order_acquire)) {
     return nullptr;
   }
 
@@ -431,27 +424,26 @@ static const char* GetCheckpointLog(int slotno, int lineno) {
     return slot.GetFormattedCheckpoint(lineno - 1);
   }
 
-  slot.m_szThreadFormattedOutput[sizeof(slot.m_szThreadFormattedOutput) - 1] =
-      0;
-  return slot.m_szThreadFormattedOutput;
+  slot.thread_formatted_output_[sizeof(slot.thread_formatted_output_) - 1] = 0;
+  return slot.thread_formatted_output_;
 }
 
 /* XXX: iSize check unimplemented */
-void Checkpoints::GetLogs(char* pBuf, int iSize, const char* delim) {
-  pBuf[0] = 0;
+void Checkpoints::GetLogs(char* p_buf, int size, const char* delim) {
+  p_buf[0] = 0;
 
   for (int slotno = 0; slotno < MAX_THREADS; ++slotno) {
     const char* buf = GetCheckpointLog(slotno, 0);
     if (buf == nullptr) {
       continue;
     }
-    strcat(pBuf, buf);
-    strcat(pBuf, delim);
+    strcat(p_buf, buf);
+    strcat(p_buf, delim);
 
     for (int line = 1; (buf = GetCheckpointLog(slotno, line)) != nullptr;
          ++line) {
-      strcat(pBuf, buf);
-      strcat(pBuf, delim);
+      strcat(p_buf, buf);
+      strcat(p_buf, delim);
     }
   }
 }
@@ -473,80 +465,11 @@ void Checkpoints::GetLogs(char* pBuf, int iSize, const char* delim) {
  * owns.
  */
 
-#if 0
-static const int MAX_MUTEXES = 256;
-
-/* g_MutexesBefore[n] is a list of mutex IDs which must be locked before n (if at all).
- * The array g_MutexesBefore[n] is locked for writing by locking mutex n, so lock that
- * mutex *before* calling MarkLockedMutex(). */
-bool g_MutexesBefore[MAX_MUTEXES][MAX_MUTEXES];
-
-void RageMutex::MarkLockedMutex()
-{
-	/* This only makes locking take about 25% longer, and we generally don't lock in
-	 * inner loops, so this is enabled by default for now. */
-//	if( !g_bEnableMutexOrderChecking )
-//		return;
-
-	const int ID = this->m_UniqueID;
-	ASSERT( ID < MAX_MUTEXES );
-
-	/* This is a queue of all mutexes that must be locked before ID, if at all. */
-	std::vector<const RageMutex *> before;
-
-	/* Iterate over all locked mutexes that are locked by this thread. */
-	for( unsigned i = 0; i < g_MutexList->size(); ++i )
-	{
-		const RageMutex *mutex = (*g_MutexList)[i];
-
-		if( mutex->m_UniqueID == this->m_UniqueID )
-			continue;
-
-		if( !mutex->IsLockedByThisThread() )
-			continue;
-
-		/* mutex must be locked before this.  If we've previously marked the opposite,
-		 * then we have an inconsistent lock order. */
-		if( g_MutexesBefore[mutex->m_UniqueID][this->m_UniqueID] )
-		{
-			LOG->Warn( "Mutex lock inconsistency: mutex \"%s\" must be locked before \"%s\"",
-				this->GetName().c_str(), mutex->GetName().c_str() );
-
-			break;
-		}
-
-		/* Optimization: don't add it to the queue if it's already been done. */
-		if( !g_MutexesBefore[this->m_UniqueID][mutex->m_UniqueID] )
-			before.push_back( mutex );
-	}
-
-	while( before.size() )
-	{
-		const RageMutex *mutex = before.back();
-		before.pop_back();
-
-		g_MutexesBefore[this->m_UniqueID][mutex->m_UniqueID] = 1;
-
-		/* All IDs which must be locked before mutex must also be locked before
-		 * this.  That is, if A < mutex, because mutex < this, mark A < this. */
-		for( i = 0; i < g_MutexList->size(); ++i )
-		{
-			const RageMutex *mutex2 = (*g_MutexList)[i];
-			if( g_MutexesBefore[mutex->m_UniqueID][mutex2->m_UniqueID] )
-				before.push_back( mutex2 );
-		}
-	}
-}
-
-/* XXX: How can g_FreeMutexIDs and g_MutexList be threadsafed? */
-static std::set<int> *g_FreeMutexIDs = nullptr;
-#endif
-
 RageMutex::RageMutex(const std::string& name)
-    : m_pMutex(MakeMutex(this)),
-      m_sName(name),
-      m_LockedBy(GetInvalidThreadId()),
-      m_LockCnt(0) {
+    : mutex_(MakeMutex()),
+      name_(name),
+      locked_by_(GetInvalidThreadId()),
+      lock_cnt_(0) {
   /*	if( g_FreeMutexIDs == nullptr )
           {
                   g_FreeMutexIDs = new std::set<int>;
@@ -583,7 +506,7 @@ RageMutex::RageMutex(const std::string& name)
 }
 
 RageMutex::~RageMutex() {
-  delete m_pMutex;
+  delete mutex_;
   /*
           std::vector<RageMutex*>::iterator it = find( g_MutexList->begin(),
      g_MutexList->end(), this ); ASSERT( it != g_MutexList->end() );
@@ -601,191 +524,176 @@ RageMutex::~RageMutex() {
 }
 
 void RageMutex::Lock() {
-  uint64_t iThisThreadId = GetThisThreadId();
-  if (m_LockedBy == iThisThreadId) {
-    ++m_LockCnt;
+  uint64_t this_thread_id = GetThisThreadId();
+  if (locked_by_ == this_thread_id) {
+    ++lock_cnt_;
     return;
   }
 
-  if (!m_pMutex->Lock()) {
-    const ThreadSlot* ThisSlot = GetThreadSlotFromID(GetThisThreadId());
-    const ThreadSlot* OtherSlot = GetThreadSlotFromID(m_LockedBy);
+  if (!mutex_->Lock()) {
+    const ThreadSlot* this_slot = GetThreadSlotFromID(GetThisThreadId());
+    const ThreadSlot* other_slot = GetThreadSlotFromID(locked_by_);
 
-    std::string ThisSlotName =
+    std::string this_slot_name =
         "(???"
         ")";  // stupid trigraph warnings
-    std::string OtherSlotName =
+    std::string other_slot_name =
         "(???"
         ")";  // stupid trigraph warnings
-    if (ThisSlot) {
-      ThisSlotName =
-          ssprintf("%s (%i)", ThisSlot->GetThreadName(), (int)ThisSlot->m_iID);
+    if (this_slot) {
+      this_slot_name =
+          ssprintf("%s (%i)", this_slot->GetThreadName(), (int)this_slot->id_);
     }
-    if (OtherSlot) {
-      OtherSlotName = ssprintf(
-          "%s (%i)", OtherSlot->GetThreadName(), (int)OtherSlot->m_iID);
+    if (other_slot) {
+      other_slot_name = ssprintf(
+          "%s (%i)", other_slot->GetThreadName(), (int)other_slot->id_);
     }
-    const std::string sReason = ssprintf(
+    const std::string reason = ssprintf(
         "Thread deadlock on mutex %s between %s and %s", GetName().c_str(),
-        ThisSlotName.c_str(), OtherSlotName.c_str());
+        this_slot_name.c_str(), other_slot_name.c_str());
 
-#if defined(CRASH_HANDLER)
     /* Don't leave GetThreadSlotsLock() locked when we call
      * ForceCrashHandlerDeadlock. */
     GetThreadSlotsLock().Lock();
-    uint64_t CrashHandle = OtherSlot ? OtherSlot->m_iID : 0;
+    uint64_t crash_handle = other_slot ? other_slot->id_ : 0;
     GetThreadSlotsLock().Unlock();
 
     /* Pass the crash handle of the other thread, so it can backtrace that
      * thread. */
-    CrashHandler::ForceDeadlock(sReason, CrashHandle);
-#else
-    FAIL_M(sReason);
-#endif
+    CrashHandler::ForceDeadlock(reason, crash_handle);
   }
 
-  m_LockedBy = iThisThreadId;
-
-  /* This has internal thread safety issues itself (eg. one thread may delete
-   * a mutex while another locks one); disable for now. */
-  //	MarkLockedMutex();
+  locked_by_ = this_thread_id;
 }
 
 bool RageMutex::TryLock() {
-  if (m_LockedBy == GetThisThreadId()) {
-    ++m_LockCnt;
+  if (locked_by_ == GetThisThreadId()) {
+    ++lock_cnt_;
     return true;
   }
 
-  if (!m_pMutex->TryLock()) {
+  if (!mutex_->TryLock()) {
     return false;
   }
 
-  m_LockedBy = GetThisThreadId();
+  locked_by_ = GetThisThreadId();
 
   return true;
 }
 
 void RageMutex::Unlock() {
-  if (m_LockCnt) {
-    --m_LockCnt;
+  if (lock_cnt_) {
+    --lock_cnt_;
     return;
   }
 
-  m_LockedBy = GetInvalidThreadId();
+  locked_by_ = GetInvalidThreadId();
 
-  m_pMutex->Unlock();
+  mutex_->Unlock();
 }
 
 bool RageMutex::IsLockedByThisThread() const {
-  return m_LockedBy == GetThisThreadId();
+  return locked_by_ == GetThisThreadId();
 }
 
-LockMutex::LockMutex(RageMutex& pMutex, const char* file_, int line_)
-    : mutex(pMutex),
-      file(file_),
-      line(line_),
-      locked_at(RageTimer::GetTimeSinceStartMicroseconds()),
-      locked(false)  // ensure it gets locked inside.
+LockMutex::LockMutex(RageMutex& mutex, const char* file, int line)
+    : mutex_(mutex),
+      file_(file),
+      line_(line),
+      locked_at_(RageTimer::GetTimeSinceStartMicroseconds()),
+      locked_(false)  // ensure it gets locked inside.
 {
-  mutex.Lock();
-  locked = true;
+  mutex_.Lock();
+  locked_ = true;
 }
 
 LockMutex::~LockMutex() {
-  if (locked) {
-    mutex.Unlock();
+  if (locked_) {
+    mutex_.Unlock();
   }
 }
 
 void LockMutex::Unlock() {
-  ASSERT(locked);
-  locked = false;
+  ASSERT(locked_);
+  locked_ = false;
 
-  mutex.Unlock();
+  mutex_.Unlock();
 
-  constexpr uint64_t THRESHOLD_USEC = 15000;
+  constexpr uint64_t kThresholdUsec = 15000;
 
-  if (file && locked_at != UINT64_MAX) {
+  if (file_ && locked_at_ != UINT64_MAX) {
     const uint64_t current_usecs = RageTimer::GetTimeSinceStartMicroseconds();
-    const uint64_t dur_usecs = current_usecs - locked_at;
+    const uint64_t dur_usecs = current_usecs - locked_at_;
 
-    if (dur_usecs > THRESHOLD_USEC) {
+    if (dur_usecs > kThresholdUsec) {
       LOG->Trace(
-          "Lock at %s:%i took %" PRIu64 " microseconds", file, line, dur_usecs);
+          "Lock at %s:%i took %" PRIu64 " microseconds", file_, line_,
+          dur_usecs);
     }
   }
 }
 
 RageEvent::RageEvent(std::string name)
-    : RageMutex(name), m_pEvent(MakeEvent(m_pMutex)) {}
+    : RageMutex(name), event_(MakeEvent(mutex_)) {}
 
-RageEvent::~RageEvent() { delete m_pEvent; }
+RageEvent::~RageEvent() { delete event_; }
 
 /* For each of these calls, the mutex must be locked, and must not be locked
  * recursively. */
-bool RageEvent::Wait(RageTimer* pTimeout) {
+bool RageEvent::Wait(RageTimer* timeout) {
   ASSERT(IsLockedByThisThread());
-  ASSERT(m_LockCnt == 0);
+  ASSERT(lock_cnt_ == 0);
 
   /* A zero RageTimer also means no timeout. */
-  if (pTimeout != nullptr && pTimeout->IsZero()) {
-    pTimeout = nullptr;
+  if (timeout != nullptr && timeout->IsZero()) {
+    timeout = nullptr;
   }
-  bool bRet = m_pEvent->Wait(pTimeout);
+  bool ret = event_->Wait(timeout);
 
-  m_LockedBy = GetThisThreadId();
-  return bRet;
+  locked_by_ = GetThisThreadId();
+  return ret;
 }
 
 void RageEvent::Signal() {
   ASSERT(IsLockedByThisThread());
-  ASSERT(m_LockCnt == 0);
-  m_pEvent->Signal();
+  ASSERT(lock_cnt_ == 0);
+  event_->Signal();
 }
 
 void RageEvent::Broadcast() {
   ASSERT(IsLockedByThisThread());
-  ASSERT(m_LockCnt == 0);
-  m_pEvent->Broadcast();
+  ASSERT(lock_cnt_ == 0);
+  event_->Broadcast();
 }
 
 bool RageEvent::WaitTimeoutSupported() const {
-  return m_pEvent->WaitTimeoutSupported();
+  return event_->WaitTimeoutSupported();
 }
 
-RageSemaphore::RageSemaphore(std::string sName, int iInitialValue)
-    : m_pSema(MakeSemaphore(iInitialValue)), m_sName(sName) {}
+RageSemaphore::RageSemaphore(std::string name, int initial_value)
+    : sema_(MakeSemaphore(initial_value)), name_(name) {}
 
-RageSemaphore::~RageSemaphore() { delete m_pSema; }
+RageSemaphore::~RageSemaphore() { delete sema_; }
 
-int RageSemaphore::GetValue() const { return m_pSema->GetValue(); }
+void RageSemaphore::Post() { sema_->Post(); }
 
-void RageSemaphore::Post() { m_pSema->Post(); }
-
-void RageSemaphore::Wait(bool bFailOnTimeout) {
+void RageSemaphore::Wait(bool fail_on_timeout) {
   do {
-    if (m_pSema->Wait()) {
+    if (sema_->Wait()) {
       return;
     }
-  } while (!bFailOnTimeout || RageThread::GetIsShowingDialog());
+  } while (!fail_on_timeout || RageThread::GetIsShowingDialog());
 
   /* We waited too long.  We're probably deadlocked, though unlike mutexes, we
    * can't tell which thread we're stuck on. */
-  const ThreadSlot* ThisSlot = GetThreadSlotFromID(GetThisThreadId());
-  const std::string sReason = ssprintf(
+  const ThreadSlot* this_slot = GetThreadSlotFromID(GetThisThreadId());
+  const std::string reason = ssprintf(
       "Semaphore timeout on mutex %s on thread %s", GetName().c_str(),
-      ThisSlot ? ThisSlot->GetThreadName()
-               : "(???"
-                 ")");  // stupid trigraph warnings
-#if defined(CRASH_HANDLER)
-  CrashHandler::ForceDeadlock(sReason, GetInvalidThreadId());
-#else
-  RageException::Throw("%s", sReason.c_str());
-#endif
+      this_slot ? this_slot->GetThreadName()
+                : "(???"
+                  ")");  // stupid trigraph warnings
+  CrashHandler::ForceDeadlock(reason, GetInvalidThreadId());
 }
-
-bool RageSemaphore::TryWait() { return m_pSema->TryWait(); }
 
 /*
  * Copyright (c) 2001-2004 Glenn Maynard

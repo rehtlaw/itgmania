@@ -22,37 +22,37 @@
 #include "XmlFile.h"
 #include "global.h"
 
-bool StepsCriteria::Matches(const Song* pSong, const Steps* pSteps) const {
-  if (m_difficulty != Difficulty_Invalid &&
-      pSteps->GetDifficulty() != m_difficulty) {
+bool StepsCriteria::Matches(const Song* song, const Steps* steps) const {
+  if (difficulty_ != Difficulty_Invalid &&
+      steps->GetDifficulty() != difficulty_) {
     return false;
   }
 
-  if (m_vDifficulties.size() > 0 &&
+  if (difficulties_.size() > 0 &&
       std::find(
-          m_vDifficulties.begin(), m_vDifficulties.end(),
-          pSteps->GetDifficulty()) == m_vDifficulties.end()) {
+          difficulties_.begin(), difficulties_.end(), steps->GetDifficulty()) ==
+          difficulties_.end()) {
     return false;
   }
 
-  if (m_iLowMeter != -1 && pSteps->GetMeter() < m_iLowMeter) {
+  if (low_meter_ != -1 && steps->GetMeter() < low_meter_) {
     return false;
   }
-  if (m_iHighMeter != -1 && pSteps->GetMeter() > m_iHighMeter) {
+  if (high_meter_ != -1 && steps->GetMeter() > high_meter_) {
     return false;
   }
-  if (m_st != StepsType_Invalid && pSteps->m_StepsType != m_st) {
+  if (st_ != StepsType_Invalid && steps->steps_type_ != st_) {
     return false;
   }
-  switch (m_Locked) {
-    DEFAULT_FAIL(m_Locked);
+  switch (locked_) {
+    DEFAULT_FAIL(locked_);
     case Locked_Locked:
-      if (UNLOCKMAN && !UNLOCKMAN->StepsIsLocked(pSong, pSteps)) {
+      if (UNLOCKMAN && !UNLOCKMAN->StepsIsLocked(song, steps)) {
         return false;
       }
       break;
     case Locked_Unlocked:
-      if (UNLOCKMAN && UNLOCKMAN->StepsIsLocked(pSong, pSteps)) {
+      if (UNLOCKMAN && UNLOCKMAN->StepsIsLocked(song, steps)) {
         return false;
       }
       break;
@@ -66,14 +66,14 @@ bool StepsCriteria::Matches(const Song* pSong, const Steps* pSteps) const {
 void StepsUtil::GetAllMatching(
     const SongCriteria& soc, const StepsCriteria& stc,
     std::vector<SongAndSteps>& out) {
-  std::vector<std::string> groupNames = soc.m_vsGroupNames;
-  if (groupNames.size() == 0) {
-    groupNames.push_back(GROUP_ALL);
+  std::vector<std::string> group_names = soc.group_names_;
+  if (group_names.size() == 0) {
+    group_names.push_back(GROUP_ALL);
   }
   std::vector<Song*> songs;
-  for (unsigned i = 0; i < groupNames.size(); i++) {
-    const std::vector<Song*>& groupSongs = SONGMAN->GetSongs(groupNames[i]);
-    songs.insert(songs.end(), groupSongs.begin(), groupSongs.end());
+  for (unsigned i = 0; i < group_names.size(); i++) {
+    const std::vector<Song*>& group_songs = SONGMAN->GetSongs(group_names[i]);
+    songs.insert(songs.end(), group_songs.begin(), group_songs.end());
   }
 
   for (Song* so : songs) {
@@ -85,201 +85,121 @@ void StepsUtil::GetAllMatching(
 }
 
 void StepsUtil::GetAllMatching(
-    Song* pSong, const StepsCriteria& stc, std::vector<SongAndSteps>& out) {
-  const std::vector<Steps*>& vSteps =
-      (stc.m_st == StepsType_Invalid ? pSong->GetAllSteps()
-                                     : pSong->GetStepsByStepsType(stc.m_st));
+    Song* song, const StepsCriteria& stc, std::vector<SongAndSteps>& out) {
+  const std::vector<Steps*>& steps =
+      (stc.st_ == StepsType_Invalid ? song->GetAllSteps()
+                                    : song->GetStepsByStepsType(stc.st_));
 
-  for (Steps* st : vSteps) {
-    if (stc.Matches(pSong, st)) {
-      out.push_back(SongAndSteps(pSong, st));
+  for (Steps* st : steps) {
+    if (stc.Matches(song, st)) {
+      out.push_back(SongAndSteps(song, st));
     }
   }
 }
 
 void StepsUtil::GetAllMatchingEndless(
-    Song* pSong, const StepsCriteria& stc, std::vector<SongAndSteps>& out) {
-  const std::vector<Steps*>& vSteps =
-      (stc.m_st == StepsType_Invalid ? pSong->GetAllSteps()
-                                     : pSong->GetStepsByStepsType(stc.m_st));
-  const size_t previousSize = out.size();
+    Song* song, const StepsCriteria& stc, std::vector<SongAndSteps>& out) {
+  const std::vector<Steps*>& steps =
+      (stc.st_ == StepsType_Invalid ? song->GetAllSteps()
+                                    : song->GetStepsByStepsType(stc.st_));
+  const size_t previous_size = out.size();
   int successful = false;
 
-  GetAllMatching(pSong, stc, out);
-  if (out.size() != previousSize) {
+  GetAllMatching(song, stc, out);
+  if (out.size() != previous_size) {
     successful = true;
   }
 
-  if (!successful && vSteps.size() > 0) {
-    Difficulty difficulty = (*(vSteps.begin()))->GetDifficulty();
-    Difficulty previousDifficulty = difficulty;
-    int lowestDifficultyIndex = 0;
+  if (!successful && steps.size() > 0) {
+    Difficulty difficulty = (*(steps.begin()))->GetDifficulty();
+    Difficulty previous_difficulty = difficulty;
+    int lowest_difficulty_index = 0;
     std::vector<Difficulty> difficulties;
-    for (auto st = vSteps.begin(); st != vSteps.end(); ++st) {
-      previousDifficulty = difficulty;
+    for (auto st = steps.begin(); st != steps.end(); ++st) {
+      previous_difficulty = difficulty;
       difficulty = (*st)->GetDifficulty();
-      if ((st - vSteps.begin()) == 0) {
+      if ((st - steps.begin()) == 0) {
         continue;
       }
-      if (difficulty < previousDifficulty) {
-        lowestDifficultyIndex = st - vSteps.begin();
+      if (difficulty < previous_difficulty) {
+        lowest_difficulty_index = st - steps.begin();
       }
     }
-    out.push_back(SongAndSteps(pSong, vSteps.at(lowestDifficultyIndex)));
+    out.push_back(SongAndSteps(song, steps.at(lowest_difficulty_index)));
   }
-}
-
-bool StepsUtil::HasMatching(const SongCriteria& soc, const StepsCriteria& stc) {
-  std::vector<std::string> groupNames = soc.m_vsGroupNames;
-  if (groupNames.size() == 0) {
-    groupNames.push_back(GROUP_ALL);
-  }
-  std::vector<Song*> songs;
-  for (unsigned i = 0; i < groupNames.size(); i++) {
-    const std::vector<Song*>& groupSongs = SONGMAN->GetSongs(groupNames[i]);
-    songs.insert(songs.end(), groupSongs.begin(), groupSongs.end());
-  }
-
-  return std::any_of(songs.begin(), songs.end(), [&](const Song* so) {
-    return soc.Matches(so) && HasMatching(so, stc);
-  });
-}
-
-bool StepsUtil::HasMatching(const Song* pSong, const StepsCriteria& stc) {
-  const std::vector<Steps*>& vSteps =
-      stc.m_st == StepsType_Invalid ? pSong->GetAllSteps()
-                                    : pSong->GetStepsByStepsType(stc.m_st);
-  return std::any_of(vSteps.begin(), vSteps.end(), [&](const Steps* st) {
-    return stc.Matches(pSong, st);
-  });
-}
-
-// Sorting stuff
-std::map<const Steps*, std::string> steps_sort_val;
-
-static bool CompareStepsPointersBySortValueAscending(
-    const Steps* pSteps1, const Steps* pSteps2) {
-  return steps_sort_val[pSteps1] < steps_sort_val[pSteps2];
-}
-
-static bool CompareStepsPointersBySortValueDescending(
-    const Steps* pSteps1, const Steps* pSteps2) {
-  return steps_sort_val[pSteps1] > steps_sort_val[pSteps2];
-}
-
-void StepsUtil::SortStepsPointerArrayByNumPlays(
-    std::vector<Steps*>& vStepsPointers, ProfileSlot slot, bool bDescending) {
-  if (!PROFILEMAN->IsPersistentProfile(slot)) {
-    return;  // nothing to do since we don't have data
-  }
-  Profile* pProfile = PROFILEMAN->GetProfile(slot);
-  SortStepsPointerArrayByNumPlays(vStepsPointers, pProfile, bDescending);
-}
-
-void StepsUtil::SortStepsPointerArrayByNumPlays(
-    std::vector<Steps*>& vStepsPointers, const Profile* pProfile,
-    bool bDecending) {
-  // ugly...
-  std::vector<Song*> vpSongs = SONGMAN->GetAllSongs();
-  std::vector<Steps*> vpAllSteps;
-  std::map<Steps*, Song*> mapStepsToSong;
-  {
-    for (unsigned i = 0; i < vpSongs.size(); i++) {
-      Song* pSong = vpSongs[i];
-      std::vector<Steps*> vpSteps = pSong->GetAllSteps();
-      for (unsigned j = 0; j < vpSteps.size(); j++) {
-        Steps* pSteps = vpSteps[j];
-        if (pSteps->IsAutogen()) {
-          continue;  // skip
-        }
-        vpAllSteps.push_back(pSteps);
-        mapStepsToSong[pSteps] = pSong;
-      }
-    }
-  }
-
-  ASSERT(pProfile != nullptr);
-  for (unsigned i = 0; i < vStepsPointers.size(); ++i) {
-    Steps* pSteps = vStepsPointers[i];
-    Song* pSong = mapStepsToSong[pSteps];
-    steps_sort_val[vStepsPointers[i]] =
-        ssprintf("%9i", pProfile->GetStepsNumTimesPlayed(pSong, pSteps));
-  }
-  stable_sort(
-      vStepsPointers.begin(), vStepsPointers.end(),
-      bDecending ? CompareStepsPointersBySortValueDescending
-                 : CompareStepsPointersBySortValueAscending);
-  steps_sort_val.clear();
 }
 
 bool StepsUtil::CompareNotesPointersByRadarValues(
-    const Steps* pSteps1, const Steps* pSteps2) {
-  float fScore1 = 0;
-  float fScore2 = 0;
+    const Steps* steps1, const Steps* steps2) {
+  float score1 = 0;
+  float score2 = 0;
 
-  fScore1 += pSteps1->GetRadarValues(PLAYER_1)[RadarCategory_TapsAndHolds];
-  fScore2 += pSteps2->GetRadarValues(PLAYER_1)[RadarCategory_TapsAndHolds];
+  score1 += steps1->GetRadarValues(PLAYER_1)[RadarCategory_TapsAndHolds];
+  score2 += steps2->GetRadarValues(PLAYER_1)[RadarCategory_TapsAndHolds];
 
-  return fScore1 < fScore2;
+  return score1 < score2;
 }
 
 bool StepsUtil::CompareNotesPointersByMeter(
-    const Steps* pSteps1, const Steps* pSteps2) {
-  return pSteps1->GetMeter() < pSteps2->GetMeter();
+    const Steps* steps1, const Steps* steps2) {
+  return steps1->GetMeter() < steps2->GetMeter();
 }
 
 bool StepsUtil::CompareNotesPointersByDifficulty(
-    const Steps* pSteps1, const Steps* pSteps2) {
-  return pSteps1->GetDifficulty() < pSteps2->GetDifficulty();
+    const Steps* steps1, const Steps* steps2) {
+  return steps1->GetDifficulty() < steps2->GetDifficulty();
 }
 
-void StepsUtil::SortNotesArrayByDifficulty(std::vector<Steps*>& arraySteps) {
+void StepsUtil::SortNotesArrayByDifficulty(std::vector<Steps*>& array_steps) {
   /* Sort in reverse order of priority. Sort by description first, to get
    * a predictable order for songs with no radar values (edits). */
   stable_sort(
-      arraySteps.begin(), arraySteps.end(), CompareStepsPointersByDescription);
+      array_steps.begin(), array_steps.end(),
+      CompareStepsPointersByDescription);
   stable_sort(
-      arraySteps.begin(), arraySteps.end(), CompareNotesPointersByRadarValues);
+      array_steps.begin(), array_steps.end(),
+      CompareNotesPointersByRadarValues);
   stable_sort(
-      arraySteps.begin(), arraySteps.end(), CompareNotesPointersByMeter);
+      array_steps.begin(), array_steps.end(), CompareNotesPointersByMeter);
   stable_sort(
-      arraySteps.begin(), arraySteps.end(), CompareNotesPointersByDifficulty);
+      array_steps.begin(), array_steps.end(), CompareNotesPointersByDifficulty);
 }
 
 bool StepsUtil::CompareStepsPointersByTypeAndDifficulty(
-    const Steps* pStep1, const Steps* pStep2) {
-  if (pStep1->m_StepsType < pStep2->m_StepsType) {
+    const Steps* step1, const Steps* step2) {
+  if (step1->steps_type_ < step2->steps_type_) {
     return true;
   }
-  if (pStep1->m_StepsType > pStep2->m_StepsType) {
+  if (step1->steps_type_ > step2->steps_type_) {
     return false;
   }
-  return pStep1->GetDifficulty() < pStep2->GetDifficulty();
+  return step1->GetDifficulty() < step2->GetDifficulty();
 }
 
 void StepsUtil::SortStepsByTypeAndDifficulty(
-    std::vector<Steps*>& arraySongPointers) {
+    std::vector<Steps*>& array_song_pointers) {
   sort(
-      arraySongPointers.begin(), arraySongPointers.end(),
+      array_song_pointers.begin(), array_song_pointers.end(),
       CompareStepsPointersByTypeAndDifficulty);
 }
 
 bool StepsUtil::CompareStepsPointersByDescription(
-    const Steps* pStep1, const Steps* pStep2) {
-  return CompareNoCase(pStep1->GetDescription(), pStep2->GetDescription()) < 0;
+    const Steps* step1, const Steps* step2) {
+  return CompareNoCase(step1->GetDescription(), step2->GetDescription()) < 0;
 }
 
-void StepsUtil::SortStepsByDescription(std::vector<Steps*>& arraySongPointers) {
+void StepsUtil::SortStepsByDescription(
+    std::vector<Steps*>& array_song_pointers) {
   sort(
-      arraySongPointers.begin(), arraySongPointers.end(),
+      array_song_pointers.begin(), array_song_pointers.end(),
       CompareStepsPointersByDescription);
 }
 
 void StepsUtil::RemoveLockedSteps(
-    const Song* pSong, std::vector<Steps*>& vpSteps) {
-  for (int i = vpSteps.size() - 1; i >= 0; i--) {
-    if (UNLOCKMAN->StepsIsLocked(pSong, vpSteps[i])) {
-      vpSteps.erase(vpSteps.begin() + i);
+    const Song* song, std::vector<Steps*>& steps) {
+  for (int i = steps.size() - 1; i >= 0; i--) {
+    if (UNLOCKMAN->StepsIsLocked(song, steps[i])) {
+      steps.erase(steps.begin() + i);
     }
   }
 }
@@ -290,19 +210,19 @@ void StepsUtil::RemoveLockedSteps(
 
 void StepsID::FromSteps(const Steps* p) {
   if (p == nullptr) {
-    st = StepsType_Invalid;
-    dc = Difficulty_Invalid;
-    sDescription = "";
-    uHash = 0;
+    st_ = StepsType_Invalid;
+    dc_ = Difficulty_Invalid;
+    description_ = "";
+    hash_ = 0;
   } else {
-    st = p->m_StepsType;
-    dc = p->GetDifficulty();
-    if (dc == Difficulty_Edit) {
-      sDescription = p->GetDescription();
-      uHash = p->GetHash();
+    st_ = p->steps_type_;
+    dc_ = p->GetDifficulty();
+    if (dc_ == Difficulty_Edit) {
+      description_ = p->GetDescription();
+      hash_ = p->GetHash();
     } else {
-      sDescription = "";
-      uHash = 0;
+      description_ = "";
+      hash_ = 0;
     }
   }
 }
@@ -317,103 +237,89 @@ void StepsID::FromSteps(const Steps* p) {
  * be permanent. We could do this during the actual Steps::GetID() call,
  * instead, but then it'd have to have access to Song::m_LoadedFromProfile. */
 
-Steps* StepsID::ToSteps(const Song* p, bool bAllowNull) const {
-  if (st == StepsType_Invalid || dc == Difficulty_Invalid) {
+Steps* StepsID::ToSteps(const Song* p, bool allow_null) const {
+  if (st_ == StepsType_Invalid || dc_ == Difficulty_Invalid) {
     return nullptr;
   }
 
-  SongID songID;
-  songID.FromSong(p);
+  SongID song_id;
+  song_id.FromSong(p);
 
-  Steps* pRet = nullptr;
-  if (dc == Difficulty_Edit) {
-    pRet =
-        SongUtil::GetOneSteps(p, st, dc, -1, -1, sDescription, "", uHash, true);
+  Steps* ret = nullptr;
+  if (dc_ == Difficulty_Edit) {
+    ret = SongUtil::GetOneSteps(
+        p, st_, dc_, -1, -1, description_, "", hash_, true);
   } else {
-    pRet = SongUtil::GetOneSteps(p, st, dc, -1, -1, "", "", 0, true);
+    ret = SongUtil::GetOneSteps(p, st_, dc_, -1, -1, "", "", 0, true);
   }
 
-  if (!bAllowNull && pRet == nullptr) {
-    FAIL_M(ssprintf("%i, %i, \"%s\"", st, dc, sDescription.c_str()));
+  if (!allow_null && ret == nullptr) {
+    FAIL_M(ssprintf("%i, %i, \"%s\"", st_, dc_, description_.c_str()));
   }
 
-  return pRet;
+  return ret;
 }
 
 XNode* StepsID::CreateNode() const {
-  XNode* pNode = new XNode("Steps");
+  XNode* node = new XNode("Steps");
 
-  pNode->AppendAttr("StepsType", GAMEMAN->GetStepsTypeInfo(st).szName);
-  pNode->AppendAttr("Difficulty", DifficultyToString(dc));
-  if (dc == Difficulty_Edit) {
-    pNode->AppendAttr("Description", sDescription);
-    pNode->AppendAttr("Hash", uHash);
+  node->AppendAttr("StepsType", GAMEMAN->GetStepsTypeInfo(st_).name_);
+  node->AppendAttr("Difficulty", DifficultyToString(dc_));
+  if (dc_ == Difficulty_Edit) {
+    node->AppendAttr("Description", description_);
+    node->AppendAttr("Hash", hash_);
   }
 
-  return pNode;
+  return node;
 }
 
-void StepsID::LoadFromNode(const XNode* pNode) {
-  ASSERT(pNode->GetName() == "Steps");
+void StepsID::LoadFromNode(const XNode* node) {
+  ASSERT(node->GetName() == "Steps");
 
-  std::string sTemp;
+  std::string temp;
 
-  pNode->GetAttrValue("StepsType", sTemp);
-  st = GAMEMAN->StringToStepsType(sTemp);
+  node->GetAttrValue("StepsType", temp);
+  st_ = GAMEMAN->StringToStepsType(temp);
 
-  pNode->GetAttrValue("Difficulty", sTemp);
-  dc = StringToDifficulty(sTemp);
+  node->GetAttrValue("Difficulty", temp);
+  dc_ = StringToDifficulty(temp);
 
-  if (dc == Difficulty_Edit) {
-    pNode->GetAttrValue("Description", sDescription);
-    pNode->GetAttrValue("Hash", uHash);
+  if (dc_ == Difficulty_Edit) {
+    node->GetAttrValue("Description", description_);
+    node->GetAttrValue("Hash", hash_);
   } else {
-    sDescription = "";
-    uHash = 0;
+    description_ = "";
+    hash_ = 0;
   }
 }
 
 std::string StepsID::ToString() const {
-  std::string s = GAMEMAN->GetStepsTypeInfo(st).szName;
-  s += " " + DifficultyToString(dc);
-  if (dc == Difficulty_Edit) {
-    s += " " + sDescription;
-    s += ssprintf(" %u", uHash);
+  std::string s = GAMEMAN->GetStepsTypeInfo(st_).name_;
+  s += " " + DifficultyToString(dc_);
+  if (dc_ == Difficulty_Edit) {
+    s += " " + description_;
+    s += ssprintf(" %u", hash_);
   }
   return s;
 }
 
 bool StepsID::IsValid() const {
-  return st != StepsType_Invalid && dc != Difficulty_Invalid;
+  return st_ != StepsType_Invalid && dc_ != Difficulty_Invalid;
 }
 
 bool StepsID::operator<(const StepsID& rhs) const {
 #define COMP(a)               \
   if (a < rhs.a) return true; \
   if (a > rhs.a) return false;
-  COMP(st);
-  COMP(dc);
-  COMP(sDescription);
+  COMP(st_);
+  COMP(dc_);
+  COMP(description_);
   // See explanation in class declaration. -Kyz
-  if (uHash != 0 && rhs.uHash != 0) {
-    COMP(uHash);
+  if (hash_ != 0 && rhs.hash_ != 0) {
+    COMP(hash_);
   }
 #undef COMP
   return false;
-}
-
-bool StepsID::operator==(const StepsID& rhs) const {
-#define COMP(a) \
-  if (a != rhs.a) return false;
-  COMP(st);
-  COMP(dc);
-  COMP(sDescription);
-  // See explanation in class declaration. -Kyz
-  if (uHash != 0 && rhs.uHash != 0) {
-    COMP(uHash);
-  }
-#undef COMP
-  return true;
 }
 
 /*

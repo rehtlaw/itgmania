@@ -20,10 +20,7 @@ class LuaDebugManager {
   /** Starts the debug server.
    * @param address address to listen on
    * @param startPaused if true, pauses Lua at first line of code executed */
-  void Start(std::string address, bool startPaused = false);
-
-  /* Signals the debug server to stop. Blocks until the server stops. */
-  void Stop();
+  void Start(std::string address, bool start_paused = false);
 
   /* Marks a Lua state as active for the debugger. The calling thread should
   be holding the global Lua mutex in LuaManager. */
@@ -34,8 +31,8 @@ class LuaDebugManager {
   void DeactivateState(lua_State* lua);
 
  private:
-  std::unique_ptr<LuaDebug::Debugger> m_debugger;
-  std::unique_ptr<LuaDebug::Server> m_server;
+  std::unique_ptr<LuaDebug::Debugger> debugger_;
+  std::unique_ptr<LuaDebug::Server> server_;
 };
 
 extern LuaDebugManager* LUADEBUG;

@@ -17,114 +17,110 @@
 #include "Threads_Pthreads.h"
 #include "global.h"
 
-#if defined(UNIX)
-#include "archutils/Unix/RunningUnderValgrind.h"
-#endif
-
 #if defined(MACOSX)
 #include "archutils/Darwin/DarwinThreadHelpers.h"
 #else
 #include "archutils/Common/PthreadHelpers.h"
 #endif
 
-void ThreadImpl_Pthreads::Halt(bool Kill) {
-  (void)Kill;
+void ThreadImpl_Pthreads::Halt(bool kill) {
+  (void)kill;
   /* Linux:
    * Send a SIGSTOP to the thread. If we send a SIGKILL, pthreads will
    * "helpfully" propagate it to the other threads, and we'll get killed, too.
    * This isn't ideal, since it can cause the process to background as far as
    * the shell is concerned, so the shell prompt can display before the crash
    * handler actually displays a message. */
-  SuspendThread(threadHandle);
+  SuspendThread(thread_handle_);
 }
 
 void ThreadImpl_Pthreads::Resume() {
   // Linux: Send a SIGCONT to the thread.
-  ResumeThread(threadHandle);
+  ResumeThread(thread_handle_);
 }
 
-uint64_t ThreadImpl_Pthreads::GetThreadId() const { return threadHandle; }
+uint64_t ThreadImpl_Pthreads::GetThreadId() const { return thread_handle_; }
 
 int ThreadImpl_Pthreads::Wait() {
   int* val;
-  int ret = pthread_join(thread, (void**)&val);
+  int ret = pthread_join(thread_, (void**)&val);
   ASSERT_M(ret == 0, ssprintf("pthread_join: %s", strerror(ret)));
 
-  int iRet = *val;
+  int i_ret = *val;
   delete val;
-  return iRet;
+  return i_ret;
 }
 
 ThreadImpl* MakeThisThread() {
   ThreadImpl_Pthreads* thread = new ThreadImpl_Pthreads;
 
-  thread->thread = pthread_self();
-  thread->threadHandle = GetCurrentThreadId();
+  thread->thread_ = pthread_self();
+  thread->thread_handle_ = GetCurrentThreadId();
 
   return thread;
 }
 
-static void* StartThread(void* pData) {
-  ThreadImpl_Pthreads* pThis = (ThreadImpl_Pthreads*)pData;
+static void* StartThread(void* data) {
+  ThreadImpl_Pthreads* p_this = (ThreadImpl_Pthreads*)data;
 
-  pThis->threadHandle = GetCurrentThreadId();
-  *pThis->m_piThreadID = pThis->threadHandle;
+  p_this->thread_handle_ = GetCurrentThreadId();
+  *p_this->thread_id_ = p_this->thread_handle_;
 
-  // Tell MakeThread that we've set m_piThreadID, so it's safe to return.
-  pThis->m_StartFinishedSem->Post();
+  // Tell MakeThread that we've set thread_id_, so it's safe to return.
+  p_this->start_finished_sem_->Post();
 
-  int iRet = pThis->m_pFunc(pThis->m_pData);
+  int ret = p_this->func_(p_this->data_);
 
-  return new int(iRet);
+  return new int(ret);
 }
 
 ThreadImpl* MakeThread(
-    int (*pFunc)(void* pData), void* pData, uint64_t* piThreadID) {
+    int (*func)(void* data), void* data, uint64_t* thread_id) {
   ThreadImpl_Pthreads* thread = new ThreadImpl_Pthreads;
-  thread->m_pFunc = pFunc;
-  thread->m_pData = pData;
-  thread->m_piThreadID = piThreadID;
+  thread->func_ = func;
+  thread->data_ = data;
+  thread->thread_id_ = thread_id;
 
-  thread->m_StartFinishedSem = new SemaImpl_Pthreads(0);
+  thread->start_finished_sem_ = new SemaImpl_Pthreads(0);
 
-  int ret = pthread_create(&thread->thread, nullptr, StartThread, thread);
+  int ret = pthread_create(&thread->thread_, nullptr, StartThread, thread);
   ASSERT_M(
       ret == 0, ssprintf("MakeThread: pthread_create: %s", strerror(errno)));
 
-  // Don't return until StartThread sets m_piThreadID.
-  thread->m_StartFinishedSem->Wait();
-  delete thread->m_StartFinishedSem;
+  // Don't return until StartThread sets thread_id_.
+  thread->start_finished_sem_->Wait();
+  delete thread->start_finished_sem_;
 
   // Copy the thread name.
-  const char* rawname = RageThread::GetThreadNameByID(*piThreadID);
-  const size_t maxNameLen = sizeof(thread->name);
-  if (strlen(rawname) < maxNameLen) {
+  const char* rawname = RageThread::GetThreadNameByID(*thread_id);
+  const size_t max_name_len = sizeof(thread->name_);
+  if (strlen(rawname) < max_name_len) {
     // If it fits, I sits^H^H^H^Hcopy.
-    strncpy(thread->name, rawname, maxNameLen);
+    strncpy(thread->name_, rawname, max_name_len);
   } else {
     if (strstr(rawname, "Worker thread") && strchr(rawname, '(')) {
       // Special case for RageUtil_WorkerThread.cpp
       // "Worker thread (name)", e.g.
       // "Worker thread (/@mc1int/)" => "(/@mc1int/)".
       const char* workername = strchr(rawname, '(');
-      strncpy(thread->name, workername, maxNameLen);
+      strncpy(thread->name_, workername, max_name_len);
     } else {
       // Abbreviate the name by taking the first 6, last 7
       // characters and adding '..' in the middle.
       LOG->Trace(
-          "Truncated thread name due to size limit of %zu: %s", maxNameLen,
+          "Truncated thread name due to size limit of %zu: %s", max_name_len,
           rawname);
       snprintf(
-          thread->name, maxNameLen, "%.6s..%s", rawname,
+          thread->name_, max_name_len, "%.6s..%s", rawname,
           &rawname[strlen(rawname) - 7]);
     }
   }
   // Ensure there is always a terminating NUL character.
-  thread->name[maxNameLen - 1] = '\0';
+  thread->name_[max_name_len - 1] = '\0';
 
 #ifndef MACOSX
   // macOS/BSD can only set the name of the calling thread
-  ret = pthread_setname_np(thread->thread, thread->name);
+  ret = pthread_setname_np(thread->thread_, thread->name_);
   if (ret != 0 && LOG) {
     LOG->Trace("pthead_setname_np: %s", strerror(ret));
   }
@@ -133,83 +129,66 @@ ThreadImpl* MakeThread(
   return thread;
 }
 
-MutexImpl_Pthreads::MutexImpl_Pthreads(RageMutex* pParent)
-    : MutexImpl(pParent) {
-  pthread_mutex_init(&mutex, nullptr);
+MutexImpl_Pthreads::MutexImpl_Pthreads() {
+  pthread_mutex_init(&mutex_, nullptr);
 }
 
 MutexImpl_Pthreads::~MutexImpl_Pthreads() {
-  int ret = pthread_mutex_destroy(&mutex) == -1;
+  int ret = pthread_mutex_destroy(&mutex_) == -1;
   ASSERT_M(ret == 0, ssprintf("Error deleting mutex: %s", strerror(errno)));
 }
 
-#if defined(HAVE_PTHREAD_MUTEX_TIMEDLOCK) || \
-    defined(HAVE_PTHREAD_COND_TIMEDWAIT)
-static bool UseTimedlock() {
-#if defined(LINUX)
-  // Valgrind crashes and burns on pthread_mutex_timedlock.
-  if (RunningUnderValgrind()) {
-    return false;
-  }
-#endif
-
-  return true;
-}
-#endif
-
 bool MutexImpl_Pthreads::Lock() {
-#if defined(HAVE_PTHREAD_MUTEX_TIMEDLOCK)
-  if (UseTimedlock()) {
-    int len = 10;  // seconds
-    int tries = 2;
-
-    while (tries--) {
-      /* Wait for ten seconds. If it takes longer than that, we're
-       * probably deadlocked. */
-      timeval tv;
-      gettimeofday(&tv, nullptr);
-
-      timespec ts;
-      ts.tv_sec = tv.tv_sec + len;
-      ts.tv_nsec = tv.tv_usec * 1000;
-      int ret = pthread_mutex_timedlock(&mutex, &ts);
-      switch (ret) {
-        case 0:
-          return true;
-
-        case EINTR:
-          /* Ignore it. */
-          ++tries;
-          continue;
-
-        case ETIMEDOUT:
-          /* Timed out. Probably deadlocked. Try again one more time,
-           * with a smaller timeout, just in case we're debugging
-           * and happened to stop while waiting on the mutex. */
-          len = 1;
-          break;
-
-        default:
-          FAIL_M(ssprintf("pthread_mutex_timedlock: %s", strerror(errno)));
-      }
-    }
-
-    return false;
-  }
-#endif
-
+#if defined(MACOSX)
   int ret;
   do {
-    ret = pthread_mutex_lock(&mutex);
+    ret = pthread_mutex_lock(&mutex_);
   } while (ret == -1 && ret == EINTR);
 
   ASSERT_M(ret == 0, ssprintf("pthread_mutex_lock: %s", strerror(errno)));
 
   return true;
+#else
+  int len = 10;  // seconds
+  int tries = 2;
+
+  while (tries--) {
+    /* Wait for ten seconds. If it takes longer than that, we're
+     * probably deadlocked. */
+    timeval tv;
+    gettimeofday(&tv, nullptr);
+
+    timespec ts;
+    ts.tv_sec = tv.tv_sec + len;
+    ts.tv_nsec = tv.tv_usec * 1000;
+    int ret = pthread_mutex_timedlock(&mutex_, &ts);
+    switch (ret) {
+      case 0:
+        return true;
+
+      case EINTR:
+        /* Ignore it. */
+        ++tries;
+        continue;
+
+      case ETIMEDOUT:
+        /* Timed out. Probably deadlocked. Try again one more time,
+         * with a smaller timeout, just in case we're debugging
+         * and happened to stop while waiting on the mutex. */
+        len = 1;
+        break;
+
+      default:
+        FAIL_M(ssprintf("pthread_mutex_timedlock: %s", strerror(errno)));
+    }
+  }
+
+  return false;
+#endif
 }
 
 bool MutexImpl_Pthreads::TryLock() {
-  int ret = pthread_mutex_trylock(&mutex);
+  int ret = pthread_mutex_trylock(&mutex_);
   if (ret == EBUSY) {
     return false;
   }
@@ -218,15 +197,13 @@ bool MutexImpl_Pthreads::TryLock() {
   return true;
 }
 
-void MutexImpl_Pthreads::Unlock() { pthread_mutex_unlock(&mutex); }
+void MutexImpl_Pthreads::Unlock() { pthread_mutex_unlock(&mutex_); }
 
 uint64_t GetThisThreadId() { return GetCurrentThreadId(); }
 
 uint64_t GetInvalidThreadId() { return 0; }
 
-MutexImpl* MakeMutex(RageMutex* pParent) {
-  return new MutexImpl_Pthreads(pParent);
-}
+MutexImpl* MakeMutex() { return new MutexImpl_Pthreads(); }
 
 /* Check if condattr_setclock is supported, and supports the clock that
  * RageTimer selected. */
@@ -249,17 +226,17 @@ void InitMonotonic() {
   }
   bInitialized = true;
 
-  void* pLib = nullptr;
+  void* lib = nullptr;
 
   do {
     {
-      pLib = dlopen(nullptr, RTLD_LAZY);
-      if (pLib == nullptr) {
+      lib = dlopen(nullptr, RTLD_LAZY);
+      if (lib == nullptr) {
         break;
       }
 
       g_CondattrSetclock =
-          (CONDATTR_SET_CLOCK)dlsym(pLib, "pthread_condattr_setclock");
+          (CONDATTR_SET_CLOCK)dlsym(lib, "pthread_condattr_setclock");
 
       if (g_CondattrSetclock == nullptr) {
         break;
@@ -282,10 +259,10 @@ void InitMonotonic() {
   } while (0);
 
   g_CondattrSetclock = nullptr;
-  if (pLib != nullptr) {
-    dlclose(pLib);
+  if (lib != nullptr) {
+    dlclose(lib);
   }
-  pLib = nullptr;
+  lib = nullptr;
 }
 #elif defined(MACOSX)
 void InitMonotonic() { bInitialized = true; }
@@ -297,8 +274,8 @@ clockid_t GetClock() { return CLOCK_REALTIME; }
 #endif
 };  // namespace
 
-EventImpl_Pthreads::EventImpl_Pthreads(MutexImpl_Pthreads* pParent) {
-  m_pParent = pParent;
+EventImpl_Pthreads::EventImpl_Pthreads(MutexImpl_Pthreads* parent) {
+  parent_ = parent;
 
   InitMonotonic();
 
@@ -309,16 +286,15 @@ EventImpl_Pthreads::EventImpl_Pthreads(MutexImpl_Pthreads* pParent) {
     g_CondattrSetclock(&condattr, GetClock());
   }
 
-  pthread_cond_init(&m_Cond, &condattr);
+  pthread_cond_init(&cond_, &condattr);
   pthread_condattr_destroy(&condattr);
 }
 
-EventImpl_Pthreads::~EventImpl_Pthreads() { pthread_cond_destroy(&m_Cond); }
+EventImpl_Pthreads::~EventImpl_Pthreads() { pthread_cond_destroy(&cond_); }
 
-#if defined(HAVE_PTHREAD_COND_TIMEDWAIT)
-bool EventImpl_Pthreads::Wait(RageTimer* pTimeout) {
-  if (pTimeout == nullptr) {
-    pthread_cond_wait(&m_Cond, &m_pParent->mutex);
+bool EventImpl_Pthreads::Wait(RageTimer* timeout) {
+  if (timeout == nullptr) {
+    pthread_cond_wait(&cond_, &parent_->mutex_);
     return true;
   }
 
@@ -330,8 +306,8 @@ bool EventImpl_Pthreads::Wait(RageTimer* pTimeout) {
     /* If we support condattr_setclock, we'll set the condition to use
      * the same clock as RageTimer and can use it directly. If the
      * clock is CLOCK_REALTIME, that's the default anyway. */
-    abstime.tv_sec = pTimeout->m_secs;
-    abstime.tv_nsec = pTimeout->m_us * 1000;
+    abstime.tv_sec = timeout->secs_;
+    abstime.tv_nsec = timeout->us_ * 1000;
   } else {
     // The RageTimer clock is different than the wait clock; convert it.
     timeval tv;
@@ -339,189 +315,104 @@ bool EventImpl_Pthreads::Wait(RageTimer* pTimeout) {
 
     RageTimer timeofday(tv.tv_sec, tv.tv_usec);
 
-    float fSecondsInFuture = -pTimeout->Ago();
-    timeofday += fSecondsInFuture;
+    float seconds_in_future = -timeout->Ago();
+    timeofday += seconds_in_future;
 
-    abstime.tv_sec = timeofday.m_secs;
-    abstime.tv_nsec = timeofday.m_us * 1000;
+    abstime.tv_sec = timeofday.secs_;
+    abstime.tv_nsec = timeofday.us_ * 1000;
   }
 
-  int iRet = pthread_cond_timedwait(&m_Cond, &m_pParent->mutex, &abstime);
-  return iRet != ETIMEDOUT;
+  int ret = pthread_cond_timedwait(&cond_, &parent_->mutex_, &abstime);
+  return ret != ETIMEDOUT;
 }
 
 bool EventImpl_Pthreads::WaitTimeoutSupported() const { return true; }
-#else
-bool EventImpl_Pthreads::Wait(RageTimer* pTimeout) {
-  pthread_cond_wait(&m_Cond, &m_pParent->mutex);
-  return true;
+
+void EventImpl_Pthreads::Signal() { pthread_cond_signal(&cond_); }
+
+void EventImpl_Pthreads::Broadcast() { pthread_cond_broadcast(&cond_); }
+
+EventImpl* MakeEvent(MutexImpl* mutex) {
+  MutexImpl_Pthreads* pthreads_mutex = (MutexImpl_Pthreads*)mutex;
+
+  return new EventImpl_Pthreads(pthreads_mutex);
 }
 
-bool EventImpl_Pthreads::WaitTimeoutSupported() const { return false; }
-#endif
-
-void EventImpl_Pthreads::Signal() { pthread_cond_signal(&m_Cond); }
-
-void EventImpl_Pthreads::Broadcast() { pthread_cond_broadcast(&m_Cond); }
-
-EventImpl* MakeEvent(MutexImpl* pMutex) {
-  MutexImpl_Pthreads* pPthreadsMutex = (MutexImpl_Pthreads*)pMutex;
-
-  return new EventImpl_Pthreads(pPthreadsMutex);
-}
-
-#if 0
-SemaImpl_Pthreads::SemaImpl_Pthreads( int iInitialValue )
-{
-	sem_init( &sem, 0, iInitialValue );
-}
-
-SemaImpl_Pthreads::~SemaImpl_Pthreads()
-{
-	sem_destroy( &sem );
-}
-
-int SemaImpl_Pthreads::GetValue() const
-{
-	int ret;
-	sem_getvalue( const_cast<sem_t *>(&sem), &ret );
-	return ret;
-}
-
-void SemaImpl_Pthreads::Post()
-{
-	sem_post( &sem );
-}
-
-bool SemaImpl_Pthreads::Wait()
-{
-	int ret;
-	do
-	{
-		ret = sem_wait( &sem );
-	}
-	while( ret == -1 && errno == EINTR );
-
-	ASSERT_M( ret == 0, ssprintf("Wait: sem_wait: %s", strerror(errno)) );
-
-	return true;
-}
-
-bool SemaImpl_Pthreads::TryWait()
-{
-	int ret = sem_trywait( &sem );
-	if( ret == -1 && errno == EAGAIN )
-		return false;
-
-	ASSERT_M( ret == 0, ssprintf("TryWait: sem_trywait failed: %s", strerror(errno)) );
-
-	return true;
-}
-#else
 // Use conditions, to work around macOS "forgetting" to implement semaphores.
-SemaImpl_Pthreads::SemaImpl_Pthreads(int iInitialValue) {
-  int ret = pthread_cond_init(&m_Cond, nullptr);
+SemaImpl_Pthreads::SemaImpl_Pthreads(int initial_value) {
+  int ret = pthread_cond_init(&cond_, nullptr);
   ASSERT_M(
       ret == 0,
       ssprintf("SemaImpl_Pthreads: pthread_cond_init: %s", strerror(errno)));
-  ret = pthread_mutex_init(&m_Mutex, nullptr);
+  ret = pthread_mutex_init(&mutex_, nullptr);
   ASSERT_M(
       ret == 0,
       ssprintf("SemaImpl_Pthreads: pthread_mutex_init: %s", strerror(errno)));
 
-  m_iValue = iInitialValue;
+  value_ = initial_value;
 }
 
 SemaImpl_Pthreads::~SemaImpl_Pthreads() {
-  pthread_cond_destroy(&m_Cond);
-  pthread_mutex_destroy(&m_Mutex);
+  pthread_cond_destroy(&cond_);
+  pthread_mutex_destroy(&mutex_);
 }
 
 void SemaImpl_Pthreads::Post() {
-  pthread_mutex_lock(&m_Mutex);
-  ++m_iValue;
-  if (m_iValue == 1) {
-    pthread_cond_signal(&m_Cond);
+  pthread_mutex_lock(&mutex_);
+  ++value_;
+  if (value_ == 1) {
+    pthread_cond_signal(&cond_);
   }
-  pthread_mutex_unlock(&m_Mutex);
+  pthread_mutex_unlock(&mutex_);
 }
 
 bool SemaImpl_Pthreads::Wait() {
-#if defined(HAVE_PTHREAD_COND_TIMEDWAIT)
-  if (UseTimedlock()) {
-    timeval tv;
-    gettimeofday(&tv, nullptr);
+  timeval tv;
+  gettimeofday(&tv, nullptr);
 
-    /* Wait for ten seconds.  If it takes longer than that, we're probably
-     * deadlocked. */
-    timespec ts;
-    ts.tv_sec = tv.tv_sec + 10;
-    ts.tv_nsec = tv.tv_usec * 1000;
+  /* Wait for ten seconds.  If it takes longer than that, we're probably
+   * deadlocked. */
+  timespec ts;
+  ts.tv_sec = tv.tv_sec + 10;
+  ts.tv_nsec = tv.tv_usec * 1000;
 
-    pthread_mutex_lock(&m_Mutex);
+  pthread_mutex_lock(&mutex_);
 
-    int tries = 2;
-    while (!m_iValue && tries) {
-      int ret = pthread_cond_timedwait(&m_Cond, &m_Mutex, &ts);
+  int tries = 2;
+  while (!value_ && tries) {
+    int ret = pthread_cond_timedwait(&cond_, &mutex_, &ts);
 
-      switch (ret) {
-        case 0:
-        case EINTR:
-          break;
+    switch (ret) {
+      case 0:
+      case EINTR:
+        break;
 
-        case ETIMEDOUT:
-          /* Timed out. Probably deadlocked. Try again one more time,
-           * with a smaller timeout, just in case we're debugging and
-           * happened to stop while waiting on the mutex. */
-          ++ts.tv_sec;
-          tries--;
-          break;
+      case ETIMEDOUT:
+        /* Timed out. Probably deadlocked. Try again one more time,
+         * with a smaller timeout, just in case we're debugging and
+         * happened to stop while waiting on the mutex. */
+        ++ts.tv_sec;
+        tries--;
+        break;
 
-        default:
-          FAIL_M(ssprintf("pthread_mutex_timedlock: %s", strerror(errno)));
-      }
-    }
-
-    if (!m_iValue) {
-      /* Timed out. */
-      pthread_mutex_unlock(&m_Mutex);
-      return false;
-    } else {
-      --m_iValue;
-      pthread_mutex_unlock(&m_Mutex);
-      return true;
+      default:
+        FAIL_M(ssprintf("pthread_cond_timedwait: %s", strerror(errno)));
     }
   }
-#endif
 
-  pthread_mutex_lock(&m_Mutex);
-  while (!m_iValue) {
-    pthread_cond_wait(&m_Cond, &m_Mutex);
-  }
-
-  --m_iValue;
-  pthread_mutex_unlock(&m_Mutex);
-
-  return true;
-}
-
-bool SemaImpl_Pthreads::TryWait() {
-  pthread_mutex_lock(&m_Mutex);
-  if (!m_iValue) {
-    pthread_mutex_unlock(&m_Mutex);
+  if (!value_) {
+    /* Timed out. */
+    pthread_mutex_unlock(&mutex_);
     return false;
+  } else {
+    --value_;
+    pthread_mutex_unlock(&mutex_);
+    return true;
   }
-
-  --m_iValue;
-  pthread_mutex_unlock(&m_Mutex);
-
-  return true;
 }
 
-#endif
-
-SemaImpl* MakeSemaphore(int iInitialValue) {
-  return new SemaImpl_Pthreads(iInitialValue);
+SemaImpl* MakeSemaphore(int initial_value) {
+  return new SemaImpl_Pthreads(initial_value);
 }
 
 /*

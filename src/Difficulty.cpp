@@ -53,35 +53,35 @@ CourseDifficulty GetNextShownCourseDifficulty(CourseDifficulty cd) {
 }
 
 struct OldStyleStringToDifficultyMapHolder {
-  std::map<std::string, Difficulty> conversion_map;
+  std::map<std::string, Difficulty> conversion_map_;
   OldStyleStringToDifficultyMapHolder() {
-    conversion_map["beginner"] = Difficulty_Beginner;
-    conversion_map["easy"] = Difficulty_Easy;
-    conversion_map["basic"] = Difficulty_Easy;
-    conversion_map["light"] = Difficulty_Easy;
-    conversion_map["medium"] = Difficulty_Medium;
-    conversion_map["another"] = Difficulty_Medium;
-    conversion_map["trick"] = Difficulty_Medium;
-    conversion_map["standard"] = Difficulty_Medium;
-    conversion_map["difficult"] = Difficulty_Medium;
-    conversion_map["hard"] = Difficulty_Hard;
-    conversion_map["ssr"] = Difficulty_Hard;
-    conversion_map["maniac"] = Difficulty_Hard;
-    conversion_map["heavy"] = Difficulty_Hard;
-    conversion_map["smaniac"] = Difficulty_Challenge;
-    conversion_map["challenge"] = Difficulty_Challenge;
-    conversion_map["expert"] = Difficulty_Challenge;
-    conversion_map["oni"] = Difficulty_Challenge;
-    conversion_map["edit"] = Difficulty_Edit;
+    conversion_map_["beginner"] = Difficulty_Beginner;
+    conversion_map_["easy"] = Difficulty_Easy;
+    conversion_map_["basic"] = Difficulty_Easy;
+    conversion_map_["light"] = Difficulty_Easy;
+    conversion_map_["medium"] = Difficulty_Medium;
+    conversion_map_["another"] = Difficulty_Medium;
+    conversion_map_["trick"] = Difficulty_Medium;
+    conversion_map_["standard"] = Difficulty_Medium;
+    conversion_map_["difficult"] = Difficulty_Medium;
+    conversion_map_["hard"] = Difficulty_Hard;
+    conversion_map_["ssr"] = Difficulty_Hard;
+    conversion_map_["maniac"] = Difficulty_Hard;
+    conversion_map_["heavy"] = Difficulty_Hard;
+    conversion_map_["smaniac"] = Difficulty_Challenge;
+    conversion_map_["challenge"] = Difficulty_Challenge;
+    conversion_map_["expert"] = Difficulty_Challenge;
+    conversion_map_["oni"] = Difficulty_Challenge;
+    conversion_map_["edit"] = Difficulty_Edit;
   }
 };
 OldStyleStringToDifficultyMapHolder OldStyleStringToDifficulty_converter;
-Difficulty OldStyleStringToDifficulty(const std::string& sDC) {
-  std::string s2 = sDC;
+Difficulty OldStyleStringToDifficulty(const std::string& dc) {
+  std::string s2 = dc;
   MakeLower(s2);
   std::map<std::string, Difficulty>::iterator diff =
-      OldStyleStringToDifficulty_converter.conversion_map.find(s2);
-  if (diff != OldStyleStringToDifficulty_converter.conversion_map.end()) {
+      OldStyleStringToDifficulty_converter.conversion_map_.find(s2);
+  if (diff != OldStyleStringToDifficulty_converter.conversion_map_.end()) {
     return diff->second;
   }
   return Difficulty_Invalid;
@@ -111,21 +111,21 @@ std::string GetCustomDifficulty(StepsType st, Difficulty dc, CourseType ct) {
     return "Edit";
   }
   // OPTIMIZATION OPPORTUNITY: cache these metrics and cache the splitting
-  std::vector<std::string> vsNames;
-  split(NAMES, ",", vsNames);
-  for (const std::string& sName : vsNames) {
-    ThemeMetric<StepsType> STEPS_TYPE("CustomDifficulty", sName + "StepsType");
+  std::vector<std::string> names;
+  split(NAMES, ",", names);
+  for (const std::string& name : names) {
+    ThemeMetric<StepsType> STEPS_TYPE("CustomDifficulty", name + "StepsType");
     if (STEPS_TYPE == StepsType_Invalid || st == STEPS_TYPE)  // match
     {
       ThemeMetric<Difficulty> DIFFICULTY(
-          "CustomDifficulty", sName + "Difficulty");
+          "CustomDifficulty", name + "Difficulty");
       if (DIFFICULTY == Difficulty_Invalid || dc == DIFFICULTY)  // match
       {
         ThemeMetric<CourseType> COURSE_TYPE(
-            "CustomDifficulty", sName + "CourseType");
+            "CustomDifficulty", name + "CourseType");
         if (COURSE_TYPE == CourseType_Invalid || ct == COURSE_TYPE)  // match
         {
-          ThemeMetric<std::string> STRING("CustomDifficulty", sName + "String");
+          ThemeMetric<std::string> STRING("CustomDifficulty", name + "String");
           return STRING.GetValue();
         }
       }
@@ -145,22 +145,22 @@ LuaFunction(
         Enum::Check<CourseType>(L, 3, true)));
 
 std::string CustomDifficultyToLocalizedString(
-    const std::string& sCustomDifficulty) {
-  return THEME->GetString("CustomDifficulty", sCustomDifficulty);
+    const std::string& custom_difficulty) {
+  return THEME->GetString("CustomDifficulty", custom_difficulty);
 }
 
 LuaFunction(
     CustomDifficultyToLocalizedString,
     CustomDifficultyToLocalizedString(SArg(1)));
 
-std::string StepsToCustomDifficulty(const Steps* pSteps) {
+std::string StepsToCustomDifficulty(const Steps* steps) {
   return GetCustomDifficulty(
-      pSteps->m_StepsType, pSteps->GetDifficulty(), CourseType_Invalid);
+      steps->steps_type_, steps->GetDifficulty(), CourseType_Invalid);
 }
 
-std::string TrailToCustomDifficulty(const Trail* pTrail) {
+std::string TrailToCustomDifficulty(const Trail* trail) {
   return GetCustomDifficulty(
-      pTrail->m_StepsType, pTrail->m_CourseDifficulty, pTrail->m_CourseType);
+      trail->steps_type_, trail->course_difficulty_, trail->course_type_);
 }
 
 #include "LuaBinding.h"

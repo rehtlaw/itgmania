@@ -33,12 +33,12 @@ static Preference<bool> g_bMovieTextureDirectUpdates(
     "MovieTextureDirectUpdates", true);
 
 MovieTexture_Generic::MovieTexture_Generic(
-    RageTextureID ID, std::unique_ptr<MovieDecoder> pDecoder)
-    : RageMovieTexture(ID) {
+    RageTextureID id, std::unique_ptr<MovieDecoder> decoder)
+    : RageMovieTexture(id) {
   LOG->Trace(
-      "MovieTexture_Generic::MovieTexture_Generic(%s)", ID.filename.c_str());
+      "MovieTexture_Generic::MovieTexture_Generic(%s)", id.filename_.c_str());
 
-  decoder_ = std::move(pDecoder);
+  decoder_ = std::move(decoder);
 
   texture_handle_ = 0;
   render_target_ = nullptr;
@@ -52,12 +52,12 @@ MovieTexture_Generic::MovieTexture_Generic(
 }
 
 std::string MovieTexture_Generic::Init() {
-  std::string err = decoder_->Open(GetID().filename);
+  std::string err = decoder_->Open(GetID().filename_);
   if (err != "") {
     LOG->Warn(
         "MovieTexture_Generic::Init: failed to open decoder for file: %s, with "
         "error:\n%s",
-        GetID().filename.c_str(), err.c_str());
+        GetID().filename_.c_str(), err.c_str());
     return err;
   }
 
@@ -65,24 +65,29 @@ std::string MovieTexture_Generic::Init() {
   CreateFrameRects();
   decoder_->SetLooping(loop_);
 
-  decoding_thread_ = std::make_unique<std::thread>([this]() {
-    LOG->Trace(
-        "Beginning to decode video file \"%s\"", GetID().filename.c_str());
-    auto timer = RageTimer();
+  // Spawn background decoding worker thread so video I/O, demuxing, and color
+  // conversion run completely asynchronously without blocking the main engine
+  // render thread.
+  std::string filename = GetID().filename_;
+  MovieDecoder* decoder_ptr = decoder_.get();
+  decoding_thread_ =
+      std::make_unique<std::thread>([this, decoder_ptr, filename]() {
+        LOG->Trace("Beginning to decode video file \"%s\"", filename.c_str());
+        auto timer = RageTimer();
 
-    int ret = decoder_->DecodeMovie();
-    if (ret == -1) {
-      failure_ = true;
-    }
+        int ret = decoder_ptr->DecodeMovie();
+        if (ret == -1) {
+          failure_ = true;
+        }
 
-    LOG->Trace(
-        "Done decoding video file \"%s\", took %f seconds",
-        GetID().filename.c_str(), timer.Ago());
-  });
+        LOG->Trace(
+            "Done decoding video file \"%s\", took %f seconds",
+            filename.c_str(), timer.Ago());
+      });
 
   LOG->Trace(
-      "Resolution: %ix%i (%ix%i, %ix%i)", m_iSourceWidth, m_iSourceHeight,
-      m_iImageWidth, m_iImageHeight, m_iTextureWidth, m_iTextureHeight);
+      "Resolution: %ix%i (%ix%i, %ix%i)", source_width_, source_height_,
+      image_width_, image_height_, texture_width_, texture_height_);
 
   CHECKPOINT_M("Generic initialization completed. No errors found.");
 
@@ -90,11 +95,17 @@ std::string MovieTexture_Generic::Init() {
 }
 
 MovieTexture_Generic::~MovieTexture_Generic() {
+  // Signal cancellation to decoder to wake up any blocking waits in the
+  // decoding loop
   if (decoder_) {
     decoder_->Cancel();
-    decoding_thread_->join();
-    decoder_->Close();
   }
+  // Wait for worker thread to gracefully finish before freeing surfaces and
+  // context
+  if (decoding_thread_ && decoding_thread_->joinable()) {
+    decoding_thread_->join();
+  }
+  decoder_.reset();
 
   /* sprite_ may reference the texture; delete it before DestroyTexture. */
   sprite_.reset();
@@ -121,36 +132,36 @@ void MovieTexture_Generic::DestroyTexture() {
 class RageMovieTexture_Generic_Intermediate : public RageTexture {
  public:
   RageMovieTexture_Generic_Intermediate(
-      RageTextureID ID, int iWidth, int iHeight, int iImageWidth,
-      int iImageHeight, int iTextureWidth, int iTextureHeight,
-      RageSurfaceFormat SurfaceFormat, RagePixelFormat pixfmt)
-      : RageTexture(ID), m_SurfaceFormat(SurfaceFormat) {
-    m_PixFmt = pixfmt;
-    m_iSourceWidth = iWidth;
-    m_iSourceHeight = iHeight;
+      RageTextureID id, int width, int height, int image_width,
+      int image_height, int texture_width, int texture_height,
+      RageSurfaceFormat surface_format, RagePixelFormat pixfmt)
+      : RageTexture(id), surface_format_(surface_format) {
+    pix_fmt_ = pixfmt;
+    source_width_ = width;
+    source_height_ = height;
 
-    m_iImageWidth = iImageWidth;
-    m_iImageHeight = iImageHeight;
-    m_iTextureWidth = iTextureWidth;
-    m_iTextureHeight = iTextureHeight;
+    image_width_ = image_width;
+    image_height_ = image_height;
+    texture_width_ = texture_width;
+    texture_height_ = texture_height;
 
     CreateFrameRects();
 
     texture_handle_ = 0;
     CreateTexture();
   }
-  virtual ~RageMovieTexture_Generic_Intermediate() {
+  ~RageMovieTexture_Generic_Intermediate() override {
     if (texture_handle_) {
       DISPLAY->DeleteTexture(texture_handle_);
       texture_handle_ = 0;
     }
   }
 
-  virtual void Invalidate() { texture_handle_ = 0; }
-  virtual void Reload() {}
-  virtual uintptr_t GetTexHandle() const { return texture_handle_; }
+  void Invalidate() override { texture_handle_ = 0; }
+  void Reload() override {}
+  uintptr_t GetTexHandle() const override { return texture_handle_; }
 
-  bool IsAMovie() const { return true; }
+  bool IsAMovie() const override { return true; }
 
  private:
   void CreateTexture() {
@@ -158,18 +169,18 @@ class RageMovieTexture_Generic_Intermediate : public RageTexture {
       return;
     }
 
-    RageSurface* pSurface = CreateSurfaceFrom(
-        m_iImageWidth, m_iImageHeight, m_SurfaceFormat.BitsPerPixel,
-        m_SurfaceFormat.Mask[0], m_SurfaceFormat.Mask[1],
-        m_SurfaceFormat.Mask[2], m_SurfaceFormat.Mask[3], nullptr, 1);
+    RageSurface* surface = CreateSurfaceFrom(
+        image_width_, image_height_, surface_format_.bits_per_pixel_,
+        surface_format_.mask_[0], surface_format_.mask_[1],
+        surface_format_.mask_[2], surface_format_.mask_[3], nullptr, 1);
 
-    texture_handle_ = DISPLAY->CreateTexture(m_PixFmt, pSurface, false);
-    delete pSurface;
+    texture_handle_ = DISPLAY->CreateTexture(pix_fmt_, surface, false);
+    delete surface;
   }
 
   uintptr_t texture_handle_;
-  RageSurfaceFormat m_SurfaceFormat;
-  RagePixelFormat m_PixFmt;
+  RageSurfaceFormat surface_format_;
+  RagePixelFormat pix_fmt_;
 };
 
 void MovieTexture_Generic::Invalidate() {
@@ -186,26 +197,26 @@ void MovieTexture_Generic::CreateTexture() {
 
   CHECKPOINT;
 
-  m_iSourceWidth = decoder_->GetWidth();
-  m_iSourceHeight = decoder_->GetHeight();
+  source_width_ = decoder_->GetWidth();
+  source_height_ = decoder_->GetHeight();
 
-  /* Adjust m_iSourceWidth to support different source aspect ratios. */
-  float fSourceAspectRatio = decoder_->GetSourceAspectRatio();
-  if (fSourceAspectRatio < 1) {
-    m_iSourceHeight = std::lrint(m_iSourceHeight / fSourceAspectRatio);
-  } else if (fSourceAspectRatio > 1) {
-    m_iSourceWidth = std::lrint(m_iSourceWidth * fSourceAspectRatio);
+  /* Adjust source_width_ to support different source aspect ratios. */
+  float source_aspect_ratio = decoder_->GetSourceAspectRatio();
+  if (source_aspect_ratio < 1) {
+    source_height_ = std::lrint(source_height_ / source_aspect_ratio);
+  } else if (source_aspect_ratio > 1) {
+    source_width_ = std::lrint(source_width_ * source_aspect_ratio);
   }
 
   /* HACK: Don't cap movie textures to the max texture size, since we
    * render them onto the texture at the source dimensions.  If we find a
    * fast way to resize movies, we can change this back. */
-  m_iImageWidth = m_iSourceWidth;
-  m_iImageHeight = m_iSourceHeight;
+  image_width_ = source_width_;
+  image_height_ = source_height_;
 
   /* Texture dimensions need to be a power of two; jump to the next. */
-  m_iTextureWidth = power_of_two(m_iImageWidth);
-  m_iTextureHeight = power_of_two(m_iImageHeight);
+  texture_width_ = power_of_two(image_width_);
+  texture_height_ = power_of_two(image_height_);
   MovieDecoderPixelFormatYCbCr fmt = PixelFormatYCbCr_Invalid;
   if (surface_ == nullptr) {
     ASSERT(texture_lock_ == nullptr);
@@ -214,23 +225,23 @@ void MovieTexture_Generic::CreateTexture() {
     }
 
     surface_ = decoder_->CreateCompatibleSurface(
-        m_iImageWidth, m_iImageHeight,
-        TEXTUREMAN->GetPrefs().m_iMovieColorDepth == 32, fmt);
+        image_width_, image_height_,
+        TEXTUREMAN->GetPrefs().movie_color_depth_ == 32, fmt);
     if (texture_lock_ != nullptr) {
-      delete[] surface_->pixels;
-      surface_->pixels = nullptr;
+      delete[] surface_->pixels_;
+      surface_->pixels_ = nullptr;
     }
   }
 
   RagePixelFormat pixfmt = DISPLAY->FindPixelFormat(
-      surface_->format->BitsPerPixel, surface_->format->Mask[0],
-      surface_->format->Mask[1], surface_->format->Mask[2],
-      surface_->format->Mask[3]);
+      surface_->format_->bits_per_pixel_, surface_->format_->mask_[0],
+      surface_->format_->mask_[1], surface_->format_->mask_[2],
+      surface_->format_->mask_[3]);
 
   if (pixfmt == RagePixelFormat_Invalid) {
     /* We weren't given a natively-supported pixel format.  Pick a supported
      * one.  This is a fallback case, and implies a second conversion. */
-    int depth = TEXTUREMAN->GetPrefs().m_iMovieColorDepth;
+    int depth = TEXTUREMAN->GetPrefs().movie_color_depth_;
     switch (depth) {
       default:
         FAIL_M(ssprintf("Unsupported movie color depth: %i", depth));
@@ -264,22 +275,23 @@ void MovieTexture_Generic::CreateTexture() {
     /* Create the render target.  This will receive the final, converted
      * texture. */
     RenderTargetParam param;
-    param.iWidth = m_iImageWidth;
-    param.iHeight = m_iImageHeight;
+    param.width_ = image_width_;
+    param.height_ = image_height_;
 
-    RageTextureID TargetID(GetID());
-    TargetID.filename += " target";
-    render_target_ = std::make_unique<RageTextureRenderTarget>(TargetID, param);
+    RageTextureID target_id(GetID());
+    target_id.filename_ += " target";
+    render_target_ =
+        std::make_unique<RageTextureRenderTarget>(target_id, param);
 
     /* Create the intermediate texture.  This receives the YUV image. */
-    RageTextureID IntermedID(GetID());
-    IntermedID.filename += " intermediate";
+    RageTextureID intermed_id(GetID());
+    intermed_id.filename_ += " intermediate";
 
     intermediate_texture_ =
         std::make_unique<RageMovieTexture_Generic_Intermediate>(
-            IntermedID, decoder_->GetWidth(), decoder_->GetHeight(),
-            surface_->w, surface_->h, power_of_two(surface_->w),
-            power_of_two(surface_->h), *surface_->format, pixfmt);
+            intermed_id, decoder_->GetWidth(), decoder_->GetHeight(),
+            surface_->w_, surface_->h_, power_of_two(surface_->w_),
+            power_of_two(surface_->h_), *surface_->format_, pixfmt);
 
     /* Configure the sprite.  This blits the intermediate onto the ifnal render
      * target. */
@@ -290,7 +302,7 @@ void MovieTexture_Generic::CreateTexture() {
      * the refcount when it unloads the texture.  Normally we'd make a "copy",
      * but we can't access RageTextureManager from here.  Just increment the
      * refcount. */
-    ++intermediate_texture_->m_iRefCount;
+    ++intermediate_texture_->ref_count_;
     sprite_->SetTexture(intermediate_texture_.get());
     sprite_->SetEffectMode(GetEffectMode(fmt));
 
@@ -319,13 +331,31 @@ void MovieTexture_Generic::UpdateMovie(float seconds) {
   }
   clock_ += seconds * rate_;
 
-  // If the frame isn't ready, don't update. This does mean the video
-  // will "speed up" to catch up when decoding does outpace display.
-  //
-  // In practice, display should rarely, if ever, outpace decoding.
-  if (decoder_->IsCurrentFrameReady() && CheckFrameTime() <= 0) {
+  if (finished_) {
+    if (loop_) {
+      finished_ = false;
+      first_frame_displayed_ = false;
+      clock_ = 0.0f;
+      decoder_->Rewind();
+    } else {
+      return;
+    }
+  }
+
+  // If the video looped and the next frame timestamp has wrapped around, sync
+  // clock_ so the player does not wait for clock_ to reach the video duration
+  // again.
+  if (loop_ && decoder_->IsCurrentFrameReady() &&
+      decoder_->GetTimestamp() < clock_ - 0.5f) {
+    clock_ = decoder_->GetTimestamp();
+  }
+
+  // Display the first available frame immediately so static/preview textures
+  // render without a perceptible lag, then pace subsequent frames using
+  // CheckFrameTime().
+  if (decoder_->IsCurrentFrameReady() &&
+      (!first_frame_displayed_ || CheckFrameTime() <= 0)) {
     UpdateFrame();
-    return;
   }
 }
 
@@ -337,36 +367,48 @@ void MovieTexture_Generic::UpdateFrame() {
   /* Just in case we were invalidated: */
   CreateTexture();
 
-  if (texture_lock_ != nullptr) {
-    uintptr_t iHandle = intermediate_texture_ != nullptr
-                            ? intermediate_texture_->GetTexHandle()
-                            : this->GetTexHandle();
-    texture_lock_->Lock(iHandle, surface_);
+  // If the video looped and the next frame timestamp has wrapped around, sync
+  // clock_
+  if (loop_ && decoder_->IsCurrentFrameReady() &&
+      decoder_->GetTimestamp() < clock_ - 0.5f) {
+    clock_ = decoder_->GetTimestamp();
   }
 
-  int frame_ret = -1;
-  // Our frame buffer should (almost) always be 50 ahead of our current frame to
-  // display, which is when IsCurrentFrameReady will evaluate to false. This
-  // loop will continue attempting to find a displayable frame until we hit that
-  // limit. If we really can't find a frame after that, then the currently
-  // displayed frame will appear stuck.
-  while (frame_ret < 0 && decoder_->IsCurrentFrameReady()) {
-    frame_ret = decoder_->GetFrame(surface_);
-
-    // Are we looping?
-    if (decoder_->EndOfMovie() && loop_) {
-      LOG->Info("File \"%s\" looping", GetID().filename.c_str());
-      decoder_->Rollover();
-      clock_ = 0.0;
-    } else if (decoder_->EndOfMovie()) {
-      // At the end of the movie, and not looping.
-      finished_ = true;
+  // If the engine clock has significantly outpaced decoding (e.g. gameplay
+  // hitch or heavy lag), drop stale frames without uploading to GPU to quickly
+  // restore audio/video synchronization.
+  while (decoder_->IsCurrentFrameReady() && first_frame_displayed_ &&
+         CheckFrameTime() < -0.1f) {
+    int drop_ret = decoder_->GetFrame(nullptr);
+    if (drop_ret == 1 || decoder_->EndOfMovie()) {
+      if (loop_) {
+        clock_ = 0.0f;
+        break;
+      } else {
+        finished_ = true;
+        return;
+      }
     }
+  }
 
-    // If we failed to display the frame, it's getting skipped, advance the
-    // clock.
-    if (frame_ret < 0) {
-      clock_ += (decoder_->GetTimestamp() - clock_);
+  if (!decoder_->IsCurrentFrameReady()) {
+    return;
+  }
+
+  if (texture_lock_ != nullptr) {
+    uintptr_t handle = intermediate_texture_ != nullptr
+                           ? intermediate_texture_->GetTexHandle()
+                           : this->GetTexHandle();
+    texture_lock_->Lock(handle, surface_);
+  }
+
+  int frame_ret = decoder_->GetFrame(surface_);
+
+  if (frame_ret == 1 || decoder_->EndOfMovie()) {
+    if (loop_) {
+      clock_ = 0.0f;
+    } else {
+      finished_ = true;
     }
   }
 
@@ -374,10 +416,12 @@ void MovieTexture_Generic::UpdateFrame() {
   // uploaded.
   if (frame_ret < 0) {
     if (texture_lock_ != nullptr) {
-      texture_lock_->Unlock(surface_, true);
+      texture_lock_->Unlock(surface_, false);
     }
     return;
   }
+
+  first_frame_displayed_ = true;
 
   if (texture_lock_ != nullptr) {
     texture_lock_->Unlock(surface_, true);
@@ -389,8 +433,8 @@ void MovieTexture_Generic::UpdateFrame() {
     /* If we have no texture_lock_, we still have to upload the texture. */
     if (texture_lock_ == nullptr) {
       DISPLAY->UpdateTexture(
-          intermediate_texture_->GetTexHandle(), surface_, 0, 0, surface_->w,
-          surface_->h);
+          intermediate_texture_->GetTexHandle(), surface_, 0, 0, surface_->w_,
+          surface_->h_);
     }
     render_target_->BeginRenderingTo(false);
     sprite_->Draw();
@@ -398,7 +442,7 @@ void MovieTexture_Generic::UpdateFrame() {
   } else {
     if (texture_lock_ == nullptr) {
       DISPLAY->UpdateTexture(
-          texture_handle_, surface_, 0, 0, m_iImageWidth, m_iImageHeight);
+          texture_handle_, surface_, 0, 0, image_width_, image_height_);
     }
   }
 }
@@ -430,6 +474,7 @@ void MovieTexture_Generic::SetPosition(float seconds) {
 
   LOG->Trace("Seek to %f", seconds);
   clock_ = 0;
+  first_frame_displayed_ = false;
   decoder_->Rewind();
 }
 

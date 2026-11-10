@@ -1,5 +1,5 @@
 #ifndef MemoryCardDriverThreaded_Linux_H
-#define MemoryCardDriverThreaded_Linux_H 1
+#define MemoryCardDriverThreaded_Linux_H
 
 #include <string>
 #include <vector>
@@ -8,15 +8,15 @@
 
 class MemoryCardDriverThreaded_Linux : public MemoryCardDriver {
  public:
-  virtual bool Mount(UsbStorageDevice* pDevice);
-  virtual void Unmount(UsbStorageDevice* pDevice);
+  virtual bool Mount(UsbStorageDevice* device);
+  virtual void Unmount(UsbStorageDevice* device);
 
  protected:
-  void GetUSBStorageDevices(std::vector<UsbStorageDevice>& vDevicesOut);
+  void GetUSBStorageDevices(std::vector<UsbStorageDevice>& devices_out);
   bool USBStorageDevicesChanged();
-  bool TestWrite(UsbStorageDevice* pDevice);
+  bool TestWrite(UsbStorageDevice* device);
 
-  std::string m_sLastDevices;
+  std::string last_devices_;
 };
 
 #ifdef ARCH_MEMORY_CARD_DRIVER

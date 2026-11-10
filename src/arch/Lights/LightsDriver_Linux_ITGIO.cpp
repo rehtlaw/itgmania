@@ -1,14 +1,11 @@
+#include "LightsDriver_Linux_ITGIO.h"
+
+#include <fcntl.h>
 #include <stdio.h>
 
 #include "GameInput.h"
 #include "LightsManager.h"
 #include "arch/Lights/LightsDriver.h"
-
-#if defined(HAVE_FCNTL_H)
-#include <fcntl.h>
-#endif
-
-#include "LightsDriver_Linux_ITGIO.h"
 
 REGISTER_LIGHTS_DRIVER_CLASS2(ITGIO, Linux_ITGIO);
 
@@ -112,7 +109,7 @@ void LightsDriver_Linux_ITGIO::Set(const LightsState* ls) {
 
   SetCoinCounter(coin_counter_index, ls);
 
-  previousLS = *ls;
+  previous_ls_ = *ls;
 }
 
 /*

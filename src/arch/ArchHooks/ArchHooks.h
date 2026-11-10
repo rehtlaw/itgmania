@@ -46,19 +46,11 @@ class ArchHooks {
   virtual void UnBoostPriority() {}
 
   /**
-   * @brief Setup the rendering threads for concurrency.
-   *
-   * The priority of the concurrent rendering thread may need to be boosted
-   * on some schedulers.
-   */
-  virtual void SetupConcurrentRenderingThread() {}
-
-  /**
    * @brief Determine if the user wants to quit (eg. ^C, or clicked a "close
    * window" button).
    * @return true if the user wants to quit, false otherwise. */
-  static bool UserQuit() { return g_bQuitting; }
-  static void SetUserQuit() { g_bQuitting = true; }
+  static bool UserQuit() { return quitting_; }
+  static void SetUserQuit() { quitting_ = true; }
 
   /*
    * Returns true if the user wants to toggle windowed mode and atomically
@@ -97,29 +89,27 @@ class ArchHooks {
   /*
    * Add file search paths, higher priority first.
    */
-  static void MountInitialFilesystems(const std::string& sDirOfExecutable);
+  static void MountInitialFilesystems(const std::string& dir_of_executable);
 
   /*
    * Add file search paths for user-writable directories.
    */
-  static void MountUserFilesystems(const std::string& sDirOfExecutable);
+  static void MountUserFilesystems(const std::string& dir_of_executable);
 
   /*
    * Platform-specific code calls this to indicate focus changes.
    */
-  void SetHasFocus(bool bAppHasFocus);
+  void SetHasFocus(bool app_has_focus);
 
   /*
    * Return true if the application has input focus.
    */
-  bool AppHasFocus() const { return m_bHasFocus; }
+  bool AppHasFocus() const { return has_focus_; }
 
   /*
    * Returns true if the application's focus has changed since last called.
    */
   bool AppFocusChanged();
-
-  virtual float GetDisplayAspectRatio() = 0;
 
   /** @brief Fetch the contents of the system clipboard. */
   virtual std::string GetClipboard();
@@ -129,15 +119,12 @@ class ArchHooks {
   void RegisterWithLua();
 
  private:
-  /* This are helpers for GetSystemTimeInMicroseconds on systems with a timer
-   * that may loop or move backwards. */
-  static int64_t FixupTimeIfLooped(int64_t usecs);
   static int64_t FixupTimeIfBackwards(int64_t usecs);
 
-  static bool g_bQuitting;
-  static bool g_bToggleWindowed;
-  bool m_bHasFocus;
-  bool m_bFocusChanged;
+  static bool quitting_;
+  static bool toggle_windowed_;
+  bool has_focus_;
+  bool focus_changed_;
 };
 
 #endif

@@ -22,11 +22,11 @@ REGISTER_SCREEN_CLASS(ScreenTestLights);
 void ScreenTestLights::Init() {
   ScreenWithMenuElements::Init();
 
-  m_textInputs.SetName("Text");
-  m_textInputs.LoadFromFont(THEME->GetPathF("Common", "normal"));
-  m_textInputs.SetText("");
-  LOAD_ALL_COMMANDS_AND_SET_XY(m_textInputs);
-  this->AddChild(&m_textInputs);
+  text_inputs_.SetName("Text");
+  text_inputs_.LoadFromFont(THEME->GetPathF("Common", "normal"));
+  text_inputs_.SetText("");
+  LOAD_ALL_COMMANDS_AND_SET_XY(text_inputs_);
+  this->AddChild(&text_inputs_);
 }
 
 void ScreenTestLights::BeginScreen() {
@@ -43,11 +43,11 @@ static LocalizedString AUTO_CYCLE("ScreenTestLights", "Auto Cycle");
 static LocalizedString MANUAL_CYCLE("ScreenTestLights", "Manual Cycle");
 static LocalizedString CABINET_LIGHT("ScreenTestLights", "cabinet light");
 static LocalizedString CONTROLLER_LIGHT("ScreenTestLights", "controller light");
-void ScreenTestLights::Update(float fDeltaTime) {
-  Screen::Update(fDeltaTime);
+void ScreenTestLights::Update(float delta_time) {
+  Screen::Update(delta_time);
 
-  if (m_timerBackToAutoCycle.Ago() > 20) {
-    m_timerBackToAutoCycle.Touch();
+  if (timer_back_to_auto_cycle_.Ago() > 20) {
+    timer_back_to_auto_cycle_.Touch();
     LIGHTSMAN->SetLightsMode(LIGHTSMODE_TEST_AUTO_CYCLE);
   }
 
@@ -55,13 +55,19 @@ void ScreenTestLights::Update(float fDeltaTime) {
   GameInput gi = LIGHTSMAN->GetFirstLitGameButtonLight();
 
   std::string s;
+  std::string light_mode;
+  std::string cabinet_light_id;
+  std::string game_button_light_id;
+  std::string side;
 
   switch (LIGHTSMAN->GetLightsMode()) {
     case LIGHTSMODE_TEST_AUTO_CYCLE:
       s += AUTO_CYCLE.GetValue() + "\n";
+      light_mode += AUTO_CYCLE.GetValue();
       break;
     case LIGHTSMODE_TEST_MANUAL_CYCLE:
       s += MANUAL_CYCLE.GetValue() + "\n";
+      light_mode += MANUAL_CYCLE.GetValue();
       break;
     default:
       break;
@@ -69,28 +75,40 @@ void ScreenTestLights::Update(float fDeltaTime) {
 
   if (cl == CabinetLight_Invalid) {
     s += CABINET_LIGHT.GetValue() + ": -----\n";
+    cabinet_light_id += "None";
   } else {
     s += ssprintf(
         "%s: %d %s\n", CABINET_LIGHT.GetValue().c_str(), cl,
         CabinetLightToString(cl).c_str());
+    cabinet_light_id += CabinetLightToString(cl).c_str();
   }
 
   if (!gi.IsValid()) {
     s += CONTROLLER_LIGHT.GetValue() + ": -----\n";
+    game_button_light_id += "None";
   } else {
-    std::string sGameButton =
-        GameButtonToLocalizedString(INPUTMAPPER->GetInputScheme(), gi.button);
-    PlayerNumber pn = (PlayerNumber)(gi.controller);
+    std::string game_button =
+        GameButtonToLocalizedString(INPUTMAPPER->GetInputScheme(), gi.button_);
+    PlayerNumber pn = (PlayerNumber)(gi.controller_);
     s += ssprintf(
         "%s: %s %d %s\n", CONTROLLER_LIGHT.GetValue().c_str(),
-        PlayerNumberToString(pn).c_str(), gi.button, sGameButton.c_str());
+        PlayerNumberToString(pn).c_str(), gi.button_, game_button.c_str());
+    game_button_light_id += game_button.c_str();
+    side += PlayerNumberToString(pn).c_str();
   }
 
-  m_textInputs.SetText(s);
+  Message msg("TestLightEvent");
+  msg.SetParam("LightMode", light_mode);
+  msg.SetParam("CabinetLightId", cabinet_light_id);
+  msg.SetParam("Side", side);
+  msg.SetParam("GameButtonLightId", game_button_light_id);
+
+  MESSAGEMAN->Broadcast(msg);
+  text_inputs_.SetText(s);
 }
 
 bool ScreenTestLights::Input(const InputEventPlus& input) {
-  if (input.type != IET_FIRST_PRESS && input.type != IET_REPEAT) {
+  if (input.type_ != IET_FIRST_PRESS && input.type_ != IET_REPEAT) {
     return false;  // ignore
   }
 
@@ -101,12 +119,12 @@ bool ScreenTestLights::MenuLeft(const InputEventPlus& input) {
   if (LIGHTSMAN->GetLightsMode() != LIGHTSMODE_TEST_MANUAL_CYCLE) {
     LIGHTSMAN->SetLightsMode(LIGHTSMODE_TEST_MANUAL_CYCLE);
   }
-  if (input.pn == PLAYER_1) {
+  if (input.pn_ == PLAYER_1) {
     LIGHTSMAN->PrevTestCabinetLight();
   } else {
     LIGHTSMAN->PrevTestGameButtonLight();
   }
-  m_timerBackToAutoCycle.Touch();
+  timer_back_to_auto_cycle_.Touch();
   return true;
 }
 
@@ -114,12 +132,12 @@ bool ScreenTestLights::MenuRight(const InputEventPlus& input) {
   if (LIGHTSMAN->GetLightsMode() != LIGHTSMODE_TEST_MANUAL_CYCLE) {
     LIGHTSMAN->SetLightsMode(LIGHTSMODE_TEST_MANUAL_CYCLE);
   }
-  if (input.pn == PLAYER_1) {
+  if (input.pn_ == PLAYER_1) {
     LIGHTSMAN->NextTestCabinetLight();
   } else {
     LIGHTSMAN->NextTestGameButtonLight();
   }
-  m_timerBackToAutoCycle.Touch();
+  timer_back_to_auto_cycle_.Touch();
   return true;
 }
 

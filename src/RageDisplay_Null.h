@@ -13,7 +13,7 @@ class RageDisplay_Null : public RageDisplay {
  public:
   RageDisplay_Null();
   virtual std::string Init(
-      const VideoModeParams& p, bool bAllowUnacceleratedRenderer);
+      const VideoModeParams& p, bool allow_unaccelerated_renderer);
 
   virtual std::string GetApiDescription() const { return "Null"; }
   virtual void GetDisplaySpecs(DisplaySpecs& out) const;
@@ -21,7 +21,7 @@ class RageDisplay_Null : public RageDisplay {
 
   bool BeginFrame() { return true; }
   void EndFrame();
-  ActualVideoModeParams GetActualVideoModeParams() const { return m_Params; }
+  ActualVideoModeParams GetActualVideoModeParams() const { return params_; }
   void SetBlendMode(BlendMode) {}
   bool SupportsTextureFormat(RagePixelFormat, bool /* realtime */ = false) {
     return true;
@@ -44,7 +44,6 @@ class RageDisplay_Null : public RageDisplay {
   int GetMaxTextureSize() const { return 2048; }
   void SetTextureFiltering(TextureUnit, bool) {}
   bool IsZWriteEnabled() const { return false; }
-  bool IsZTestEnabled() const { return false; }
   void SetZWrite(bool) {}
   void SetZBias(float) {}
   void SetZTestMode(ZTestMode) {}
@@ -85,10 +84,10 @@ class RageDisplay_Null : public RageDisplay {
   void DrawSymmetricQuadStripInternal(
       const RageSpriteVertex v[], int /* iNumVerts */) {}
 
-  VideoModeParams m_Params;
+  VideoModeParams params_;
   std::string TryVideoMode(
       const VideoModeParams& p, bool& /* bNewDeviceOut */) {
-    m_Params = p;
+    params_ = p;
     return std::string();
   }
   RageSurface* CreateScreenshot();

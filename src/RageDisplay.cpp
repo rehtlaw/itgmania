@@ -13,6 +13,7 @@
 #include "LocalizedString.h"
 #include "LuaManager.h"
 #include "ModelTypes.h"
+#include "Platform.h"
 #include "Preference.h"
 #include "RageFile.h"
 #include "RageLog.h"
@@ -27,16 +28,14 @@
 #include "RageUtil.h"
 #include "StdString.h"
 #include "arch/ArchHooks/ArchHooks.h"
-#include "config.hpp"
 #include "global.h"
 
-#ifdef HAVE_UNISTD_H
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 
 // Statistics stuff
 RageTimer g_LastCheckTimer;
-int g_iNumVerts;
 int g_iFPS, g_iVPF, g_iCFPS;
 
 int RageDisplay::GetFPS() const { return g_iFPS; }
@@ -49,14 +48,14 @@ static RageTimer g_LastFrameEndedAt(RageZeroTimer);
 
 struct Centering {
   Centering(
-      int iTranslateX = 0, int iTranslateY = 0, int iAddWidth = 0,
-      int iAddHeight = 0)
-      : m_iTranslateX(iTranslateX),
-        m_iTranslateY(iTranslateY),
-        m_iAddWidth(iAddWidth),
-        m_iAddHeight(iAddHeight) {}
+      int translate_x = 0, int translate_y = 0, int add_width = 0,
+      int add_height = 0)
+      : translate_x_(translate_x),
+        translate_y_(translate_y),
+        add_width_(add_width),
+        add_height_(add_height) {}
 
-  int m_iTranslateX, m_iTranslateY, m_iAddWidth, m_iAddHeight;
+  int translate_x_, translate_y_, add_width_, add_height_;
 };
 
 static std::vector<Centering> g_CenteringStack(1, Centering(0, 0, 0, 0));
@@ -79,27 +78,27 @@ XToString(RagePixelFormat);
 static LocalizedString SETVIDEOMODE_FAILED(
     "RageDisplay", "SetVideoMode failed:");
 std::string RageDisplay::SetVideoMode(
-    VideoModeParams p, bool& bNeedReloadTextures) {
+    VideoModeParams p, bool& need_reload_textures) {
   std::string err;
   std::vector<std::string> vs;
 
-  if ((err = this->TryVideoMode(p, bNeedReloadTextures)) == "") {
+  if ((err = this->TryVideoMode(p, need_reload_textures)) == "") {
     return std::string();
   }
   LOG->Trace("TryVideoMode failed: %s", err.c_str());
   vs.push_back(err);
 
   // fall back to settings that will most likely work
-  p.bpp = 16;
-  if ((err = this->TryVideoMode(p, bNeedReloadTextures)) == "") {
+  p.bpp_ = 16;
+  if ((err = this->TryVideoMode(p, need_reload_textures)) == "") {
     return std::string();
   }
   vs.push_back(err);
 
   // "Intel(R) 82810E Graphics Controller" won't accept a 16 bpp surface if
   // the desktop is 32 bpp, so try 32 bpp as well.
-  p.bpp = 32;
-  if ((err = this->TryVideoMode(p, bNeedReloadTextures)) == "") {
+  p.bpp_ = 32;
+  if ((err = this->TryVideoMode(p, need_reload_textures)) == "") {
     return std::string();
   }
   vs.push_back(err);
@@ -117,20 +116,20 @@ std::string RageDisplay::SetVideoMode(
   for (const auto& candidate : dr) {
     if (candidate.currentMode() != nullptr) {
       d = candidate;
-      if (candidate.id() == p.sDisplayId) {
+      if (candidate.id() == p.display_id_) {
         break;
       }
     }
   }
 
-  p.sDisplayId = d.id();
+  p.display_id_ = d.id();
   const DisplayMode supported = d.currentMode() != nullptr
                                     ? *d.currentMode()
                                     : *d.supportedModes().begin();
-  p.width = supported.width;
-  p.height = supported.height;
-  p.rate = std::round(supported.refreshRate);
-  if ((err = this->TryVideoMode(p, bNeedReloadTextures)) == "") {
+  p.width_ = supported.width_;
+  p.height_ = supported.height_;
+  p.rate_ = std::round(supported.refresh_rate_);
+  if ((err = this->TryVideoMode(p, need_reload_textures)) == "") {
     return std::string();
   }
   vs.push_back(err);
@@ -144,17 +143,17 @@ void RageDisplay::ProcessStatsOnFlip() {
 
   if (g_LastCheckTimer.Ago() >= 1.0f)  // update stats every 1 sec.
   {
-    float fActualTime = g_LastCheckTimer.GetDeltaTime();
+    float actual_time = g_LastCheckTimer.GetDeltaTime();
     g_iNumChecksSinceLastReset++;
-    g_iFPS = std::lrint(g_iFramesRenderedSinceLastCheck / fActualTime);
+    g_iFPS = std::lrint(g_iFramesRenderedSinceLastCheck / actual_time);
     g_iCFPS = g_iFramesRenderedSinceLastReset / g_iNumChecksSinceLastReset;
-    g_iCFPS = std::lrint(g_iCFPS / fActualTime);
+    g_iCFPS = std::lrint(g_iCFPS / actual_time);
     g_iVPF = g_iVertsRenderedSinceLastCheck / g_iFramesRenderedSinceLastCheck;
     g_iFramesRenderedSinceLastCheck = g_iVertsRenderedSinceLastCheck = 0;
     if (LOG_FPS) {
-      std::string sStats = GetStats();
-      Replace(sStats, "\n", ", ");
-      LOG->Trace("%s", sStats.c_str());
+      std::string stats = GetStats();
+      Replace(stats, "\n", ", ");
+      LOG->Trace("%s", stats.c_str());
     }
   }
 }
@@ -191,20 +190,18 @@ bool RageDisplay::BeginFrame() {
 
 void RageDisplay::EndFrame() { ProcessStatsOnFlip(); }
 
-void RageDisplay::BeginConcurrentRendering() { this->SetDefaultRenderStates(); }
-
-void RageDisplay::StatsAddVerts(int iNumVertsRendered) {
-  g_iVertsRenderedSinceLastCheck += iNumVertsRendered;
+void RageDisplay::StatsAddVerts(int num_verts_rendered) {
+  g_iVertsRenderedSinceLastCheck += num_verts_rendered;
 }
 
 /* Draw a line as a quad.  GL_LINES with SmoothLines off can draw line
  * ends at odd angles--they're forced to axis-alignment regardless of the
  * angle of the line. */
 void RageDisplay::DrawPolyLine(
-    const RageSpriteVertex& p1, const RageSpriteVertex& p2, float LineWidth) {
+    const RageSpriteVertex& p1, const RageSpriteVertex& p2, float line_width) {
   // soh cah toa strikes strikes again!
-  float opp = p2.p.x - p1.p.x;
-  float adj = p2.p.y - p1.p.y;
+  float opp = p2.p_.x_ - p1.p_.x_;
+  float adj = p2.p_.y_ - p1.p_.y_;
   float hyp = std::pow(opp * opp + adj * adj, 0.5f);
 
   float lsin = opp / hyp;
@@ -215,35 +212,35 @@ void RageDisplay::DrawPolyLine(
   v[0] = v[1] = p1;
   v[2] = v[3] = p2;
 
-  float ydist = lsin * LineWidth / 2;
-  float xdist = lcos * LineWidth / 2;
+  float ydist = lsin * line_width / 2;
+  float xdist = lcos * line_width / 2;
 
-  v[0].p.x += xdist;
-  v[0].p.y -= ydist;
-  v[1].p.x -= xdist;
-  v[1].p.y += ydist;
-  v[2].p.x -= xdist;
-  v[2].p.y += ydist;
-  v[3].p.x += xdist;
-  v[3].p.y -= ydist;
+  v[0].p_.x_ += xdist;
+  v[0].p_.y_ -= ydist;
+  v[1].p_.x_ -= xdist;
+  v[1].p_.y_ += ydist;
+  v[2].p_.x_ -= xdist;
+  v[2].p_.y_ += ydist;
+  v[3].p_.x_ += xdist;
+  v[3].p_.y_ -= ydist;
 
   this->DrawQuad(v);
 }
 
 void RageDisplay::DrawLineStripInternal(
-    const RageSpriteVertex v[], int iNumVerts, float LineWidth) {
-  ASSERT(iNumVerts >= 2);
+    const RageSpriteVertex v[], int num_verts, float line_width) {
+  ASSERT(num_verts >= 2);
 
   /* Draw a line strip with rounded corners using polys. This is used on
    * cards that have strange allergic reactions to antialiased points and
    * lines. */
-  for (int i = 0; i < iNumVerts - 1; ++i) {
-    DrawPolyLine(v[i], v[i + 1], LineWidth);
+  for (int i = 0; i < num_verts - 1; ++i) {
+    DrawPolyLine(v[i], v[i + 1], line_width);
   }
 
   // Join the lines with circles so we get rounded corners.
-  for (int i = 0; i < iNumVerts; ++i) {
-    DrawCircle(v[i], LineWidth / 2);
+  for (int i = 0; i < num_verts; ++i) {
+    DrawCircle(v[i], line_width / 2);
   }
 }
 
@@ -253,12 +250,12 @@ void RageDisplay::DrawCircleInternal(const RageSpriteVertex& p, float radius) {
   v[0] = p;
 
   for (int i = 0; i < subdivisions + 1; ++i) {
-    const float fRotation = float(i) / subdivisions * 2 * PI;
-    const float fX = std::cos(fRotation) * radius;
-    const float fY = -std::sin(fRotation) * radius;
+    const float rotation = float(i) / subdivisions * 2 * PI;
+    const float x = std::cos(rotation) * radius;
+    const float y = -std::sin(rotation) * radius;
     v[1 + i] = v[0];
-    v[1 + i].p.x += fX;
-    v[1 + i].p.y += fY;
+    v[1 + i].p_.x_ += x;
+    v[1 + i].p_.y_ += y;
   }
 
   this->DrawFan(v, subdivisions + 2);
@@ -278,79 +275,50 @@ void RageDisplay::SetDefaultRenderStates() {
 
 // Matrix stuff
 class MatrixStack {
-  std::vector<RageMatrix> stack;
+  std::vector<RageMatrix> stack_;
 
  public:
-  MatrixStack() : stack() {
-    stack.resize(1);
+  MatrixStack() : stack_() {
+    stack_.resize(1);
     LoadIdentity();
   }
 
   // Pops the top of the stack.
   void Pop() {
-    stack.pop_back();
-    ASSERT(stack.size() > 0);  // underflow
+    stack_.pop_back();
+    ASSERT(stack_.size() > 0);  // underflow
   }
 
   // Pushes the stack by one, duplicating the current matrix.
   void Push() {
-    stack.push_back(stack.back());
-    ASSERT(stack.size() < 100);  // overflow
+    stack_.push_back(stack_.back());
+    ASSERT(stack_.size() < 100);  // overflow
   }
 
   // Loads identity in the current matrix.
-  void LoadIdentity() { RageMatrixIdentity(&stack.back()); }
+  void LoadIdentity() { RageMatrixIdentity(&stack_.back()); }
 
   // Loads the given matrix into the current matrix
-  void LoadMatrix(const RageMatrix& m) { stack.back() = m; }
+  void LoadMatrix(const RageMatrix& m) { stack_.back() = m; }
 
   // Right-Multiplies the given matrix to the current matrix.
   // (transformation is about the current world origin)
   void MultMatrix(const RageMatrix& m) {
-    RageMatrixMultiply(&stack.back(), &m, &stack.back());
+    RageMatrixMultiply(&stack_.back(), &m, &stack_.back());
   }
 
   // Left-Multiplies the given matrix to the current matrix
   // (transformation is about the local origin of the object)
   void MultMatrixLocal(const RageMatrix& m) {
-    RageMatrixMultiply(&stack.back(), &stack.back(), &m);
-  }
-
-  // Right multiply the current matrix with the computed rotation
-  // matrix, counterclockwise about the given axis with the given angle.
-  // (rotation is about the current world origin)
-  void RotateX(float degrees) {
-    RageMatrix m;
-    RageMatrixRotationX(&m, degrees);
-    MultMatrix(m);
-  }
-  void RotateY(float degrees) {
-    RageMatrix m;
-    RageMatrixRotationY(&m, degrees);
-    MultMatrix(m);
-  }
-  void RotateZ(float degrees) {
-    RageMatrix m;
-    RageMatrixRotationZ(&m, degrees);
-    MultMatrix(m);
+    RageMatrixMultiply(&stack_.back(), &stack_.back(), &m);
   }
 
   // Left multiply the current matrix with the computed rotation
   // matrix. All angles are counterclockwise. (rotation is about the
   // local origin of the object)
-  void RotateXLocal(float degrees) {
-    RageMatrix m;
-    RageMatrixRotationX(&m, degrees);
-    MultMatrixLocal(m);
-  }
   void RotateYLocal(float degrees) {
     RageMatrix m;
     RageMatrixRotationY(&m, degrees);
-    MultMatrixLocal(m);
-  }
-  void RotateZLocal(float degrees) {
-    RageMatrix m;
-    RageMatrixRotationZ(&m, degrees);
     MultMatrixLocal(m);
   }
 
@@ -386,21 +354,20 @@ class MatrixStack {
     MultMatrixLocal(m);
   }
 
-  void SkewX(float fAmount) {
+  void SkewX(float amount) {
     RageMatrix m;
-    RageMatrixSkewX(&m, fAmount);
+    RageMatrixSkewX(&m, amount);
     MultMatrixLocal(m);
   }
 
-  void SkewY(float fAmount) {
+  void SkewY(float amount) {
     RageMatrix m;
-    RageMatrixSkewY(&m, fAmount);
+    RageMatrixSkewY(&m, amount);
     MultMatrixLocal(m);
   }
 
   // Obtain the current matrix at the top of the stack
-  const RageMatrix* GetTop() const { return &stack.back(); }
-  void SetTop(const RageMatrix& m) { stack.back() = m; }
+  const RageMatrix* GetTop() const { return &stack_.back(); }
 };
 
 static RageMatrix g_CenteringMatrix;
@@ -455,10 +422,6 @@ void RageDisplay::PushMatrix() { g_WorldStack.Push(); }
 
 void RageDisplay::PopMatrix() { g_WorldStack.Pop(); }
 
-void RageDisplay::Translate(float x, float y, float z) {
-  g_WorldStack.TranslateLocal(x, y, z);
-}
-
 void RageDisplay::TranslateWorld(float x, float y, float z) {
   g_WorldStack.Translate(x, y, z);
 }
@@ -467,15 +430,9 @@ void RageDisplay::Scale(float x, float y, float z) {
   g_WorldStack.ScaleLocal(x, y, z);
 }
 
-void RageDisplay::RotateX(float deg) { g_WorldStack.RotateXLocal(deg); }
+void RageDisplay::SkewX(float amount) { g_WorldStack.SkewX(amount); }
 
-void RageDisplay::RotateY(float deg) { g_WorldStack.RotateYLocal(deg); }
-
-void RageDisplay::RotateZ(float deg) { g_WorldStack.RotateZLocal(deg); }
-
-void RageDisplay::SkewX(float fAmount) { g_WorldStack.SkewX(fAmount); }
-
-void RageDisplay::SkewY(float fAmount) { g_WorldStack.SkewY(fAmount); }
+void RageDisplay::SkewY(float amount) { g_WorldStack.SkewY(amount); }
 
 void RageDisplay::PostMultMatrix(const RageMatrix& m) {
   g_WorldStack.MultMatrix(m);
@@ -496,38 +453,38 @@ void RageDisplay::TextureTranslate(float x, float y) {
 }
 
 void RageDisplay::LoadMenuPerspective(
-    float fovDegrees, float fWidth, float fHeight, float fVanishPointX,
-    float fVanishPointY) {
+    float fov_degrees, float width, float height, float vanish_point_x,
+    float vanish_point_y) {
   // fovDegrees == 0 gives ortho projection.
-  if (fovDegrees == 0) {
-    float left = 0, right = fWidth, bottom = fHeight, top = 0;
+  if (fov_degrees == 0) {
+    float left = 0, right = width, bottom = height, top = 0;
     g_ProjectionStack.LoadMatrix(
         GetOrthoMatrix(left, right, bottom, top, -1000, +1000));
     g_ViewStack.LoadIdentity();
   } else {
-    rage_clamp(fovDegrees, 0.1f, 179.9f);
-    float fovRadians = fovDegrees / 180.f * PI;
-    float theta = fovRadians / 2;
-    float fDistCameraFromImage = fWidth / 2 / std::tan(theta);
+    rage_clamp(fov_degrees, 0.1f, 179.9f);
+    float fov_radians = fov_degrees / 180.f * PI;
+    float theta = fov_radians / 2;
+    float dist_camera_from_image = width / 2 / std::tan(theta);
 
-    fVanishPointX = SCALE(fVanishPointX, 0, fWidth, fWidth, 0);
-    fVanishPointY = SCALE(fVanishPointY, 0, fHeight, fHeight, 0);
+    vanish_point_x = SCALE(vanish_point_x, 0, width, width, 0);
+    vanish_point_y = SCALE(vanish_point_y, 0, height, height, 0);
 
-    fVanishPointX -= fWidth / 2;
-    fVanishPointY -= fHeight / 2;
+    vanish_point_x -= width / 2;
+    vanish_point_y -= height / 2;
 
     // It's the caller's responsibility to push first.
     g_ProjectionStack.LoadMatrix(GetFrustumMatrix(
-        (fVanishPointX - fWidth / 2) / fDistCameraFromImage,
-        (fVanishPointX + fWidth / 2) / fDistCameraFromImage,
-        (fVanishPointY + fHeight / 2) / fDistCameraFromImage,
-        (fVanishPointY - fHeight / 2) / fDistCameraFromImage, 1,
-        fDistCameraFromImage + 1000));
+        (vanish_point_x - width / 2) / dist_camera_from_image,
+        (vanish_point_x + width / 2) / dist_camera_from_image,
+        (vanish_point_y + height / 2) / dist_camera_from_image,
+        (vanish_point_y - height / 2) / dist_camera_from_image, 1,
+        dist_camera_from_image + 1000));
 
     g_ViewStack.LoadMatrix(RageLookAt(
-        -fVanishPointX + fWidth / 2, -fVanishPointY + fHeight / 2,
-        fDistCameraFromImage, -fVanishPointX + fWidth / 2,
-        -fVanishPointY + fHeight / 2, 0, 0.0f, 1.0f, 0.0f));
+        -vanish_point_x + width / 2, -vanish_point_y + height / 2,
+        dist_camera_from_image, -vanish_point_x + width / 2,
+        -vanish_point_y + height / 2, 0, 0.0f, 1.0f, 0.0f));
   }
 }
 
@@ -544,26 +501,26 @@ void RageDisplay::CameraPopMatrix() {
 /* gluLookAt. The result is pre-multiplied to the matrix (M = L * M) instead of
  * post-multiplied. */
 void RageDisplay::LoadLookAt(
-    float fFOV, const RageVector3& Eye, const RageVector3& At,
-    const RageVector3& Up) {
-  float fAspect = GetActualVideoModeParams().fDisplayAspectRatio;
-  g_ProjectionStack.LoadMatrix(GetPerspectiveMatrix(fFOV, fAspect, 1, 1000));
+    float fov, const RageVector3& eye, const RageVector3& at,
+    const RageVector3& up) {
+  float aspect = GetActualVideoModeParams().display_aspect_ratio_;
+  g_ProjectionStack.LoadMatrix(GetPerspectiveMatrix(fov, aspect, 1, 1000));
 
   // Flip the Y coordinate, so positive numbers go down.
   g_ProjectionStack.Scale(1, -1, 1);
 
-  g_ViewStack.LoadMatrix(
-      RageLookAt(Eye.x, Eye.y, Eye.z, At.x, At.y, At.z, Up.x, Up.y, Up.z));
+  g_ViewStack.LoadMatrix(RageLookAt(
+      eye.x_, eye.y_, eye.z_, at.x_, at.y_, at.z_, up.x_, up.y_, up.z_));
 }
 
 RageMatrix RageDisplay::GetPerspectiveMatrix(
-    float fovy, float aspect, float zNear, float zFar) {
-  float ymax = zNear * std::tan(fovy * PI / 360.0f);
+    float fovy, float aspect, float z_near, float z_far) {
+  float ymax = z_near * std::tan(fovy * PI / 360.0f);
   float ymin = -ymax;
   float xmin = ymin * aspect;
   float xmax = ymax * aspect;
 
-  return GetFrustumMatrix(xmin, xmax, ymin, ymax, zNear, zFar);
+  return GetFrustumMatrix(xmin, xmax, ymin, ymax, z_near, z_far);
 }
 
 RageSurface* RageDisplay::CreateSurfaceFromPixfmt(
@@ -571,28 +528,28 @@ RageSurface* RageDisplay::CreateSurfaceFromPixfmt(
   const RagePixelFormatDesc* tpf = GetPixelFormatDesc(pixfmt);
 
   RageSurface* surf = CreateSurfaceFrom(
-      width, height, tpf->bpp, tpf->masks[0], tpf->masks[1], tpf->masks[2],
-      tpf->masks[3], (uint8_t*)pixels, pitch);
+      width, height, tpf->bpp_, tpf->masks_[0], tpf->masks_[1], tpf->masks_[2],
+      tpf->masks_[3], (uint8_t*)pixels, pitch);
 
   return surf;
 }
 
 RagePixelFormat RageDisplay::FindPixelFormat(
-    int iBPP, unsigned iRmask, unsigned iGmask, unsigned iBmask,
-    unsigned iAmask, bool bRealtime) {
-  RagePixelFormatDesc tmp = {iBPP, {iRmask, iGmask, iBmask, iAmask}};
+    int bpp, unsigned rmask, unsigned gmask, unsigned bmask, unsigned amask,
+    bool realtime) {
+  RagePixelFormatDesc tmp = {bpp, {rmask, gmask, bmask, amask}};
 
-  FOREACH_ENUM(RagePixelFormat, iPixFmt) {
+  FOREACH_ENUM(RagePixelFormat, pix_fmt) {
     const RagePixelFormatDesc* pf =
-        GetPixelFormatDesc(RagePixelFormat(iPixFmt));
-    if (!SupportsTextureFormat(RagePixelFormat(iPixFmt), bRealtime)) {
+        GetPixelFormatDesc(RagePixelFormat(pix_fmt));
+    if (!SupportsTextureFormat(RagePixelFormat(pix_fmt), realtime)) {
       continue;
     }
 
     if (memcmp(pf, &tmp, sizeof(tmp))) {
       continue;
     }
-    return iPixFmt;
+    return pix_fmt;
   }
 
   return RagePixelFormat_Invalid;
@@ -612,13 +569,13 @@ RageMatrix RageDisplay::GetOrthoMatrix(
 RageMatrix RageDisplay::GetFrustumMatrix(
     float l, float r, float b, float t, float zn, float zf) {
   // glFrustum
-  float A = (r + l) / (r - l);
+  float a = (r + l) / (r - l);
   float B = (t + b) / (t - b);
-  float C = -1 * (zf + zn) / (zf - zn);
-  float D = -1 * (2 * zf * zn) / (zf - zn);
+  float c = -1 * (zf + zn) / (zf - zn);
+  float d = -1 * (2 * zf * zn) / (zf - zn);
   RageMatrix m(
-      2 * zn / (r - l), 0, 0, 0, 0, 2 * zn / (t - b), 0, 0, A, B, C, -1, 0, 0,
-      D, 0);
+      2 * zn / (r - l), 0, 0, 0, 0, 2 * zn / (t - b), 0, 0, a, B, c, -1, 0, 0,
+      d, 0);
   return m;
 }
 
@@ -639,43 +596,43 @@ void RageDisplay::CenteringPopMatrix() {
 }
 
 void RageDisplay::ChangeCentering(
-    int iTranslateX, int iTranslateY, int iAddWidth, int iAddHeight) {
+    int translate_x, int translate_y, int add_width, int add_height) {
   g_CenteringStack.back() =
-      Centering(iTranslateX, iTranslateY, iAddWidth, iAddHeight);
+      Centering(translate_x, translate_y, add_width, add_height);
 
   UpdateCentering();
 }
 
 RageMatrix RageDisplay::GetCenteringMatrix(
-    float fTranslateX, float fTranslateY, float fAddWidth,
-    float fAddHeight) const {
+    float translate_x, float translate_y, float add_width,
+    float add_height) const {
   // in screen space, left edge = -1, right edge = 1, bottom edge = -1. top edge
   // = 1
-  float fWidth = (float)GetActualVideoModeParams().windowWidth;
-  float fHeight = (float)GetActualVideoModeParams().windowHeight;
-  float fPercentShiftX = SCALE(fTranslateX, 0, fWidth, 0, +2.0f);
-  float fPercentShiftY = SCALE(fTranslateY, 0, fHeight, 0, -2.0f);
-  float fPercentScaleX = SCALE(fAddWidth, 0, fWidth, 1.0f, 2.0f);
-  float fPercentScaleY = SCALE(fAddHeight, 0, fHeight, 1.0f, 2.0f);
+  float width = (float)GetActualVideoModeParams().window_width_;
+  float height = (float)GetActualVideoModeParams().window_height_;
+  float percent_shift_x = SCALE(translate_x, 0, width, 0, +2.0f);
+  float percent_shift_y = SCALE(translate_y, 0, height, 0, -2.0f);
+  float percent_scale_x = SCALE(add_width, 0, width, 1.0f, 2.0f);
+  float percent_scale_y = SCALE(add_height, 0, height, 1.0f, 2.0f);
 
   RageMatrix m1;
   RageMatrix m2;
-  RageMatrixTranslation(&m1, fPercentShiftX, fPercentShiftY, 0);
-  RageMatrixScaling(&m2, fPercentScaleX, fPercentScaleY, 1);
-  RageMatrix mOut;
-  RageMatrixMultiply(&mOut, &m1, &m2);
-  return mOut;
+  RageMatrixTranslation(&m1, percent_shift_x, percent_shift_y, 0);
+  RageMatrixScaling(&m2, percent_scale_x, percent_scale_y, 1);
+  RageMatrix out;
+  RageMatrixMultiply(&out, &m1, &m2);
+  return out;
 }
 
 void RageDisplay::UpdateCentering() {
   const Centering& p = g_CenteringStack.back();
   g_CenteringMatrix = GetCenteringMatrix(
-      (float)p.m_iTranslateX, (float)p.m_iTranslateY, (float)p.m_iAddWidth,
-      (float)p.m_iAddHeight);
+      (float)p.translate_x_, (float)p.translate_y_, (float)p.add_width_,
+      (float)p.add_height_);
 }
 
 bool RageDisplay::SaveScreenshot(
-    const std::string& sPath, GraphicsFileFormat format) {
+    const std::string& path, GraphicsFileFormat format) {
   RageSurface* surface = this->CreateScreenshot();
 
   if (nullptr == surface) {
@@ -688,122 +645,122 @@ bool RageDisplay::SaveScreenshot(
    * to output screenshots in a strange (non-1) sample aspect ratio. */
   if (format != SAVE_LOSSLESS && format != SAVE_LOSSLESS_SENSIBLE) {
     // Maintain the DAR.
-    ASSERT(GetActualVideoModeParams().fDisplayAspectRatio > 0);
-    int iHeight = 480;
+    ASSERT(GetActualVideoModeParams().display_aspect_ratio_ > 0);
+    int height = 480;
     // This used to be lrint. However, lrint causes odd resolutions like
     // 639x480 (4:3) and 853x480 (16:9). ceil gives correct values. -aj
-    int iWidth =
-        std::ceil(iHeight * GetActualVideoModeParams().fDisplayAspectRatio);
-    RageSurfaceUtils::Zoom(surface, iWidth, iHeight);
+    int width =
+        std::ceil(height * GetActualVideoModeParams().display_aspect_ratio_);
+    RageSurfaceUtils::Zoom(surface, width, height);
   }
 
   RageFile out;
-  if (!out.Open(sPath, RageFile::WRITE)) {
+  if (!out.Open(path, RageFile::WRITE)) {
     LOG->Warn(
-        "SaveScreenshot: Failed to open %s for writing: %s", sPath.c_str(),
+        "SaveScreenshot: Failed to open %s for writing: %s", path.c_str(),
         out.GetError().c_str());
     RageUtil::SafeDelete(surface);
     return false;
   }
 
-  bool bSuccess = false;
-  std::string strError = "";
+  bool success = false;
+  std::string str_error = "";
   switch (format) {
     case SAVE_LOSSLESS:
-      bSuccess = RageSurfaceUtils::SaveBMP(surface, out);
+      success = RageSurfaceUtils::SaveBMP(surface, out);
       break;
     case SAVE_LOSSLESS_SENSIBLE:
-      bSuccess = RageSurfaceUtils::SavePNG(surface, out, strError);
+      success = RageSurfaceUtils::SavePNG(surface, out, str_error);
       break;
     case SAVE_LOSSY_LOW_QUAL:
-      bSuccess = RageSurfaceUtils::SaveJPEG(surface, out, false);
+      success = RageSurfaceUtils::SaveJPEG(surface, out, false);
       break;
     case SAVE_LOSSY_HIGH_QUAL:
-      bSuccess = RageSurfaceUtils::SaveJPEG(surface, out, true);
+      success = RageSurfaceUtils::SaveJPEG(surface, out, true);
       break;
     default:
       LOG->Warn(
           "SaveScreenshot: Invalid graphics file format requested %d", format);
-      bSuccess = false;
+      success = false;
       break;
   }
 
   RageUtil::SafeDelete(surface);
 
-  if (!bSuccess) {
+  if (!success) {
     LOG->Warn(
-        "SaveScreenshot: Failed to save screenshot to %s: %s", sPath.c_str(),
+        "SaveScreenshot: Failed to save screenshot to %s: %s", path.c_str(),
         out.GetError().c_str());
   }
 
-  return bSuccess;
+  return success;
 }
 
-void RageDisplay::DrawQuads(const RageSpriteVertex v[], int iNumVerts) {
-  ASSERT((iNumVerts % 4) == 0);
+void RageDisplay::DrawQuads(const RageSpriteVertex v[], int num_verts) {
+  ASSERT((num_verts % 4) == 0);
 
-  if (!iNumVerts) {
+  if (!num_verts) {
     return;
   }
 
-  this->DrawQuadsInternal(v, iNumVerts);
+  this->DrawQuadsInternal(v, num_verts);
 
-  StatsAddVerts(iNumVerts);
+  StatsAddVerts(num_verts);
 }
 
-void RageDisplay::DrawQuadStrip(const RageSpriteVertex v[], int iNumVerts) {
-  ASSERT((iNumVerts % 2) == 0);
+void RageDisplay::DrawQuadStrip(const RageSpriteVertex v[], int num_verts) {
+  ASSERT((num_verts % 2) == 0);
 
-  if (iNumVerts < 4) {
+  if (num_verts < 4) {
     return;
   }
 
-  this->DrawQuadStripInternal(v, iNumVerts);
+  this->DrawQuadStripInternal(v, num_verts);
 
-  StatsAddVerts(iNumVerts);
+  StatsAddVerts(num_verts);
 }
 
-void RageDisplay::DrawFan(const RageSpriteVertex v[], int iNumVerts) {
-  ASSERT(iNumVerts >= 3);
+void RageDisplay::DrawFan(const RageSpriteVertex v[], int num_verts) {
+  ASSERT(num_verts >= 3);
 
-  this->DrawFanInternal(v, iNumVerts);
+  this->DrawFanInternal(v, num_verts);
 
-  StatsAddVerts(iNumVerts);
+  StatsAddVerts(num_verts);
 }
 
-void RageDisplay::DrawStrip(const RageSpriteVertex v[], int iNumVerts) {
-  ASSERT(iNumVerts >= 3);
+void RageDisplay::DrawStrip(const RageSpriteVertex v[], int num_verts) {
+  ASSERT(num_verts >= 3);
 
-  this->DrawStripInternal(v, iNumVerts);
+  this->DrawStripInternal(v, num_verts);
 
-  StatsAddVerts(iNumVerts);
+  StatsAddVerts(num_verts);
 }
 
-void RageDisplay::DrawTriangles(const RageSpriteVertex v[], int iNumVerts) {
-  if (iNumVerts == 0) {
+void RageDisplay::DrawTriangles(const RageSpriteVertex v[], int num_verts) {
+  if (num_verts == 0) {
     return;
   }
 
-  ASSERT(iNumVerts >= 3);
+  ASSERT(num_verts >= 3);
 
-  this->DrawTrianglesInternal(v, iNumVerts);
+  this->DrawTrianglesInternal(v, num_verts);
 
-  StatsAddVerts(iNumVerts);
+  StatsAddVerts(num_verts);
 }
 
 void RageDisplay::DrawCompiledGeometry(
-    const RageCompiledGeometry* p, int iMeshIndex,
-    const std::vector<msMesh>& vMeshes) {
-  this->DrawCompiledGeometryInternal(p, iMeshIndex);
+    const RageCompiledGeometry* p, int mesh_index,
+    const std::vector<msMesh>& meshes) {
+  this->DrawCompiledGeometryInternal(p, mesh_index);
 
-  StatsAddVerts(vMeshes[iMeshIndex].Triangles.size());
+  StatsAddVerts(meshes[mesh_index].triangles_.size());
 }
 
 void RageDisplay::DrawLineStrip(
-    const RageSpriteVertex v[], int iNumVerts, float LineWidth) {
-  ASSERT(iNumVerts >= 2);
+    const RageSpriteVertex v[], int num_verts, float line_width) {
+  ASSERT(num_verts >= 2);
 
-  this->DrawLineStripInternal(v, iNumVerts, LineWidth);
+  this->DrawLineStripInternal(v, num_verts, line_width);
 }
 
 /*
@@ -819,100 +776,100 @@ void RageDisplay::DrawLineStrip(
  */
 
 void RageDisplay::DrawSymmetricQuadStrip(
-    const RageSpriteVertex v[], int iNumVerts) {
-  ASSERT(iNumVerts >= 3);
+    const RageSpriteVertex v[], int num_verts) {
+  ASSERT(num_verts >= 3);
 
-  if (iNumVerts < 6) {
+  if (num_verts < 6) {
     return;
   }
 
-  this->DrawSymmetricQuadStripInternal(v, iNumVerts);
+  this->DrawSymmetricQuadStripInternal(v, num_verts);
 
-  StatsAddVerts(iNumVerts);
+  StatsAddVerts(num_verts);
 }
 
 void RageDisplay::DrawCircle(const RageSpriteVertex& v, float radius) {
   this->DrawCircleInternal(v, radius);
 }
 
-void RageDisplay::FrameLimitBeforeVsync(int iFPS) {
-  ASSERT(iFPS != 0);
+int GetFrameLimitIntervalAsMicroseconds(
+    const ActualVideoModeParams& vm) noexcept {
+  const bool no_valid_frame_timing_history_or_vsync =
+      !vm.vsync_ && vm.rate_ > 0 && g_fFrameLimitPercent.Get() > 0.0f &&
+      !g_LastFrameEndedAt.IsZero();
 
-  int iDelayMicroseconds = 0;
-  if (g_fFrameLimitPercent.Get() > 0.0f && !g_LastFrameEndedAt.IsZero()) {
-    float fFrameTime = g_LastFrameEndedAt.GetDeltaTime();
-    float fExpectedTime = 1.0f / iFPS;
+  int delay_microseconds = 0;
+  if (no_valid_frame_timing_history_or_vsync) {
+    float frame_time = g_LastFrameEndedAt.GetDeltaTime();
+    float expected_time = 1.0f / vm.rate_;
 
     /* This is typically used to turn some of the delay that would normally
      * be waiting for vsync and turn it into a usleep, to make sure we give
      * up the CPU.  If we overshoot the sleep, then we'll miss the vsync,
      * so allow tweaking the amount of time we expect a frame to take.
      * Frame limiting is disabled by setting this to 0. */
-    fExpectedTime *= g_fFrameLimitPercent.Get();
-    float fExtraTime = fExpectedTime - fFrameTime;
+    expected_time *= g_fFrameLimitPercent.Get();
+    float extra_time = expected_time - frame_time;
 
-    iDelayMicroseconds = int(fExtraTime * 1000000);
+    delay_microseconds = int(extra_time * 1000000);
   }
 
   if (!HOOKS->AppHasFocus()) {
-    iDelayMicroseconds = std::max(
-        iDelayMicroseconds,
+    delay_microseconds = std::max(
+        delay_microseconds,
         10000);  // give some time to other processes and threads
   }
 
-  if (iDelayMicroseconds > 0) {
-    usleep(iDelayMicroseconds);
+  return delay_microseconds;
+}
+
+void RageDisplay::FrameLimitBeforeVsync() {
+  const int delay_microseconds =
+      GetFrameLimitIntervalAsMicroseconds(GetActualVideoModeParams());
+  if (delay_microseconds > 0) {
+    usleep(delay_microseconds);
   }
 }
 
-void RageDisplay::FrameLimitAfterVsync() {
-  if (g_fFrameLimitPercent.Get() == 0.0f) {
-    return;
-  }
+void RageDisplay::FrameLimitAfterVsync() { g_LastFrameEndedAt.Touch(); }
 
-  g_LastFrameEndedAt.Touch();
-}
+RageCompiledGeometry::~RageCompiledGeometry() {}
 
-RageCompiledGeometry::~RageCompiledGeometry() { m_bNeedsNormals = false; }
+void RageCompiledGeometry::Set(const std::vector<msMesh>& meshes) {
+  size_t total_verts = 0;
+  size_t total_triangles = 0;
 
-void RageCompiledGeometry::Set(
-    const std::vector<msMesh>& vMeshes, bool bNeedsNormals) {
-  m_bNeedsNormals = bNeedsNormals;
+  any_needs_texture_matrix_scale_ = false;
 
-  size_t totalVerts = 0;
-  size_t totalTriangles = 0;
+  mesh_info_.resize(meshes.size());
+  for (unsigned i = 0; i < meshes.size(); i++) {
+    const msMesh& mesh = meshes[i];
+    const std::vector<RageModelVertex>& vertices = mesh.vertices_;
+    const std::vector<msTriangle>& triangles = mesh.triangles_;
 
-  m_bAnyNeedsTextureMatrixScale = false;
+    MeshInfo& mesh_info = mesh_info_[i];
+    mesh_info.needs_texture_matrix_scale_ = false;
 
-  m_vMeshInfo.resize(vMeshes.size());
-  for (unsigned i = 0; i < vMeshes.size(); i++) {
-    const msMesh& mesh = vMeshes[i];
-    const std::vector<RageModelVertex>& Vertices = mesh.Vertices;
-    const std::vector<msTriangle>& Triangles = mesh.Triangles;
+    mesh_info.vertex_start_ = total_verts;
+    mesh_info.vertex_count_ = vertices.size();
+    mesh_info.triangle_start_ = total_triangles;
+    mesh_info.triangle_count_ = triangles.size();
 
-    MeshInfo& meshInfo = m_vMeshInfo[i];
-    meshInfo.m_bNeedsTextureMatrixScale = false;
+    total_verts += vertices.size();
+    total_triangles += triangles.size();
 
-    meshInfo.iVertexStart = totalVerts;
-    meshInfo.iVertexCount = Vertices.size();
-    meshInfo.iTriangleStart = totalTriangles;
-    meshInfo.iTriangleCount = Triangles.size();
-
-    totalVerts += Vertices.size();
-    totalTriangles += Triangles.size();
-
-    for (unsigned j = 0; j < Vertices.size(); ++j) {
-      if (Vertices[j].TextureMatrixScale.x != 1.0f ||
-          Vertices[j].TextureMatrixScale.y != 1.0f) {
-        meshInfo.m_bNeedsTextureMatrixScale = true;
-        m_bAnyNeedsTextureMatrixScale = true;
+    for (unsigned j = 0; j < vertices.size(); ++j) {
+      if (vertices[j].texture_matrix_scale_.x_ != 1.0f ||
+          vertices[j].texture_matrix_scale_.y_ != 1.0f) {
+        mesh_info.needs_texture_matrix_scale_ = true;
+        any_needs_texture_matrix_scale_ = true;
       }
     }
   }
 
-  this->Allocate(vMeshes);
+  this->Allocate(meshes);
 
-  Change(vMeshes);
+  Change(meshes);
 }
 
 // lua start
@@ -931,13 +888,13 @@ class LunaRageDisplay : public Luna<RageDisplay> {
  public:
   static int GetDisplayWidth(T* p, lua_State* L) {
     VideoModeParams params = p->GetActualVideoModeParams();
-    LuaHelpers::Push(L, params.width);
+    LuaHelpers::Push(L, params.width_);
     return 1;
   }
 
   static int GetDisplayHeight(T* p, lua_State* L) {
     VideoModeParams params = p->GetActualVideoModeParams();
-    LuaHelpers::Push(L, params.height);
+    LuaHelpers::Push(L, params.height_);
     return 1;
   }
 

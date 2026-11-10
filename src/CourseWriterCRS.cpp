@@ -10,7 +10,6 @@
 #include "GameConstantsAndTypes.h"
 #include "RadarValues.h"
 #include "RageFile.h"
-#include "RageFileDriverMemory.h"
 #include "RageLog.h"
 #include "RageUtil.h"
 #include "Song.h"
@@ -24,96 +23,89 @@ extern const char* g_CRSDifficultyNames[];  // in CourseLoaderCRS
  * @param iVal the course difficulty.
  * @return the string.
  */
-static std::string DifficultyToCRSString(CourseDifficulty iVal) {
-  return g_CRSDifficultyNames[iVal];
+static std::string DifficultyToCRSString(CourseDifficulty val) {
+  return g_CRSDifficultyNames[val];
 }
 
 bool CourseWriterCRS::Write(
-    const Course& course, const std::string& sPath, bool bSavingCache) {
+    const Course& course, const std::string& path, bool saving_cache) {
   RageFile f;
-  if (!f.Open(sPath, RageFile::WRITE)) {
+  if (!f.Open(path, RageFile::WRITE)) {
     LOG->UserLog(
-        "Course file", sPath, "couldn't be written: %s", f.GetError().c_str());
+        "Course file", path, "couldn't be written: %s", f.GetError().c_str());
     return false;
   }
 
-  return CourseWriterCRS::Write(course, f, bSavingCache);
-}
-
-void CourseWriterCRS::GetEditFileContents(
-    const Course* pCourse, std::string& sOut) {
-  RageFileObjMem mem;
-  CourseWriterCRS::Write(*pCourse, mem, true);
-  sOut = mem.GetString();
+  return CourseWriterCRS::Write(course, f, saving_cache);
 }
 
 bool CourseWriterCRS::Write(
-    const Course& course, RageFileBasic& f, bool bSavingCache) {
-  ASSERT(!course.m_bIsAutogen);
+    const Course& course, RageFileBasic& f, bool saving_cache) {
+  ASSERT(!course.is_autogen_);
 
-  f.PutLine(ssprintf("#COURSE:%s;", course.m_sMainTitle.c_str()));
-  if (course.m_sMainTitleTranslit != "") {
+  f.PutLine(ssprintf("#COURSE:%s;", course.main_title_.c_str()));
+  if (course.main_title_translit_ != "") {
     f.PutLine(
-        ssprintf("#COURSETRANSLIT:%s;", course.m_sMainTitleTranslit.c_str()));
+        ssprintf("#COURSETRANSLIT:%s;", course.main_title_translit_.c_str()));
   }
-  if (course.m_sScripter != "") {
-    f.PutLine(ssprintf("#SCRIPTER:%s;", course.m_sScripter.c_str()));
+  if (course.scripter_ != "") {
+    f.PutLine(ssprintf("#SCRIPTER:%s;", course.scripter_.c_str()));
   }
-  if (course.m_sDescription != "") {
-    f.PutLine(ssprintf("#DESCRIPTION:%s;", course.m_sDescription.c_str()));
+  if (course.description_ != "") {
+    f.PutLine(ssprintf("#DESCRIPTION:%s;", course.description_.c_str()));
   }
-  if (course.m_bRepeat) {
+  if (course.repeat_) {
     f.PutLine("#REPEAT:YES;");
   }
-  if (course.m_iLives != -1) {
-    f.PutLine(ssprintf("#LIVES:%i;", course.m_iLives));
+  if (course.lives_ != -1) {
+    f.PutLine(ssprintf("#LIVES:%i;", course.lives_));
   }
-  if (!course.m_sBannerPath.empty()) {
-    f.PutLine(ssprintf("#BANNER:%s;", course.m_sBannerPath.c_str()));
+  if (!course.banner_path_.empty()) {
+    f.PutLine(ssprintf("#BANNER:%s;", course.banner_path_.c_str()));
   }
 
-  if (!course.m_setStyles.empty()) {
-    std::vector<std::string> asStyles;
-    asStyles.insert(
-        asStyles.begin(), course.m_setStyles.begin(), course.m_setStyles.end());
-    f.PutLine(ssprintf("#STYLE:%s;", join(",", asStyles).c_str()));
+  if (!course.set_styles_.empty()) {
+    std::vector<std::string> styles;
+    styles.insert(
+        styles.begin(), course.set_styles_.begin(), course.set_styles_.end());
+    f.PutLine(ssprintf("#STYLE:%s;", join(",", styles).c_str()));
   }
 
   FOREACH_ENUM(CourseDifficulty, cd) {
-    if (course.m_iCustomMeter[cd] == -1) {
+    if (course.custom_meter_[cd] == -1) {
       continue;
     }
     f.PutLine(ssprintf(
         "#METER:%s:%i;", DifficultyToCRSString(cd).c_str(),
-        course.m_iCustomMeter[cd]));
+        course.custom_meter_[cd]));
   }
 
-  if (bSavingCache) {
+  if (saving_cache) {
     f.PutLine("// cache tags:");
 
     Course::RadarCache_t::const_iterator it;
-    for (it = course.m_RadarCache.begin(); it != course.m_RadarCache.end();
+    for (it = course.radar_cache_.begin(); it != course.radar_cache_.end();
          ++it) {
       // #RADAR:type:difficulty:value,value,value...;
       const Course::CacheEntry& entry = it->first;
       StepsType st = entry.first;
       CourseDifficulty cd = entry.second;
 
-      std::vector<std::string> asRadarValues;
+      std::vector<std::string> radar_values;
       const RadarValues& rv = it->second;
       for (int r = 0; r < NUM_RadarCategory; r++) {
-        asRadarValues.push_back(ssprintf("%.3f", rv[r]));
+        radar_values.push_back(ssprintf("%.3f", rv[r]));
       }
-      std::string sLine = ssprintf("#RADAR:%i:%i:", st, cd);
-      sLine += join(",", asRadarValues) + ";";
-      f.PutLine(sLine);
+      std::string line = ssprintf("#RADAR:%i:%i:", st, cd);
+      line += join(",", radar_values) + ";";
+      f.PutLine(line);
     }
     f.PutLine("// end cache tags");
   }
 
-  for (unsigned i = 0; i < course.m_vEntries.size(); i++) {
-    const CourseEntry& entry = course.m_vEntries[i];
-    if (entry.bUseSongSelect) {
+  for (unsigned i = 0; i < course.entries_.size(); i++) {
+    const CourseEntry& entry = course.entries_[i];
+    if (entry.use_song_select_) {
       WriteSongSelectCourseEntry(entry, f);
     } else {
       WriteCourseEntry(entry, f);
@@ -125,17 +117,17 @@ bool CourseWriterCRS::Write(
 
 bool CourseWriterCRS::WriteCourseEntry(
     const CourseEntry& entry, RageFileBasic& f) {
-  for (unsigned j = 0; j < entry.attacks.size(); ++j) {
+  for (unsigned j = 0; j < entry.attacks_.size(); ++j) {
     if (j == 0) {
       f.PutLine("#MODS:");
     }
 
-    const Attack& a = entry.attacks[j];
+    const Attack& a = entry.attacks_[j];
     f.Write(ssprintf(
-        "  TIME=%.2f:LEN=%.2f:MODS=%s", a.fStartSecond, a.fSecsRemaining,
-        a.sModifiers.c_str()));
+        "  TIME=%.2f:LEN=%.2f:MODS=%s", a.start_second_, a.secs_remaining_,
+        a.modifiers_.c_str()));
 
-    if (j + 1 < entry.attacks.size()) {
+    if (j + 1 < entry.attacks_.size()) {
       f.Write(":");
     } else {
       f.Write(";");
@@ -143,72 +135,73 @@ bool CourseWriterCRS::WriteCourseEntry(
     f.PutLine("");
   }
 
-  if (entry.fGainSeconds > 0) {
-    f.PutLine(ssprintf("#GAINSECONDS:%f;", entry.fGainSeconds));
+  if (entry.gain_seconds_ > 0) {
+    f.PutLine(ssprintf("#GAINSECONDS:%f;", entry.gain_seconds_));
   }
 
-  if (entry.songSort == SongSort_MostPlays && entry.iChooseIndex != -1) {
-    f.Write(ssprintf("#SONG:BEST%d", entry.iChooseIndex + 1));
+  if (entry.song_sort_ == SongSort_MostPlays && entry.choose_index_ != -1) {
+    f.Write(ssprintf("#SONG:BEST%d", entry.choose_index_ + 1));
   } else if (
-      entry.songSort == SongSort_FewestPlays && entry.iChooseIndex != -1) {
-    f.Write(ssprintf("#SONG:WORST%d", entry.iChooseIndex + 1));
-  } else if (entry.songSort == SongSort_TopGrades && entry.iChooseIndex != -1) {
-    f.Write(ssprintf("#SONG:GRADEBEST%d", entry.iChooseIndex + 1));
+      entry.song_sort_ == SongSort_FewestPlays && entry.choose_index_ != -1) {
+    f.Write(ssprintf("#SONG:WORST%d", entry.choose_index_ + 1));
   } else if (
-      entry.songSort == SongSort_LowestGrades && entry.iChooseIndex != -1) {
-    f.Write(ssprintf("#SONG:GRADEWORST%d", entry.iChooseIndex + 1));
-  } else if (entry.songID.ToSong()) {
-    Song* pSong = entry.songID.ToSong();
-    const std::string& sSong = Basename(pSong->GetSongDir());
+      entry.song_sort_ == SongSort_TopGrades && entry.choose_index_ != -1) {
+    f.Write(ssprintf("#SONG:GRADEBEST%d", entry.choose_index_ + 1));
+  } else if (
+      entry.song_sort_ == SongSort_LowestGrades && entry.choose_index_ != -1) {
+    f.Write(ssprintf("#SONG:GRADEWORST%d", entry.choose_index_ + 1));
+  } else if (entry.song_id_.ToSong()) {
+    Song* p_song = entry.song_id_.ToSong();
+    const std::string& s_song = Basename(p_song->GetSongDir());
 
     f.Write("#SONG:");
-    if (entry.songCriteria.m_vsGroupNames.size() > 0) {
-      f.Write(entry.songCriteria.m_vsGroupNames[0] + '/');
+    if (entry.song_criteria_.group_names_.size() > 0) {
+      f.Write(entry.song_criteria_.group_names_[0] + '/');
     }
-    f.Write(sSong);
-  } else if (entry.songCriteria.m_vsGroupNames.size() > 0) {
+    f.Write(s_song);
+  } else if (entry.song_criteria_.group_names_.size() > 0) {
     f.Write(
-        ssprintf("#SONG:%s/*", entry.songCriteria.m_vsGroupNames[0].c_str()));
+        ssprintf("#SONG:%s/*", entry.song_criteria_.group_names_[0].c_str()));
   } else {
     f.Write("#SONG:*");
   }
 
   f.Write(":");
-  if (entry.stepsCriteria.m_difficulty != Difficulty_Invalid) {
-    f.Write(DifficultyToString(entry.stepsCriteria.m_difficulty));
+  if (entry.steps_criteria_.difficulty_ != Difficulty_Invalid) {
+    f.Write(DifficultyToString(entry.steps_criteria_.difficulty_));
   } else if (
-      entry.stepsCriteria.m_iLowMeter != -1 &&
-      entry.stepsCriteria.m_iHighMeter != -1) {
+      entry.steps_criteria_.low_meter_ != -1 &&
+      entry.steps_criteria_.high_meter_ != -1) {
     f.Write(ssprintf(
-        "%d..%d", entry.stepsCriteria.m_iLowMeter,
-        entry.stepsCriteria.m_iHighMeter));
+        "%d..%d", entry.steps_criteria_.low_meter_,
+        entry.steps_criteria_.high_meter_));
   }
   f.Write(":");
 
-  std::string sModifiers = entry.sModifiers;
+  std::string modifiers = entry.modifiers_;
 
-  if (entry.bSecret) {
-    if (sModifiers != "") {
-      sModifiers += ",";
+  if (entry.secret_) {
+    if (modifiers != "") {
+      modifiers += ",";
     }
-    sModifiers += entry.bSecret ? "noshowcourse" : "showcourse";
+    modifiers += entry.secret_ ? "noshowcourse" : "showcourse";
   }
 
-  if (entry.bNoDifficult) {
-    if (sModifiers != "") {
-      sModifiers += ",";
+  if (entry.no_difficult_) {
+    if (modifiers != "") {
+      modifiers += ",";
     }
-    sModifiers += "nodifficult";
+    modifiers += "nodifficult";
   }
 
-  if (entry.iGainLives > -1) {
-    if (!sModifiers.empty()) {
-      sModifiers += ',';
+  if (entry.gain_lives_ > -1) {
+    if (!modifiers.empty()) {
+      modifiers += ',';
     }
-    sModifiers += ssprintf("award%d", entry.iGainLives);
+    modifiers += ssprintf("award%d", entry.gain_lives_);
   }
 
-  f.Write(sModifiers);
+  f.Write(modifiers);
 
   f.PutLine(";");
   return true;
@@ -216,17 +209,17 @@ bool CourseWriterCRS::WriteCourseEntry(
 
 bool CourseWriterCRS::WriteSongSelectCourseEntry(
     const CourseEntry& entry, RageFileBasic& f) {
-  for (unsigned j = 0; j < entry.attacks.size(); ++j) {
+  for (unsigned j = 0; j < entry.attacks_.size(); ++j) {
     if (j == 0) {
       f.PutLine("#MODS:");
     }
 
-    const Attack& a = entry.attacks[j];
+    const Attack& a = entry.attacks_[j];
     f.Write(ssprintf(
-        "  TIME=%.2f:LEN=%.2f:MODS=%s", a.fStartSecond, a.fSecsRemaining,
-        a.sModifiers.c_str()));
+        "  TIME=%.2f:LEN=%.2f:MODS=%s", a.start_second_, a.secs_remaining_,
+        a.modifiers_.c_str()));
 
-    if (j + 1 < entry.attacks.size()) {
+    if (j + 1 < entry.attacks_.size()) {
       f.Write(":");
     } else {
       f.Write(";");
@@ -234,92 +227,93 @@ bool CourseWriterCRS::WriteSongSelectCourseEntry(
     f.PutLine("");
   }
 
-  std::vector<std::string> songSelectParams;
+  std::vector<std::string> song_select_params;
 
   // TODO: Re-escape everything
-  if (entry.songCriteria.m_vsSongNames.size() > 0) {
-    std::string songNames = join(
+  if (entry.song_criteria_.song_names_.size() > 0) {
+    std::string song_names = join(
         ",",
         SmEscape(
-            entry.songCriteria.m_vsSongNames, {'\\', ':', ';', '#', ',', '='}));
-    songSelectParams.push_back(ssprintf("TITLE=%s", songNames.c_str()));
+            entry.song_criteria_.song_names_, {'\\', ':', ';', '#', ',', '='}));
+    song_select_params.push_back(ssprintf("TITLE=%s", song_names.c_str()));
   }
-  if (entry.songCriteria.m_vsGroupNames.size() > 0) {
-    std::string groupNames = join(
+  if (entry.song_criteria_.group_names_.size() > 0) {
+    std::string group_names = join(
         ",", SmEscape(
-                 entry.songCriteria.m_vsGroupNames,
+                 entry.song_criteria_.group_names_,
                  {'\\', ':', ';', '#', ',', '='}));
-    songSelectParams.push_back(ssprintf("GROUP=%s", groupNames.c_str()));
+    song_select_params.push_back(ssprintf("GROUP=%s", group_names.c_str()));
   }
-  if (entry.songCriteria.m_vsArtistNames.size() > 0) {
-    std::string artistNames = join(
+  if (entry.song_criteria_.artist_names_.size() > 0) {
+    std::string artist_names = join(
         ",", SmEscape(
-                 entry.songCriteria.m_vsArtistNames,
+                 entry.song_criteria_.artist_names_,
                  {'\\', ':', ';', '#', ',', '='}));
-    songSelectParams.push_back(ssprintf("ARTIST=%s", artistNames.c_str()));
+    song_select_params.push_back(ssprintf("ARTIST=%s", artist_names.c_str()));
   }
-  if (entry.songCriteria.m_bUseSongAllowedList &&
-      entry.songCriteria.m_vsSongGenreAllowedList.size() > 0) {
-    std::string genreNames = join(
+  if (entry.song_criteria_.use_song_allowed_list_ &&
+      entry.song_criteria_.song_genre_allowed_list_.size() > 0) {
+    std::string genre_names = join(
         ",", SmEscape(
-                 entry.songCriteria.m_vsSongGenreAllowedList,
+                 entry.song_criteria_.song_genre_allowed_list_,
                  {'\\', ':', ';', '#', ',', '='}));
-    songSelectParams.push_back(ssprintf("GENRE=%s", genreNames.c_str()));
+    song_select_params.push_back(ssprintf("GENRE=%s", genre_names.c_str()));
   }
-  if (entry.stepsCriteria.m_vDifficulties.size() > 0) {
+  if (entry.steps_criteria_.difficulties_.size() > 0) {
     std::vector<std::string> difficulties;
-    for (unsigned d = 0; d < entry.stepsCriteria.m_vDifficulties.size(); d++) {
-      Difficulty diff = entry.stepsCriteria.m_vDifficulties[d];
+    for (unsigned d = 0; d < entry.steps_criteria_.difficulties_.size(); d++) {
+      Difficulty diff = entry.steps_criteria_.difficulties_[d];
       if (diff != Difficulty_Invalid) {
         difficulties.push_back(DifficultyToString(diff));
       }
     }
-    songSelectParams.push_back("DIFFICULTY=" + join(",", difficulties));
+    song_select_params.push_back("DIFFICULTY=" + join(",", difficulties));
   }
-  if (entry.songSort != SongSort_Randomize && entry.iChooseIndex > -1) {
-    std::string songSort = SongSortToString(entry.songSort);
-    songSelectParams.push_back(
-        ssprintf("SORT=%s,%d", songSort.c_str(), entry.iChooseIndex + 1));
+  if (entry.song_sort_ != SongSort_Randomize && entry.choose_index_ > -1) {
+    std::string song_sort = SongSortToString(entry.song_sort_);
+    song_select_params.push_back(
+        ssprintf("SORT=%s,%d", song_sort.c_str(), entry.choose_index_ + 1));
   }
-  if (entry.songCriteria.m_fMinDurationSeconds > 0 &&
-      entry.songCriteria.m_fMaxDurationSeconds > 0) {
-    songSelectParams.push_back(ssprintf(
-        "DURATION=%d-%d", (int)entry.songCriteria.m_fMinDurationSeconds,
-        (int)entry.songCriteria.m_fMaxDurationSeconds));
+  if (entry.song_criteria_.min_duration_seconds_ > 0 &&
+      entry.song_criteria_.max_duration_seconds_ > 0) {
+    song_select_params.push_back(ssprintf(
+        "DURATION=%d-%d", (int)entry.song_criteria_.min_duration_seconds_,
+        (int)entry.song_criteria_.max_duration_seconds_));
   }
-  if (entry.songCriteria.m_fMinBPM > 0 && entry.songCriteria.m_fMaxBPM > 0) {
-    songSelectParams.push_back(ssprintf(
-        "BPMRANGE=%f-%f", entry.songCriteria.m_fMinBPM,
-        entry.songCriteria.m_fMaxBPM));
+  if (entry.song_criteria_.min_bpm_ > 0 && entry.song_criteria_.max_bpm_ > 0) {
+    song_select_params.push_back(ssprintf(
+        "BPMRANGE=%f-%f", entry.song_criteria_.min_bpm_,
+        entry.song_criteria_.max_bpm_));
   }
-  if (entry.stepsCriteria.m_iLowMeter > 0 &&
-      entry.stepsCriteria.m_iHighMeter > 0) {
-    songSelectParams.push_back(ssprintf(
-        "METER=%d-%d", entry.stepsCriteria.m_iLowMeter,
-        entry.stepsCriteria.m_iHighMeter));
+  if (entry.steps_criteria_.low_meter_ > 0 &&
+      entry.steps_criteria_.high_meter_ > 0) {
+    song_select_params.push_back(ssprintf(
+        "METER=%d-%d", entry.steps_criteria_.low_meter_,
+        entry.steps_criteria_.high_meter_));
   }
-  if (entry.iGainLives > 0) {
-    songSelectParams.push_back(ssprintf("GAINLIVES=%d", entry.iGainLives));
+  if (entry.gain_lives_ > 0) {
+    song_select_params.push_back(ssprintf("GAINLIVES=%d", entry.gain_lives_));
   }
-  if (entry.fGainSeconds > 0) {
-    songSelectParams.push_back(ssprintf("GAINSECONDS=%f", entry.fGainSeconds));
+  if (entry.gain_seconds_ > 0) {
+    song_select_params.push_back(
+        ssprintf("GAINSECONDS=%f", entry.gain_seconds_));
   }
 
   std::vector<std::string> mods;
-  split(entry.sModifiers, ",", mods);
+  split(entry.modifiers_, ",", mods);
 
-  if (entry.bSecret) {
+  if (entry.secret_) {
     mods.push_back("noshowcourse");
   } else {
     mods.push_back("showcourse");
   }
-  if (entry.bNoDifficult) {
+  if (entry.no_difficult_) {
     mods.push_back("nodifficult");
   }
-  songSelectParams.push_back("MODS=" + join(",", mods));
+  song_select_params.push_back("MODS=" + join(",", mods));
 
-  std::string songSelect = join(":", songSelectParams);
-  f.PutLine(ssprintf("#SONGSELECT:%s;", songSelect.c_str()));
+  std::string song_select = join(":", song_select_params);
+  f.PutLine(ssprintf("#SONGSELECT:%s;", song_select.c_str()));
 
   return true;
 }

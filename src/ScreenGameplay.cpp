@@ -15,6 +15,7 @@
 #include "Attack.h"
 #include "Background.h"
 #include "BitmapText.h"
+#include "CombinedLifeMeterShared.h"
 #include "CombinedLifeMeterTug.h"
 #include "CommonMetrics.h"
 #include "Course.h"
@@ -32,7 +33,6 @@
 #include "GameplayHelpers.h"
 #include "InputFilter.h"
 #include "InputMapper.h"
-#include "Inventory.h"
 #include "LifeMeter.h"
 #include "LifeMeterBar.h"
 #include "LightsManager.h"
@@ -96,13 +96,13 @@
 
 // Defines
 #define SHOW_LIFE_METER_FOR_DISABLED_PLAYERS \
-  THEME->GetMetricB(m_sName, "ShowLifeMeterForDisabledPlayers")
-#define SHOW_SCORE_IN_RAVE THEME->GetMetricB(m_sName, "ShowScoreInRave")
+  THEME->GetMetricB(name_, "ShowLifeMeterForDisabledPlayers")
+#define SHOW_SCORE_IN_RAVE THEME->GetMetricB(name_, "ShowScoreInRave")
 #define SONG_POSITION_METER_WIDTH \
-  THEME->GetMetricF(m_sName, "SongPositionMeterWidth")
+  THEME->GetMetricF(name_, "SongPositionMeterWidth")
 #define STOP_COURSE_EARLY \
   THEME->GetMetricB(      \
-      m_sName, "StopCourseEarly")  // evaluate this every time it's used
+      name_, "StopCourseEarly")  // evaluate this every time it's used
 
 static ThemeMetric<float> INITIAL_BACKGROUND_BRIGHTNESS(
     "ScreenGameplay", "InitialBackgroundBrightness");
@@ -123,185 +123,146 @@ AutoScreenMessage(SM_StartLoadingNextSong);
 AutoScreenMessage(SM_DoPrevScreen);
 AutoScreenMessage(SM_DoNextScreen);
 
-// received while STATE_INTRO
-AutoScreenMessage(SM_StartHereWeGo);
-AutoScreenMessage(SM_StopHereWeGo);
-
-AutoScreenMessage(SM_BattleTrickLevel1);
-AutoScreenMessage(SM_BattleTrickLevel2);
-AutoScreenMessage(SM_BattleTrickLevel3);
-
 static Preference<bool> g_bCenter1Player("Center1Player", false);
 static Preference<bool> g_bShowLyrics("ShowLyrics", true);
 static Preference<bool> g_bEasterEggs("EasterEggs", true);
 
 PlayerInfo::PlayerInfo()
-    : m_pn(PLAYER_INVALID),
-      m_mp(MultiPlayer_Invalid),
-      m_bIsDummy(false),
-      m_iDummyIndex(0),
-      m_iAddToDifficulty(0),
-      m_bPlayerEnabled(false),
-      m_PlayerStateDummy(),
-      m_PlayerStageStatsDummy(),
-      m_SoundEffectControl(),
-      m_vpStepsQueue(),
-      m_asModifiersQueue(),
-      m_pLifeMeter(nullptr),
-      m_ptextCourseSongNumber(nullptr),
-      m_ptextStepsDescription(nullptr),
-      m_pPrimaryScoreDisplay(nullptr),
-      m_pSecondaryScoreDisplay(nullptr),
-      m_pPrimaryScoreKeeper(nullptr),
-      m_pSecondaryScoreKeeper(nullptr),
-      m_ptextPlayerOptions(nullptr),
-      m_pActiveAttackList(nullptr),
-      m_NoteData(),
-      m_pPlayer(nullptr),
-      m_pInventory(nullptr),
-      m_pStepsDisplay(nullptr),
-      m_sprOniGameOver() {}
+    : pn_(PLAYER_INVALID),
+      is_dummy_(false),
+      dummy_index_(0),
+      player_enabled_(false),
+      player_state_dummy_(),
+      player_stage_stats_dummy_(),
+      sound_effect_control_(),
+      steps_queue_(),
+      modifiers_queue_(),
+      life_meter_(nullptr),
+      text_course_song_number_(nullptr),
+      text_steps_description_(nullptr),
+      primary_score_display_(nullptr),
+      secondary_score_display_(nullptr),
+      primary_score_keeper_(nullptr),
+      secondary_score_keeper_(nullptr),
+      text_player_options_(nullptr),
+      active_attack_list_(nullptr),
+      note_data_(),
+      player_(nullptr),
+      steps_display_(nullptr),
+      spr_oni_game_over_() {}
 
-void PlayerInfo::Load(
-    PlayerNumber pn, MultiPlayer mp, bool bShowNoteField,
-    int iAddToDifficulty) {
-  m_pn = pn;
-  m_mp = mp;
-  m_bPlayerEnabled = IsEnabled();
-  m_bIsDummy = false;
-  m_iAddToDifficulty = iAddToDifficulty;
-  m_pLifeMeter = nullptr;
-  m_ptextCourseSongNumber = nullptr;
-  m_ptextStepsDescription = nullptr;
+void PlayerInfo::Load(PlayerNumber pn, bool show_note_field) {
+  pn_ = pn;
+  player_enabled_ = IsEnabled();
+  is_dummy_ = false;
+  life_meter_ = nullptr;
+  text_course_song_number_ = nullptr;
+  text_steps_description_ = nullptr;
 
-  if (!IsMultiPlayer()) {
-    PlayMode mode = GAMESTATE->m_PlayMode;
-    switch (mode) {
-      case PLAY_MODE_REGULAR:
-      case PLAY_MODE_NONSTOP:
-      case PLAY_MODE_BATTLE:
-      case PLAY_MODE_RAVE:
-        if (PREFSMAN->m_bPercentageScoring) {
-          m_pPrimaryScoreDisplay = new ScoreDisplayPercentage;
-        } else {
-          m_pPrimaryScoreDisplay = new ScoreDisplayNormal;
-        }
-        break;
-      case PLAY_MODE_ONI:
-      case PLAY_MODE_ENDLESS:
-        if (GAMESTATE->m_pPlayerState[pn]
-                ->m_PlayerOptions.GetStage()
-                .m_LifeType == LifeType_Time) {
-          m_pPrimaryScoreDisplay = new ScoreDisplayLifeTime;
-        } else {
-          m_pPrimaryScoreDisplay = new ScoreDisplayOni;
-        }
-        break;
-      default:
-        FAIL_M(ssprintf("Invalid PlayMode: %i", mode));
-    }
-  }
-
-  PlayerState* const pPlayerState = GetPlayerState();
-  PlayerStageStats* const pPlayerStageStats = GetPlayerStageStats();
-
-  if (m_pPrimaryScoreDisplay) {
-    m_pPrimaryScoreDisplay->Init(pPlayerState, pPlayerStageStats);
-  }
-
-  switch (GAMESTATE->m_PlayMode) {
+  PlayMode mode = GAMESTATE->play_mode_;
+  switch (mode) {
+    case PLAY_MODE_REGULAR:
+    case PLAY_MODE_NONSTOP:
+    case PLAY_MODE_BATTLE:
     case PLAY_MODE_RAVE:
-      m_pSecondaryScoreDisplay = new ScoreDisplayRave;
-      m_pSecondaryScoreDisplay->SetName("ScoreDisplayRave");
+      if (PREFSMAN->percentage_scoring_) {
+        primary_score_display_ = new ScoreDisplayPercentage;
+      } else {
+        primary_score_display_ = new ScoreDisplayNormal;
+      }
+      break;
+    case PLAY_MODE_ONI:
+    case PLAY_MODE_ENDLESS:
+      if (GAMESTATE->player_state_[pn]->player_options_.GetStage().life_type_ ==
+          LifeType_Time) {
+        primary_score_display_ = new ScoreDisplayLifeTime;
+      } else {
+        primary_score_display_ = new ScoreDisplayOni;
+      }
+      break;
+    default:
+      FAIL_M(ssprintf("Invalid PlayMode: %i", mode));
+  }
+
+  PlayerState* const player_state = GetPlayerState();
+  PlayerStageStats* const player_stage_stats = GetPlayerStageStats();
+
+  if (primary_score_display_) {
+    primary_score_display_->Init(player_state, player_stage_stats);
+  }
+
+  switch (GAMESTATE->play_mode_) {
+    case PLAY_MODE_RAVE:
+      secondary_score_display_ = new ScoreDisplayRave;
+      secondary_score_display_->SetName("ScoreDisplayRave");
     default:
       break;
   }
 
-  if (m_pSecondaryScoreDisplay) {
-    m_pSecondaryScoreDisplay->Init(pPlayerState, pPlayerStageStats);
+  if (secondary_score_display_) {
+    secondary_score_display_->Init(player_state, player_stage_stats);
   }
 
-  m_pPrimaryScoreKeeper = ScoreKeeper::MakeScoreKeeper(
-      SCORE_KEEPER_CLASS, pPlayerState, pPlayerStageStats);
+  std::string primary_score_keeper_class = SCORE_KEEPER_CLASS;
+  const Style* style = GAMESTATE->GetCurrentStyle(pn);
+  if (style != nullptr &&
+      style->style_type_ == StyleType_TwoPlayersSharedSides) {
+    // Shared-sides keeps per-player scoring on normal scorekeepers.
+    primary_score_keeper_class = "ScoreKeeperNormal";
+  }
 
-  switch (GAMESTATE->m_PlayMode) {
+  primary_score_keeper_ = ScoreKeeper::MakeScoreKeeper(
+      primary_score_keeper_class, player_state, player_stage_stats);
+
+  switch (GAMESTATE->play_mode_) {
     case PLAY_MODE_RAVE:
-      m_pSecondaryScoreKeeper =
-          new ScoreKeeperRave(pPlayerState, pPlayerStageStats);
+      secondary_score_keeper_ =
+          new ScoreKeeperRave(player_state, player_stage_stats);
     default:
       break;
   }
 
-  m_ptextPlayerOptions = nullptr;
-  m_pActiveAttackList = nullptr;
-  m_pPlayer = new Player(m_NoteData, bShowNoteField);
-  m_pInventory = nullptr;
-  m_pStepsDisplay = nullptr;
-
-  if (IsMultiPlayer()) {
-    pPlayerState->m_PlayerOptions =
-        GAMESTATE->m_pPlayerState[PLAYER_1]->m_PlayerOptions;
-  }
-}
-
-void PlayerInfo::LoadDummyP1(int iDummyIndex, int iAddToDifficulty) {
-  m_pn = PLAYER_1;
-  m_bPlayerEnabled = IsEnabled();
-  m_bIsDummy = true;
-  m_iDummyIndex = iDummyIndex;
-  m_iAddToDifficulty = iAddToDifficulty;
-
-  // don't init any of the scoring objects
-  m_pPlayer = new Player(m_NoteData, true);
-
-  // PlayerOptions needs to be set now so that we load the correct NoteSkin.
-  m_PlayerStateDummy = *GAMESTATE->m_pPlayerState[PLAYER_1];
+  text_player_options_ = nullptr;
+  active_attack_list_ = nullptr;
+  player_ = new Player(note_data_, show_note_field);
+  steps_display_ = nullptr;
 }
 
 PlayerInfo::~PlayerInfo() {
-  RageUtil::SafeDelete(m_pLifeMeter);
-  RageUtil::SafeDelete(m_ptextCourseSongNumber);
-  RageUtil::SafeDelete(m_ptextStepsDescription);
-  RageUtil::SafeDelete(m_pPrimaryScoreDisplay);
-  RageUtil::SafeDelete(m_pSecondaryScoreDisplay);
-  RageUtil::SafeDelete(m_pPrimaryScoreKeeper);
-  RageUtil::SafeDelete(m_pSecondaryScoreKeeper);
-  RageUtil::SafeDelete(m_ptextPlayerOptions);
-  RageUtil::SafeDelete(m_pActiveAttackList);
-  RageUtil::SafeDelete(m_pPlayer);
-  RageUtil::SafeDelete(m_pInventory);
-  RageUtil::SafeDelete(m_pStepsDisplay);
+  RageUtil::SafeDelete(life_meter_);
+  RageUtil::SafeDelete(text_course_song_number_);
+  RageUtil::SafeDelete(text_steps_description_);
+  RageUtil::SafeDelete(primary_score_display_);
+  RageUtil::SafeDelete(secondary_score_display_);
+  RageUtil::SafeDelete(primary_score_keeper_);
+  RageUtil::SafeDelete(secondary_score_keeper_);
+  RageUtil::SafeDelete(text_player_options_);
+  RageUtil::SafeDelete(active_attack_list_);
+  RageUtil::SafeDelete(player_);
+  RageUtil::SafeDelete(steps_display_);
 }
 
-void PlayerInfo::ShowOniGameOver() { m_sprOniGameOver->PlayCommand("Die"); }
+void PlayerInfo::ShowOniGameOver() { spr_oni_game_over_->PlayCommand("Die"); }
 
 PlayerState* PlayerInfo::GetPlayerState() {
-  if (m_bIsDummy) {
-    return &m_PlayerStateDummy;
+  if (is_dummy_) {
+    return &player_state_dummy_;
   }
-  return IsMultiPlayer()
-             ? GAMESTATE
-                   ->m_pMultiPlayerState[GetPlayerStateAndStageStatsIndex()]
-             : GAMESTATE->m_pPlayerState[GetPlayerStateAndStageStatsIndex()];
+  return GAMESTATE->player_state_[GetPlayerStateAndStageStatsIndex()];
 }
 
 PlayerStageStats* PlayerInfo::GetPlayerStageStats() {
-  // multiplayer chooses the PlayerStageStats with the highest score on
-  // StageFinalized
-  if (m_bIsDummy || IsMultiPlayer()) {
-    return &m_PlayerStageStatsDummy;
+  if (is_dummy_) {
+    return &player_stage_stats_dummy_;
   }
-  return &STATSMAN->m_CurStageStats
-              .m_player[GetPlayerStateAndStageStatsIndex()];
+  return &STATSMAN->cur_stage_stats_
+              .player_[GetPlayerStateAndStageStatsIndex()];
 }
 
 bool PlayerInfo::IsEnabled() {
-  if (m_pn != PLAYER_INVALID) {
-    return GAMESTATE->IsPlayerEnabled(m_pn);
-  }
-  if (m_mp != MultiPlayer_Invalid) {
-    return GAMESTATE->IsMultiPlayerEnabled(m_mp);
-  } else if (m_bIsDummy) {
+  if (pn_ != PLAYER_INVALID) {
+    return GAMESTATE->IsPlayerEnabled(pn_);
+  } else if (is_dummy_) {
     return true;
   }
   FAIL_M("Invalid non-dummy player.");
@@ -310,7 +271,7 @@ bool PlayerInfo::IsEnabled() {
 std::vector<PlayerInfo>::iterator GetNextEnabledPlayerInfo(
     std::vector<PlayerInfo>::iterator iter, std::vector<PlayerInfo>& v) {
   for (; iter != v.end(); ++iter) {
-    if (!iter->m_bPlayerEnabled) {
+    if (!iter->player_enabled_) {
       continue;
     }
     return iter;
@@ -321,10 +282,10 @@ std::vector<PlayerInfo>::iterator GetNextEnabledPlayerInfo(
 std::vector<PlayerInfo>::iterator GetNextEnabledPlayerInfoNotDummy(
     std::vector<PlayerInfo>::iterator iter, std::vector<PlayerInfo>& v) {
   for (; iter != v.end(); iter++) {
-    if (iter->m_bIsDummy) {
+    if (iter->is_dummy_) {
       continue;
     }
-    if (!iter->m_bPlayerEnabled) {
+    if (!iter->player_enabled_) {
       continue;
     }
     return iter;
@@ -335,13 +296,10 @@ std::vector<PlayerInfo>::iterator GetNextEnabledPlayerInfoNotDummy(
 std::vector<PlayerInfo>::iterator GetNextEnabledPlayerNumberInfo(
     std::vector<PlayerInfo>::iterator iter, std::vector<PlayerInfo>& v) {
   for (; iter != v.end(); ++iter) {
-    if (iter->m_bIsDummy) {
+    if (iter->is_dummy_) {
       continue;
     }
-    if (!iter->m_bPlayerEnabled) {
-      continue;
-    }
-    if (iter->m_mp != MultiPlayer_Invalid) {
+    if (!iter->player_enabled_) {
       continue;
     }
     return iter;
@@ -352,10 +310,10 @@ std::vector<PlayerInfo>::iterator GetNextEnabledPlayerNumberInfo(
 std::vector<PlayerInfo>::iterator GetNextPlayerNumberInfo(
     std::vector<PlayerInfo>::iterator iter, std::vector<PlayerInfo>& v) {
   for (; iter != v.end(); ++iter) {
-    if (iter->m_bIsDummy) {
+    if (iter->is_dummy_) {
       continue;
     }
-    if (iter->m_pn == PLAYER_INVALID) {
+    if (iter->pn_ == PLAYER_INVALID) {
       continue;
     }
     return iter;
@@ -366,7 +324,7 @@ std::vector<PlayerInfo>::iterator GetNextPlayerNumberInfo(
 std::vector<PlayerInfo>::iterator GetNextVisiblePlayerInfo(
     std::vector<PlayerInfo>::iterator iter, std::vector<PlayerInfo>& v) {
   for (; iter != v.end(); ++iter) {
-    if (!iter->m_pPlayer->HasVisibleParts()) {
+    if (!iter->player_->HasVisibleParts()) {
       continue;
     }
     return iter;
@@ -377,89 +335,109 @@ std::vector<PlayerInfo>::iterator GetNextVisiblePlayerInfo(
 ////////////////////////////////////////////////////////////////////////////////
 
 ScreenGameplay::ScreenGameplay() {
-  m_pSongBackground = nullptr;
-  m_pSongForeground = nullptr;
-  m_delaying_ready_announce = false;
-  GAMESTATE->m_AdjustTokensBySongCostForFinalStageCheck = false;
+  song_background_ = nullptr;
+  song_foreground_ = nullptr;
+  routine_shared_score_keeper_ = nullptr;
+  delaying_ready_announce_ = false;
+  GAMESTATE->adjust_tokens_by_song_cost_for_final_stage_check_ = false;
 }
 
 void ScreenGameplay::Init() {
   SubscribeToMessage("Judgment");
 
-  PLAYER_TYPE.Load(m_sName, "PlayerType");
-  PLAYER_INIT_COMMAND.Load(m_sName, "PlayerInitCommand");
-  GIVE_UP_START_TEXT.Load(m_sName, "GiveUpStartText");
-  GIVE_UP_BACK_TEXT.Load(m_sName, "GiveUpBackText");
-  GIVE_UP_ABORTED_TEXT.Load(m_sName, "GiveUpAbortedText");
-  SKIP_SONG_TEXT.Load(m_sName, "SkipSongText");
-  GIVE_UP_SECONDS.Load(m_sName, "GiveUpSeconds");
-  MUSIC_FADE_OUT_SECONDS.Load(m_sName, "MusicFadeOutSeconds");
-  OUT_TRANSITION_LENGTH.Load(m_sName, "OutTransitionLength");
-  COURSE_TRANSITION_LENGTH.Load(m_sName, "CourseTransitionLength");
-  BEGIN_FAILED_DELAY.Load(m_sName, "BeginFailedDelay");
-  MIN_SECONDS_TO_STEP.Load(m_sName, "MinSecondsToStep");
-  MIN_SECONDS_TO_MUSIC.Load(m_sName, "MinSecondsToMusic");
-  MIN_SECONDS_TO_STEP_NEXT_SONG.Load(m_sName, "MinSecondsToStepNextSong");
-  START_GIVES_UP.Load(m_sName, "StartGivesUp");
-  BACK_GIVES_UP.Load(m_sName, "BackGivesUp");
-  SELECT_SKIPS_SONG.Load(m_sName, "SelectSkipsSong");
-  GIVING_UP_GOES_TO_PREV_SCREEN.Load(m_sName, "GivingUpGoesToPrevScreen");
-  FAIL_ON_MISS_COMBO.Load(m_sName, "FailOnMissCombo");
-  ALLOW_CENTER_1_PLAYER.Load(m_sName, "AllowCenter1Player");
+  PLAYER_TYPE.Load(name_, "PlayerType");
+  PLAYER_INIT_COMMAND.Load(name_, "PlayerInitCommand");
+  GIVE_UP_START_TEXT.Load(name_, "GiveUpStartText");
+  GIVE_UP_BACK_TEXT.Load(name_, "GiveUpBackText");
+  GIVE_UP_ABORTED_TEXT.Load(name_, "GiveUpAbortedText");
+  SKIP_SONG_TEXT.Load(name_, "SkipSongText");
+  GIVE_UP_SECONDS.Load(name_, "GiveUpSeconds");
+  MUSIC_FADE_OUT_SECONDS.Load(name_, "MusicFadeOutSeconds");
+  OUT_TRANSITION_LENGTH.Load(name_, "OutTransitionLength");
+  COURSE_TRANSITION_LENGTH.Load(name_, "CourseTransitionLength");
+  BEGIN_FAILED_DELAY.Load(name_, "BeginFailedDelay");
+  MIN_SECONDS_TO_STEP.Load(name_, "MinSecondsToStep");
+  MIN_SECONDS_TO_MUSIC.Load(name_, "MinSecondsToMusic");
+  MIN_SECONDS_TO_STEP_NEXT_SONG.Load(name_, "MinSecondsToStepNextSong");
+  START_GIVES_UP.Load(name_, "StartGivesUp");
+  BACK_GIVES_UP.Load(name_, "BackGivesUp");
+  SELECT_SKIPS_SONG.Load(name_, "SelectSkipsSong");
+  GIVING_UP_GOES_TO_PREV_SCREEN.Load(name_, "GivingUpGoesToPrevScreen");
+  FAIL_ON_MISS_COMBO.Load(name_, "FailOnMissCombo");
+  ALLOW_CENTER_1_PLAYER.Load(name_, "AllowCenter1Player");
   // configurable:
-  UNPAUSE_WITH_START.Load(m_sName, "UnpauseWithStart");
-  SURVIVAL_MOD_OVERRIDE.Load(m_sName, "SurvivalModOverride");
+  UNPAUSE_WITH_START.Load(name_, "UnpauseWithStart");
+  SURVIVAL_MOD_OVERRIDE.Load(name_, "SurvivalModOverride");
 
   // Default values.  The theme can set its own through the Lua interface.
-  m_HasteTurningPoints.clear();
-  m_HasteTurningPoints.push_back(-1);
-  m_HasteTurningPoints.push_back(0);
-  m_HasteTurningPoints.push_back(0.3f);
-  m_HasteTurningPoints.push_back(1);
-  m_HasteAddAmounts.clear();
-  m_HasteAddAmounts.push_back(-0.5f);
-  m_HasteAddAmounts.push_back(0);
-  m_HasteAddAmounts.push_back(0.2f);
-  m_HasteAddAmounts.push_back(0.5f);
-  m_fHasteTimeBetweenUpdates = 4;
-  m_fHasteLifeSwitchPoint = 0.5f;
-  m_fCurrHasteRate = 1;  // Should this be in BeginSong?  Not sure whether it
+  haste_turning_points_.clear();
+  haste_turning_points_.push_back(-1);
+  haste_turning_points_.push_back(0);
+  haste_turning_points_.push_back(0.3f);
+  haste_turning_points_.push_back(1);
+  haste_add_amounts_.clear();
+  haste_add_amounts_.push_back(-0.5f);
+  haste_add_amounts_.push_back(0);
+  haste_add_amounts_.push_back(0.2f);
+  haste_add_amounts_.push_back(0.5f);
+  haste_time_between_updates_ = 4;
+  haste_life_switch_point_ = 0.5f;
+  curr_haste_rate_ = 1;  // Should this be in BeginSong?  Not sure whether it
                          // should carry over between songs.
 
   if (UseSongBackgroundAndForeground()) {
-    m_pSongBackground = new Background;
-    m_pSongForeground = new Foreground;
+    song_background_ = new Background;
+    song_foreground_ = new Foreground;
   }
 
   ScreenWithMenuElements::Init();
 
-  this->FillPlayerInfo(m_vPlayerInfo);
+  this->FillPlayerInfo(player_info_);
+
+  const Style* master_style =
+      GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber());
+  const bool shared_sides_style =
+      master_style != nullptr &&
+      master_style->style_type_ == StyleType_TwoPlayersSharedSides;
+  if (shared_sides_style) {
+    const PlayerNumber master = GAMESTATE->GetMasterPlayerNumber();
+    PlayerInfo& master_info = player_info_[master];
+    routine_shared_score_keeper_ = ScoreKeeper::MakeScoreKeeper(
+        "ScoreKeeperShared", master_info.GetPlayerState(),
+        &STATSMAN->cur_stage_stats_.routine_player_);
+
+    FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+      if (pi->secondary_score_keeper_ != nullptr) {
+        RageUtil::SafeDelete(pi->secondary_score_keeper_);
+      }
+      pi->secondary_score_keeper_ = routine_shared_score_keeper_;
+    }
+  }
 
   {
     ASSERT_M(
-        !m_vPlayerInfo.empty(),
-        "m_vPlayerInfo must be filled by FillPlayerInfo");
+        !player_info_.empty(), "player_info_ must be filled by FillPlayerInfo");
 
-    int iNumEnabledPlayers = 0;
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi)++ iNumEnabledPlayers;
+    int num_enabled_players = 0;
+    FOREACH_EnabledPlayerInfo(player_info_, pi)++ num_enabled_players;
 
     /* If this is 0, we have no active players and havn't been initialized
      * correctly. */
-    ASSERT(iNumEnabledPlayers > 0);
+    ASSERT(num_enabled_players > 0);
   }
 
   /* Pause MEMCARDMAN.  If a memory card is removed, we don't want to interrupt
    * the player by making a noise until the game finishes. */
-  if (!GAMESTATE->m_bDemonstrationOrJukebox) {
+  if (!GAMESTATE->demonstration_or_jukebox_) {
     MEMCARDMAN->PauseMountingThread();
   }
 
-  m_pSoundMusic = nullptr;
+  sound_music_ = nullptr;
   set_paused_internal(false);
 
-  m_pCombinedLifeMeter = nullptr;
+  combined_life_meter_ = nullptr;
 
-  if (GAMESTATE->m_pCurSong == nullptr && GAMESTATE->m_pCurCourse == nullptr) {
+  if (GAMESTATE->cur_song_ == nullptr && GAMESTATE->cur_course_ == nullptr) {
     return;  // ScreenDemonstration will move us to the next screen.  We just
              // need to survive for one update without crashing.
   }
@@ -476,13 +454,13 @@ void ScreenGameplay::Init() {
   GAMESTATE->BeginStage();
 
   int player = 1;
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    unsigned int count = pi->m_vpStepsQueue.size();
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    unsigned int count = pi->steps_queue_.size();
 
     for (unsigned int i = 0; i < count; i++) {
-      Steps* curSteps = pi->m_vpStepsQueue[i];
-      if (curSteps->IsNoteDataEmpty()) {
-        if (curSteps->GetNoteDataFromSimfile()) {
+      Steps* cur_steps = pi->steps_queue_[i];
+      if (cur_steps->IsNoteDataEmpty()) {
+        if (cur_steps->GetNoteDataFromSimfile()) {
           LOG->Trace("Notes should be loaded for player %d", player);
         } else {
           LOG->Trace("Error loading notes for player %d", player);
@@ -492,88 +470,87 @@ void ScreenGameplay::Init() {
     player++;
   }
 
-  if (!GAMESTATE->IsCourseMode() && !GAMESTATE->m_bDemonstrationOrJukebox) {
+  if (!GAMESTATE->IsCourseMode() && !GAMESTATE->demonstration_or_jukebox_) {
     // fill in difficulty of CPU players with that of the first human player
     // this should not need to worry about step content.
     FOREACH_PotentialCpuPlayer(p) {
       PlayerNumber human_pn = GAMESTATE->GetFirstHumanPlayer();
-      GAMESTATE->m_pCurSteps[p].Set(GAMESTATE->m_pCurSteps[human_pn]);
-      if (GAMESTATE->GetCurrentGame()->m_PlayersHaveSeparateStyles) {
+      GAMESTATE->cur_steps_[p].Set(GAMESTATE->cur_steps_[human_pn]);
+      if (GAMESTATE->GetCurrentGame()->players_have_separate_styles_) {
         GAMESTATE->SetCurrentStyle(GAMESTATE->GetCurrentStyle(human_pn), p);
       }
     }
 
-    FOREACH_EnabledPlayer(p) ASSERT(GAMESTATE->m_pCurSteps[p].Get() != nullptr);
+    FOREACH_EnabledPlayer(p) ASSERT(GAMESTATE->cur_steps_[p].Get() != nullptr);
   }
 
   /* Increment the course play count. */
-  if (GAMESTATE->IsCourseMode() && !GAMESTATE->m_bDemonstrationOrJukebox) {
+  if (GAMESTATE->IsCourseMode() && !GAMESTATE->demonstration_or_jukebox_) {
     FOREACH_EnabledPlayer(p) PROFILEMAN->IncrementCoursePlayCount(
-        GAMESTATE->m_pCurCourse, GAMESTATE->m_pCurTrail[p], p);
+        GAMESTATE->cur_course_, GAMESTATE->cur_trail_[p], p);
   }
 
-  STATSMAN->m_CurStageStats.m_Stage = GAMESTATE->GetCurrentStage();
-  STATSMAN->m_CurStageStats.m_iStageIndex = GAMESTATE->m_iCurrentStageIndex;
-  STATSMAN->m_CurStageStats.m_playMode = GAMESTATE->m_PlayMode;
+  STATSMAN->cur_stage_stats_.stage_ = GAMESTATE->GetCurrentStage();
+  STATSMAN->cur_stage_stats_.stage_index_ = GAMESTATE->current_stage_index_;
+  STATSMAN->cur_stage_stats_.play_mode_ = GAMESTATE->play_mode_;
   FOREACH_PlayerNumber(pn) {
-    STATSMAN->m_CurStageStats.m_player[pn].m_pStyle =
+    STATSMAN->cur_stage_stats_.player_[pn].style_ =
         GAMESTATE->GetCurrentStyle(pn);
   }
-  FOREACH_MultiPlayer(pn) {
-    STATSMAN->m_CurStageStats.m_multiPlayer[pn].m_pStyle =
-        GAMESTATE->GetCurrentStyle(PLAYER_INVALID);
+  if (shared_sides_style) {
+    STATSMAN->cur_stage_stats_.routine_player_.style_ = master_style;
   }
 
   /* Record combo rollover. */
-  FOREACH_EnabledPlayerInfoNotDummy(m_vPlayerInfo, pi) pi->GetPlayerStageStats()
+  FOREACH_EnabledPlayerInfoNotDummy(player_info_, pi) pi->GetPlayerStageStats()
       ->UpdateComboList(0, true);
 
-  m_DancingState = STATE_INTRO;
+  dancing_state_ = STATE_INTRO;
 
   // Set this in LoadNextSong()
   // m_fTimeLeftBeforeDancingComment = SECONDS_BETWEEN_COMMENTS;
 
-  m_bZeroDeltaOnNextUpdate = false;
+  zero_delta_on_next_update_ = false;
 
-  if (m_pSongBackground) {
-    m_pSongBackground->SetName("SongBackground");
-    m_pSongBackground->SetDrawOrder(DRAW_ORDER_BEFORE_EVERYTHING);
-    ActorUtil::LoadAllCommands(*m_pSongBackground, m_sName);
-    this->AddChild(m_pSongBackground);
+  if (song_background_) {
+    song_background_->SetName("SongBackground");
+    song_background_->SetDrawOrder(DRAW_ORDER_BEFORE_EVERYTHING);
+    ActorUtil::LoadAllCommands(*song_background_, name_);
+    this->AddChild(song_background_);
   }
 
-  if (m_pSongForeground) {
-    m_pSongForeground->SetName("SongForeground");
-    m_pSongForeground->SetDrawOrder(
+  if (song_foreground_) {
+    song_foreground_->SetName("SongForeground");
+    song_foreground_->SetDrawOrder(
         DRAW_ORDER_OVERLAY +
         1);  // on top of the overlay, but under transitions
-    ActorUtil::LoadAllCommands(*m_pSongForeground, m_sName);
-    this->AddChild(m_pSongForeground);
+    ActorUtil::LoadAllCommands(*song_foreground_, name_);
+    this->AddChild(song_foreground_);
   }
 
-  if (PREFSMAN->m_bShowBeginnerHelper) {
-    m_BeginnerHelper.SetDrawOrder(DRAW_ORDER_BEFORE_EVERYTHING);
-    m_BeginnerHelper.SetXY(SCREEN_CENTER_X, SCREEN_CENTER_Y);
-    this->AddChild(&m_BeginnerHelper);
+  if (PREFSMAN->show_beginner_helper_) {
+    beginner_helper_.SetDrawOrder(DRAW_ORDER_BEFORE_EVERYTHING);
+    beginner_helper_.SetXY(SCREEN_CENTER_X, SCREEN_CENTER_Y);
+    this->AddChild(&beginner_helper_);
   }
 
   if (!GAMESTATE
-           ->m_bDemonstrationOrJukebox)  // only load if we're going to use it
+           ->demonstration_or_jukebox_)  // only load if we're going to use it
   {
-    m_Toasty.Load(THEME->GetPathB(m_sName, "toasty"));
-    this->AddChild(&m_Toasty);
+    toasty_.Load(THEME->GetPathB(name_, "toasty"));
+    this->AddChild(&toasty_);
   }
 
   std::vector<NotefieldMargins> margins = GetNotefieldMargins();
 
   float left_edge[NUM_PLAYERS] = {0.0f, SCREEN_WIDTH / 2.0f};
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    std::string sName = ssprintf("Player%s", pi->GetName().c_str());
-    pi->m_pPlayer->SetName(sName);
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    std::string name = ssprintf("Player%s", pi->GetName().c_str());
+    pi->player_->SetName(name);
 
-    const Style* style = GAMESTATE->GetCurrentStyle(pi->m_pn);
-    float style_width = style->GetWidth(pi->m_pn);
-    float edge = left_edge[pi->m_pn];
+    const Style* style = GAMESTATE->GetCurrentStyle(pi->pn_);
+    float style_width = style->GetWidth(pi->pn_);
+    float edge = left_edge[pi->pn_];
     float screen_space;
     float field_space;
     float left_marge;
@@ -582,26 +559,21 @@ void ScreenGameplay::Init() {
   {                                                        \
     edge = 0.0f;                                           \
     screen_space = SCREEN_WIDTH;                           \
-    left_marge = margins[PLAYER_1].left;                   \
-    right_marge = margins[PLAYER_2].right;                 \
+    left_marge = margins[PLAYER_1].left_;                  \
+    right_marge = margins[PLAYER_2].right_;                \
     field_space = screen_space - left_marge - right_marge; \
   }
     // If pi->m_pn is set, then the player will be visible.  If not, then it's
     // not visible and don't bother setting its position.
-    if (GAMESTATE->m_bMultiplayer && !pi->m_bIsDummy) {
+    screen_space = SCREEN_WIDTH / 2.0f;
+    left_marge = margins[pi->pn_].left_;
+    right_marge = margins[pi->pn_].right_;
+    field_space = screen_space - left_marge - right_marge;
+    if (Center1Player() ||
+        style->style_type_ == StyleType_TwoPlayersSharedSides ||
+        (style_width > field_space && GAMESTATE->GetNumPlayersEnabled() == 1 &&
+         (bool)ALLOW_CENTER_1_PLAYER)) {
       CENTER_PLAYER_BLOCK
-    } else {
-      screen_space = SCREEN_WIDTH / 2.0f;
-      left_marge = margins[pi->m_pn].left;
-      right_marge = margins[pi->m_pn].right;
-      field_space = screen_space - left_marge - right_marge;
-      if (Center1Player() ||
-          style->m_StyleType == StyleType_TwoPlayersSharedSides ||
-          (style_width > field_space &&
-           GAMESTATE->GetNumPlayersEnabled() == 1 &&
-           (bool)ALLOW_CENTER_1_PLAYER)) {
-        CENTER_PLAYER_BLOCK
-      }
     }
 #undef CENTER_PLAYER_BLOCK
     float player_x = edge + left_marge + (field_space / 2.0f);
@@ -613,69 +585,94 @@ void ScreenGameplay::Init() {
     player_x, screen_space, left_edge[pi->m_pn], field_space, left_marge,
     right_marge, style_width, field_zoom);
     */
-    pi->GetPlayerState()->m_NotefieldZoom = std::min(1.0f, field_zoom);
+    pi->GetPlayerState()->notefield_zoom_ = std::min(1.0f, field_zoom);
 
-    pi->m_pPlayer->SetX(player_x);
-    pi->m_pPlayer->RunCommands(PLAYER_INIT_COMMAND);
+    pi->player_->SetX(player_x);
+    pi->player_->RunCommands(PLAYER_INIT_COMMAND);
     // ActorUtil::LoadAllCommands(pi->m_pPlayer, m_sName);
-    this->AddChild(pi->m_pPlayer);
-    pi->m_pPlayer->PlayCommand("On");
+    this->AddChild(pi->player_);
+    pi->player_->PlayCommand("On");
   }
 
-  FOREACH_EnabledPlayerInfoNotDummy(m_vPlayerInfo, pi) {
-    if (pi->m_pPlayer->HasVisibleParts()) {
-      pi->m_sprOniGameOver.Load(THEME->GetPathG(m_sName, "oni gameover"));
-      pi->m_sprOniGameOver->SetName(
+  FOREACH_EnabledPlayerInfoNotDummy(player_info_, pi) {
+    if (pi->player_->HasVisibleParts()) {
+      pi->spr_oni_game_over_.Load(THEME->GetPathG(name_, "oni gameover"));
+      pi->spr_oni_game_over_->SetName(
           ssprintf("OniGameOver%s", pi->GetName().c_str()));
-      LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_sprOniGameOver);
-      this->AddChild(pi->m_sprOniGameOver);
+      LOAD_ALL_COMMANDS_AND_SET_XY(pi->spr_oni_game_over_);
+      this->AddChild(pi->spr_oni_game_over_);
     }
   }
 
-  m_NextSong.Load(THEME->GetPathB(m_sName, "next course song"));
-  m_NextSong.SetDrawOrder(DRAW_ORDER_TRANSITIONS - 1);
-  this->AddChild(&m_NextSong);
+  next_song_.Load(THEME->GetPathB(name_, "next course song"));
+  next_song_.SetDrawOrder(DRAW_ORDER_TRANSITIONS - 1);
+  this->AddChild(&next_song_);
 
   // Add combined life meter
-  switch (GAMESTATE->m_PlayMode) {
+  switch (GAMESTATE->play_mode_) {
+    case PLAY_MODE_REGULAR:
+    case PLAY_MODE_ONI:
+    case PLAY_MODE_NONSTOP:
+    case PLAY_MODE_ENDLESS:
+      if (shared_sides_style) {
+        const PlayerNumber master = GAMESTATE->GetMasterPlayerNumber();
+        PlayerInfo& master_info = player_info_[master];
+        combined_life_meter_ = new CombinedLifeMeterShared(
+            master_info.GetPlayerState(), master_info.GetPlayerStageStats(),
+            master_info.GetPlayerState()
+                ->player_options_.GetStage()
+                .life_type_);
+        combined_life_meter_->SetName("CombinedLife");
+        LOAD_ALL_COMMANDS_AND_SET_XY(*combined_life_meter_);
+        this->AddChild(combined_life_meter_);
+      }
+      break;
     case PLAY_MODE_BATTLE:
     case PLAY_MODE_RAVE:
-      m_pCombinedLifeMeter = new CombinedLifeMeterTug;
-      m_pCombinedLifeMeter->SetName("CombinedLife");
-      LOAD_ALL_COMMANDS_AND_SET_XY(*m_pCombinedLifeMeter);
-      this->AddChild(m_pCombinedLifeMeter);
+      combined_life_meter_ = new CombinedLifeMeterTug;
+      combined_life_meter_->SetName("CombinedLife");
+      LOAD_ALL_COMMANDS_AND_SET_XY(*combined_life_meter_);
+      this->AddChild(combined_life_meter_);
+      break;
     default:
       break;
   }
 
   // Add individual life meter
-  switch (GAMESTATE->m_PlayMode) {
+  switch (GAMESTATE->play_mode_) {
     case PLAY_MODE_REGULAR:
     case PLAY_MODE_ONI:
     case PLAY_MODE_NONSTOP:
     case PLAY_MODE_ENDLESS:
-      FOREACH_PlayerNumberInfo(m_vPlayerInfo, pi) {
-        if (!GAMESTATE->IsPlayerEnabled(pi->m_pn) &&
-            !SHOW_LIFE_METER_FOR_DISABLED_PLAYERS) {
-          continue;  // skip
+      if (shared_sides_style) {
+        FOREACH_PlayerNumberInfo(player_info_, pi) {
+          pi->life_meter_ = nullptr;
         }
+      } else {
+        FOREACH_PlayerNumberInfo(player_info_, pi) {
+          if (!GAMESTATE->IsPlayerEnabled(pi->pn_) &&
+              !SHOW_LIFE_METER_FOR_DISABLED_PLAYERS) {
+            continue;  // skip
+          }
 
-        pi->m_pLifeMeter = LifeMeter::MakeLifeMeter(
-            pi->GetPlayerState()->m_PlayerOptions.GetStage().m_LifeType);
-        pi->m_pLifeMeter->Load(pi->GetPlayerState(), pi->GetPlayerStageStats());
-        pi->m_pLifeMeter->SetName(ssprintf("Life%s", pi->GetName().c_str()));
-        LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_pLifeMeter);
-        this->AddChild(pi->m_pLifeMeter);
+          pi->life_meter_ = LifeMeter::MakeLifeMeter(
+              pi->GetPlayerState()->player_options_.GetStage().life_type_);
+          pi->life_meter_->Load(
+              pi->GetPlayerState(), pi->GetPlayerStageStats());
+          pi->life_meter_->SetName(ssprintf("Life%s", pi->GetName().c_str()));
+          LOAD_ALL_COMMANDS_AND_SET_XY(pi->life_meter_);
+          this->AddChild(pi->life_meter_);
 
-        // HACK: When SHOW_LIFE_METER_FOR_DISABLED_PLAYERS is enabled,
-        // we don't want to have any life in the disabled player's life
-        // meter. I think this only happens with LifeMeterBars, but I'm
-        // not 100% sure of that. -freem
-        if (!GAMESTATE->IsPlayerEnabled(pi->m_pn) &&
-            SHOW_LIFE_METER_FOR_DISABLED_PLAYERS) {
-          if (pi->GetPlayerState()->m_PlayerOptions.GetStage().m_LifeType ==
-              LifeType_Bar) {
-            static_cast<LifeMeterBar*>(pi->m_pLifeMeter)->ChangeLife(-1.0f);
+          // HACK: When SHOW_LIFE_METER_FOR_DISABLED_PLAYERS is enabled,
+          // we don't want to have any life in the disabled player's life
+          // meter. I think this only happens with LifeMeterBars, but I'm
+          // not 100% sure of that. -freem
+          if (!GAMESTATE->IsPlayerEnabled(pi->pn_) &&
+              SHOW_LIFE_METER_FOR_DISABLED_PLAYERS) {
+            if (pi->GetPlayerState()->player_options_.GetStage().life_type_ ==
+                LifeType_Bar) {
+              static_cast<LifeMeterBar*>(pi->life_meter_)->ChangeLife(-1.0f);
+            }
           }
         }
       }
@@ -686,214 +683,204 @@ void ScreenGameplay::Init() {
       break;
   }
 
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
     // primary score display
-    if (pi->m_pPrimaryScoreDisplay) {
-      pi->m_pPrimaryScoreDisplay->SetName(
+    if (pi->primary_score_display_) {
+      pi->primary_score_display_->SetName(
           ssprintf("Score%s", pi->GetName().c_str()));
-      LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_pPrimaryScoreDisplay);
-      if (GAMESTATE->m_PlayMode != PLAY_MODE_RAVE ||
+      LOAD_ALL_COMMANDS_AND_SET_XY(pi->primary_score_display_);
+      if (GAMESTATE->play_mode_ != PLAY_MODE_RAVE ||
           SHOW_SCORE_IN_RAVE) { /* XXX: ugly */
-        this->AddChild(pi->m_pPrimaryScoreDisplay);
+        this->AddChild(pi->primary_score_display_);
       }
     }
 
     // secondary score display
-    if (pi->m_pSecondaryScoreDisplay) {
-      pi->m_pSecondaryScoreDisplay->SetName(
+    if (pi->secondary_score_display_) {
+      pi->secondary_score_display_->SetName(
           ssprintf("SecondaryScore%s", pi->GetName().c_str()));
-      LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_pSecondaryScoreDisplay);
-      this->AddChild(pi->m_pSecondaryScoreDisplay);
+      LOAD_ALL_COMMANDS_AND_SET_XY(pi->secondary_score_display_);
+      this->AddChild(pi->secondary_score_display_);
     }
   }
 
   // Add stage / SongNumber
-  FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
+  FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
     if (GAMESTATE->IsCourseMode()) {
-      ASSERT(pi->m_ptextCourseSongNumber == nullptr);
-      SONG_NUMBER_FORMAT.Load(m_sName, "SongNumberFormat");
-      pi->m_ptextCourseSongNumber = new BitmapText;
-      pi->m_ptextCourseSongNumber->LoadFromFont(
-          THEME->GetPathF(m_sName, "SongNum"));
-      pi->m_ptextCourseSongNumber->SetName(
+      ASSERT(pi->text_course_song_number_ == nullptr);
+      SONG_NUMBER_FORMAT.Load(name_, "SongNumberFormat");
+      pi->text_course_song_number_ = new BitmapText;
+      pi->text_course_song_number_->LoadFromFont(
+          THEME->GetPathF(name_, "SongNum"));
+      pi->text_course_song_number_->SetName(
           ssprintf("SongNumber%s", pi->GetName().c_str()));
-      LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_ptextCourseSongNumber);
-      pi->m_ptextCourseSongNumber->SetText("");
+      LOAD_ALL_COMMANDS_AND_SET_XY(pi->text_course_song_number_);
+      pi->text_course_song_number_->SetText("");
       // pi->m_ptextCourseSongNumber->SetDiffuse( RageColor(0,0.5f,1,1) );
       // // light blue
-      this->AddChild(pi->m_ptextCourseSongNumber);
+      this->AddChild(pi->text_course_song_number_);
     }
 
-    ASSERT(pi->m_ptextStepsDescription == nullptr);
-    pi->m_ptextStepsDescription = new BitmapText;
-    pi->m_ptextStepsDescription->LoadFromFont(
-        THEME->GetPathF(m_sName, "StepsDescription"));
-    pi->m_ptextStepsDescription->SetName(
+    ASSERT(pi->text_steps_description_ == nullptr);
+    pi->text_steps_description_ = new BitmapText;
+    pi->text_steps_description_->LoadFromFont(
+        THEME->GetPathF(name_, "StepsDescription"));
+    pi->text_steps_description_->SetName(
         ssprintf("StepsDescription%s", pi->GetName().c_str()));
-    LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_ptextStepsDescription);
-    this->AddChild(pi->m_ptextStepsDescription);
+    LOAD_ALL_COMMANDS_AND_SET_XY(pi->text_steps_description_);
+    this->AddChild(pi->text_steps_description_);
 
     // Player/Song options
-    ASSERT(pi->m_ptextPlayerOptions == nullptr);
-    pi->m_ptextPlayerOptions = new BitmapText;
-    pi->m_ptextPlayerOptions->LoadFromFont(
-        THEME->GetPathF(m_sName, "player options"));
-    pi->m_ptextPlayerOptions->SetName(
+    ASSERT(pi->text_player_options_ == nullptr);
+    pi->text_player_options_ = new BitmapText;
+    pi->text_player_options_->LoadFromFont(
+        THEME->GetPathF(name_, "player options"));
+    pi->text_player_options_->SetName(
         ssprintf("PlayerOptions%s", pi->GetName().c_str()));
-    LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_ptextPlayerOptions);
-    this->AddChild(pi->m_ptextPlayerOptions);
+    LOAD_ALL_COMMANDS_AND_SET_XY(pi->text_player_options_);
+    this->AddChild(pi->text_player_options_);
 
     // Difficulty icon and meter
-    ASSERT(pi->m_pStepsDisplay == nullptr);
-    pi->m_pStepsDisplay = new StepsDisplay;
-    pi->m_pStepsDisplay->Load("StepsDisplayGameplay", pi->GetPlayerState());
-    pi->m_pStepsDisplay->SetName(
+    ASSERT(pi->steps_display_ == nullptr);
+    pi->steps_display_ = new StepsDisplay;
+    pi->steps_display_->Load("StepsDisplayGameplay", pi->GetPlayerState());
+    pi->steps_display_->SetName(
         ssprintf("StepsDisplay%s", pi->GetName().c_str()));
     PlayerNumber pn = pi->GetStepsAndTrailIndex();
     if (pn != PlayerNumber_Invalid) {
-      pi->m_pStepsDisplay->PlayCommand("Set" + pi->GetName());
+      pi->steps_display_->PlayCommand("Set" + pi->GetName());
     }
-    LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_pStepsDisplay);
-    this->AddChild(pi->m_pStepsDisplay);
-
-    /*
-                    switch( GAMESTATE->m_PlayMode )
-                    {
-                    case PLAY_MODE_BATTLE:
-                            pi->m_pInventory = new Inventory;
-                            pi->m_pInventory->Load( p );
-                            this->AddChild( pi->m_pInventory );
-                            break;
-                    }
-    */
+    LOAD_ALL_COMMANDS_AND_SET_XY(pi->steps_display_);
+    this->AddChild(pi->steps_display_);
   }
 
-  m_textSongOptions.LoadFromFont(THEME->GetPathF(m_sName, "song options"));
-  m_textSongOptions.SetShadowLength(0);
-  m_textSongOptions.SetName("SongOptions");
-  LOAD_ALL_COMMANDS_AND_SET_XY(m_textSongOptions);
-  m_textSongOptions.SetText(
-      GAMESTATE->m_SongOptions.GetStage().GetLocalizedString());
-  this->AddChild(&m_textSongOptions);
+  text_song_options_.LoadFromFont(THEME->GetPathF(name_, "song options"));
+  text_song_options_.SetShadowLength(0);
+  text_song_options_.SetName("SongOptions");
+  LOAD_ALL_COMMANDS_AND_SET_XY(text_song_options_);
+  text_song_options_.SetText(
+      GAMESTATE->song_options_.GetStage().GetLocalizedString());
+  this->AddChild(&text_song_options_);
 
-  FOREACH_VisiblePlayerInfo(m_vPlayerInfo, pi) {
-    ASSERT(pi->m_pActiveAttackList == nullptr);
-    pi->m_pActiveAttackList = new ActiveAttackList;
-    pi->m_pActiveAttackList->LoadFromFont(
-        THEME->GetPathF(m_sName, "ActiveAttackList"));
-    pi->m_pActiveAttackList->Init(pi->GetPlayerState());
-    pi->m_pActiveAttackList->SetName(
+  FOREACH_VisiblePlayerInfo(player_info_, pi) {
+    ASSERT(pi->active_attack_list_ == nullptr);
+    pi->active_attack_list_ = new ActiveAttackList;
+    pi->active_attack_list_->LoadFromFont(
+        THEME->GetPathF(name_, "ActiveAttackList"));
+    pi->active_attack_list_->Init(pi->GetPlayerState());
+    pi->active_attack_list_->SetName(
         ssprintf("ActiveAttackList%s", pi->GetName().c_str()));
-    LOAD_ALL_COMMANDS_AND_SET_XY(pi->m_pActiveAttackList);
-    this->AddChild(pi->m_pActiveAttackList);
+    LOAD_ALL_COMMANDS_AND_SET_XY(pi->active_attack_list_);
+    this->AddChild(pi->active_attack_list_);
   }
 
   if (g_bShowLyrics) {
-    m_LyricDisplay.SetName("LyricDisplay");
-    LOAD_ALL_COMMANDS(m_LyricDisplay);
-    this->AddChild(&m_LyricDisplay);
+    lyric_display_.SetName("LyricDisplay");
+    LOAD_ALL_COMMANDS(lyric_display_);
+    this->AddChild(&lyric_display_);
   }
 
   if (!GAMESTATE
-           ->m_bDemonstrationOrJukebox)  // only load if we're going to use it
+           ->demonstration_or_jukebox_)  // only load if we're going to use it
   {
-    m_Ready.Load(THEME->GetPathB(m_sName, "ready"));
-    this->AddChild(&m_Ready);
+    ready_.Load(THEME->GetPathB(name_, "ready"));
+    this->AddChild(&ready_);
 
-    m_Go.Load(THEME->GetPathB(m_sName, "go"));
-    this->AddChild(&m_Go);
+    go_.Load(THEME->GetPathB(name_, "go"));
+    this->AddChild(&go_);
 
-    m_Failed.Load(THEME->GetPathB(m_sName, "failed"));
-    m_Failed.SetDrawOrder(
+    failed_.Load(THEME->GetPathB(name_, "failed"));
+    failed_.SetDrawOrder(
         DRAW_ORDER_TRANSITIONS - 1);  // on top of everything else
-    this->AddChild(&m_Failed);
+    this->AddChild(&failed_);
 
-    m_textDebug.LoadFromFont(THEME->GetPathF(m_sName, "debug"));
-    m_textDebug.SetName("Debug");
-    LOAD_ALL_COMMANDS_AND_SET_XY(m_textDebug);
-    m_textDebug.SetDrawOrder(
+    text_debug_.LoadFromFont(THEME->GetPathF(name_, "debug"));
+    text_debug_.SetName("Debug");
+    LOAD_ALL_COMMANDS_AND_SET_XY(text_debug_);
+    text_debug_.SetDrawOrder(
         DRAW_ORDER_TRANSITIONS -
         1);  // just under transitions, over the foreground
-    this->AddChild(&m_textDebug);
+    this->AddChild(&text_debug_);
 
-    m_GameplayAssist.Init();
+    gameplay_assist_.Init();
 
     if (GAMESTATE->IsAnExtraStage())  // only load if we're going to use it
     {
-      m_textSurviveTime.LoadFromFont(THEME->GetPathF(m_sName, "survive time"));
-      m_textSurviveTime.SetShadowLength(0);
-      m_textSurviveTime.SetName("SurviveTime");
-      LOAD_ALL_COMMANDS_AND_SET_XY(m_textSurviveTime);
-      m_textSurviveTime.SetDrawOrder(DRAW_ORDER_TRANSITIONS - 1);
-      m_textSurviveTime.SetDiffuse(RageColor(1, 1, 1, 0));
-      this->AddChild(&m_textSurviveTime);
-    }
-
-    switch (GAMESTATE->m_PlayMode) {
-      case PLAY_MODE_BATTLE:
-        m_soundBattleTrickLevel1.Load(
-            THEME->GetPathS(m_sName, "battle trick level1"), true);
-        m_soundBattleTrickLevel2.Load(
-            THEME->GetPathS(m_sName, "battle trick level2"), true);
-        m_soundBattleTrickLevel3.Load(
-            THEME->GetPathS(m_sName, "battle trick level3"), true);
-      default:
-        break;
+      text_survive_time_.LoadFromFont(THEME->GetPathF(name_, "survive time"));
+      text_survive_time_.SetShadowLength(0);
+      text_survive_time_.SetName("SurviveTime");
+      LOAD_ALL_COMMANDS_AND_SET_XY(text_survive_time_);
+      text_survive_time_.SetDrawOrder(DRAW_ORDER_TRANSITIONS - 1);
+      text_survive_time_.SetDiffuse(RageColor(1, 1, 1, 0));
+      this->AddChild(&text_survive_time_);
     }
   }
 
-  if (m_pSongBackground) {
-    m_pSongBackground->Init();
+  if (song_background_) {
+    song_background_->Init();
   }
 
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    std::string sType = PLAYER_TYPE;
-    if (pi->m_bIsDummy) {
-      sType += "Dummy";
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    std::string type = PLAYER_TYPE;
+    if (pi->is_dummy_) {
+      type += "Dummy";
     }
-    pi->m_pPlayer->Init(
-        sType, pi->GetPlayerState(), pi->GetPlayerStageStats(),
-        pi->m_pLifeMeter, m_pCombinedLifeMeter, pi->m_pPrimaryScoreDisplay,
-        pi->m_pSecondaryScoreDisplay, pi->m_pInventory,
-        pi->m_pPrimaryScoreKeeper, pi->m_pSecondaryScoreKeeper);
+    pi->player_->Init(
+        type, pi->GetPlayerState(), pi->GetPlayerStageStats(), pi->life_meter_,
+        combined_life_meter_, pi->primary_score_display_,
+        pi->secondary_score_display_, pi->primary_score_keeper_,
+        pi->secondary_score_keeper_);
   }
 
   // fill in m_apSongsQueue, m_vpStepsQueue, m_asModifiersQueue
   InitSongQueues();
 
   // Fill StageStats
-  STATSMAN->m_CurStageStats.m_vpPossibleSongs = m_apSongsQueue;
-  for (PlayerInfo& pi : m_vPlayerInfo) {
+  STATSMAN->cur_stage_stats_.possible_songs_ = songs_queue_;
+  for (PlayerInfo& pi : player_info_) {
     if (pi.GetPlayerStageStats()) {
-      pi.GetPlayerStageStats()->m_vpPossibleSteps = pi.m_vpStepsQueue;
+      pi.GetPlayerStageStats()->possible_steps_ = pi.steps_queue_;
     }
   }
+  if (shared_sides_style) {
+    const PlayerNumber master = GAMESTATE->GetMasterPlayerNumber();
+    STATSMAN->cur_stage_stats_.routine_player_.possible_steps_ =
+        player_info_[master].steps_queue_;
+    STATSMAN->cur_stage_stats_.routine_player_.joined_ = true;
+  }
 
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    ASSERT(!pi->m_vpStepsQueue.empty());
+  bool loaded_routine_shared_keeper = false;
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    ASSERT(!pi->steps_queue_.empty());
     if (pi->GetPlayerStageStats()) {
-      pi->GetPlayerStageStats()->m_bJoined = true;
+      pi->GetPlayerStageStats()->joined_ = true;
     }
-    if (pi->m_pPrimaryScoreKeeper) {
-      pi->m_pPrimaryScoreKeeper->Load(
-          m_apSongsQueue, pi->m_vpStepsQueue, pi->m_asModifiersQueue);
+    if (pi->primary_score_keeper_) {
+      pi->primary_score_keeper_->Load(
+          songs_queue_, pi->steps_queue_, pi->modifiers_queue_);
     }
-    if (pi->m_pSecondaryScoreKeeper) {
-      pi->m_pSecondaryScoreKeeper->Load(
-          m_apSongsQueue, pi->m_vpStepsQueue, pi->m_asModifiersQueue);
+    if (pi->secondary_score_keeper_) {
+      if (pi->secondary_score_keeper_ == routine_shared_score_keeper_) {
+        if (loaded_routine_shared_keeper) {
+          continue;
+        }
+        loaded_routine_shared_keeper = true;
+      }
+      pi->secondary_score_keeper_->Load(
+          songs_queue_, pi->steps_queue_, pi->modifiers_queue_);
     }
   }
 
-  GAMESTATE->m_bGameplayLeadIn.Set(true);
+  GAMESTATE->gameplay_lead_in_.Set(true);
 
   /* LoadNextSong first, since that positions some elements which need to be
    * positioned before we TweenOnScreen. */
   LoadNextSong();
 
-  m_GiveUpTimer.SetZero();
-  m_SkipSongTimer.SetZero();
-  m_gave_up = false;
-  m_skipped_song = false;
+  give_up_timer_.SetZero();
+  skip_song_timer_.SetZero();
+  gave_up_ = false;
+  skipped_song_ = false;
 }
 
 bool ScreenGameplay::Center1Player() const {
@@ -906,9 +893,9 @@ bool ScreenGameplay::Center1Player() const {
    * ScreenEdit::Init().
    */
   return g_bCenter1Player && (bool)ALLOW_CENTER_1_PLAYER &&
-         GAMESTATE->m_PlayMode != PLAY_MODE_BATTLE &&
-         GAMESTATE->m_PlayMode != PLAY_MODE_RAVE &&
-         GAMESTATE->GetCurrentStyle(PLAYER_INVALID)->m_StyleType ==
+         GAMESTATE->play_mode_ != PLAY_MODE_BATTLE &&
+         GAMESTATE->play_mode_ != PLAY_MODE_RAVE &&
+         GAMESTATE->GetCurrentStyle(PLAYER_INVALID)->style_type_ ==
              StyleType_OnePlayerOneSide;
 }
 
@@ -925,36 +912,36 @@ bool ScreenGameplay::MenuRestart(const InputEventPlus& input) {
 // fill in m_apSongsQueue, m_vpStepsQueue, m_asModifiersQueue
 void ScreenGameplay::InitSongQueues() {
   if (GAMESTATE->IsCourseMode()) {
-    Course* pCourse = GAMESTATE->m_pCurCourse;
-    ASSERT(pCourse != nullptr);
+    Course* course = GAMESTATE->cur_course_;
+    ASSERT(course != nullptr);
 
-    m_apSongsQueue.clear();
-    PlayerNumber pnMaster = GAMESTATE->GetMasterPlayerNumber();
-    Trail* pTrail = GAMESTATE->m_pCurTrail[pnMaster];
-    ASSERT(pTrail != nullptr);
-    for (const TrailEntry& e : pTrail->m_vEntries) {
-      ASSERT(e.pSong != nullptr);
-      m_apSongsQueue.push_back(e.pSong);
+    songs_queue_.clear();
+    PlayerNumber master = GAMESTATE->GetMasterPlayerNumber();
+    Trail* p_trail = GAMESTATE->cur_trail_[master];
+    ASSERT(p_trail != nullptr);
+    for (const TrailEntry& e : p_trail->entries_) {
+      ASSERT(e.song_ != nullptr);
+      songs_queue_.push_back(e.song_);
     }
 
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-      Trail* lTrail = GAMESTATE->m_pCurTrail[pi->GetStepsAndTrailIndex()];
-      ASSERT(lTrail != nullptr);
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
+      Trail* l_trail = GAMESTATE->cur_trail_[pi->GetStepsAndTrailIndex()];
+      ASSERT(l_trail != nullptr);
 
-      pi->m_vpStepsQueue.clear();
-      pi->m_asModifiersQueue.clear();
-      for (const TrailEntry& e : lTrail->m_vEntries) {
-        ASSERT(e.pSteps != nullptr);
-        pi->m_vpStepsQueue.push_back(e.pSteps);
+      pi->steps_queue_.clear();
+      pi->modifiers_queue_.clear();
+      for (const TrailEntry& e : l_trail->entries_) {
+        ASSERT(e.steps_ != nullptr);
+        pi->steps_queue_.push_back(e.steps_);
         AttackArray a;
         e.GetAttackArray(a);
-        pi->m_asModifiersQueue.push_back(a);
+        pi->modifiers_queue_.push_back(a);
       }
 
       // In a survival course, override stored mods
-      if (pCourse->GetCourseType() == COURSE_TYPE_SURVIVAL &&
+      if (course->GetCourseType() == COURSE_TYPE_SURVIVAL &&
           SURVIVAL_MOD_OVERRIDE) {
-        pi->GetPlayerState()->m_PlayerOptions.FromString(
+        pi->GetPlayerState()->player_options_.FromString(
             ModsLevel_Stage,
             "clearall," + CommonMetrics::DEFAULT_NOTESKIN_NAME.GetValue() +
                 "," + CommonMetrics::DEFAULT_MODIFIERS.GetValue());
@@ -962,55 +949,27 @@ void ScreenGameplay::InitSongQueues() {
       }
     }
   } else {
-    m_apSongsQueue.push_back(GAMESTATE->m_pCurSong);
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-      Steps* pSteps = GAMESTATE->m_pCurSteps[pi->GetStepsAndTrailIndex()];
-      pi->m_vpStepsQueue.push_back(pSteps);
+    songs_queue_.push_back(GAMESTATE->cur_song_);
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
+      Steps* steps = GAMESTATE->cur_steps_[pi->GetStepsAndTrailIndex()];
+      pi->steps_queue_.push_back(steps);
       const PlayerOptions& p =
-          pi->GetPlayerState()->m_PlayerOptions.GetCurrent();
+          pi->GetPlayerState()->player_options_.GetCurrent();
 
-      if (p.m_fNoAttack == 0 && p.m_fRandAttack == 0 &&
-          pSteps->m_Attacks.size() > 0) {
-        pi->m_asModifiersQueue.push_back(pSteps->m_Attacks);
+      AttackArray attacks = steps->GetAttacks();
+
+      if (p.no_attack_ == 0 && p.rand_attack_ == 0 && !attacks.empty()) {
+        pi->modifiers_queue_.push_back(attacks);
       } else {
         AttackArray aa;
-        pi->m_asModifiersQueue.push_back(aa);
-      }
-    }
-  }
-
-  if (GAMESTATE->m_bMultiplayer) {
-    for (int i = 0; i < (int)m_apSongsQueue.size(); i++) {
-      Song* pSong = m_apSongsQueue[i];
-
-      FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-        Steps* pOldSteps = pi->m_vpStepsQueue[i];
-
-        std::vector<Steps*> vpSteps;
-        SongUtil::GetSteps(pSong, vpSteps, pOldSteps->m_StepsType);
-        StepsUtil::SortNotesArrayByDifficulty(vpSteps);
-        std::vector<Steps*>::iterator iter =
-            find(vpSteps.begin(), vpSteps.end(), pOldSteps);
-        int iIndexBase = 0;
-        if (iter != vpSteps.end()) {
-          iIndexBase = iter - vpSteps.begin();
-          rage_clamp(
-              iIndexBase, 0,
-              vpSteps.size() - GAMESTATE->m_iNumMultiplayerNoteFields);
-        }
-
-        int iIndexToUse = iIndexBase + pi->m_iAddToDifficulty;
-        rage_clamp(iIndexToUse, 0, vpSteps.size() - 1);
-
-        Steps* pSteps = vpSteps[iIndexToUse];
-        pi->m_vpStepsQueue[i] = pSteps;
+        pi->modifiers_queue_.push_back(aa);
       }
     }
   }
 }
 
 ScreenGameplay::~ScreenGameplay() {
-  GAMESTATE->m_AdjustTokensBySongCostForFinalStageCheck = true;
+  GAMESTATE->adjust_tokens_by_song_cost_for_final_stage_check_ = true;
   if (this->IsFirstUpdate()) {
     /* We never received any updates. That means we were deleted without being
      * used, and never actually played. (This can happen when backing out of
@@ -1020,43 +979,59 @@ ScreenGameplay::~ScreenGameplay() {
 
   LOG->Trace("ScreenGameplay::~ScreenGameplay()");
 
-  RageUtil::SafeDelete(m_pSongBackground);
-  RageUtil::SafeDelete(m_pSongForeground);
+  const Style* master_style =
+      GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber());
+  const bool shared_sides_style =
+      master_style != nullptr &&
+      master_style->style_type_ == StyleType_TwoPlayersSharedSides;
+  if (shared_sides_style) {
+    const PlayerNumber master = GAMESTATE->GetMasterPlayerNumber();
+    FOREACH_PlayerNumberInfo(player_info_, pi) {
+      if (pi->pn_ != master) {
+        pi->life_meter_ = nullptr;
+        pi->secondary_score_keeper_ = nullptr;
+      }
+    }
+  }
 
-  if (!GAMESTATE->m_bDemonstrationOrJukebox) {
+  RageUtil::SafeDelete(song_background_);
+  RageUtil::SafeDelete(song_foreground_);
+
+  if (!GAMESTATE->demonstration_or_jukebox_) {
     MEMCARDMAN->UnPauseMountingThread();
   }
 
-  RageUtil::SafeDelete(m_pCombinedLifeMeter);
-  if (m_pSoundMusic) {
-    m_pSoundMusic->StopPlaying();
+  RageUtil::SafeDelete(combined_life_meter_);
+  routine_shared_score_keeper_ = nullptr;
+  if (sound_music_) {
+    sound_music_->StopPlaying();
   }
 
-  m_GameplayAssist.StopPlaying();
+  gameplay_assist_.StopPlaying();
 }
 
 bool ScreenGameplay::IsLastSong() {
-  if (GAMESTATE->m_pCurCourse) {
-    if (GAMESTATE->m_pCurCourse->m_fGoalSeconds > 0 &&
-        GAMESTATE->m_bWorkoutGoalComplete) {
+  if (GAMESTATE->cur_course_) {
+    if (GAMESTATE->cur_course_->goal_seconds_ > 0 &&
+        GAMESTATE->workout_goal_complete_) {
       return true;
     }
   }
-  if (GAMESTATE->m_pCurCourse && GAMESTATE->m_pCurCourse->m_bRepeat) {
+  if (GAMESTATE->cur_course_ && GAMESTATE->cur_course_->repeat_) {
     return false;
   }
   return GAMESTATE->GetCourseSongIndex() >=
-         (int)m_apSongsQueue.size() - 1;  // GetCourseSongIndex() is 0-based
+         (int)songs_queue_.size() - 1;  // GetCourseSongIndex() is 0-based
 }
 
-void ScreenGameplay::SetupSong(int iSongIndex) {
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+void ScreenGameplay::SetupSong(int song_index) {
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
     /* This is the first beat that can be changed without it being visible.
      * Until we draw for the first time, any beat can be changed. */
-    pi->GetPlayerState()->m_fLastDrawnBeat = -100;
+    pi->GetPlayerState()->last_drawn_beat_ = -100;
 
-    Steps* pSteps = pi->m_vpStepsQueue[iSongIndex];
-    GAMESTATE->m_pCurSteps[pi->GetStepsAndTrailIndex()].Set(pSteps);
+    Steps* steps = pi->steps_queue_[song_index];
+    GAMESTATE->cur_steps_[pi->GetStepsAndTrailIndex()].Set(steps);
 
     /* Load new NoteData into Player. Do this before
      * RebuildPlayerOptionsFromActiveAttacks or else transform mods will get
@@ -1065,30 +1040,30 @@ void ScreenGameplay::SetupSong(int iSongIndex) {
      * once in Player::Load, then again in Player::ApplyActiveAttacks.
      * This is very bad for transforms like AddMines.
      */
-    NoteData originalNoteData;
-    pSteps->GetNoteData(originalNoteData);
+    NoteData original_note_data;
+    steps->GetNoteData(original_note_data);
 
-    const Style* pStyle = GAMESTATE->GetCurrentStyle(pi->m_pn);
-    NoteData ndTransformed;
-    pStyle->GetTransformedNoteDataForStyle(
-        pi->GetStepsAndTrailIndex(), originalNoteData, ndTransformed);
+    const Style* style = GAMESTATE->GetCurrentStyle(pi->pn_);
+    NoteData transformed;
+    style->GetTransformedNoteDataForStyle(
+        pi->GetStepsAndTrailIndex(), original_note_data, transformed);
 
     // HACK: Apply NoteSkins from global course options. Do this before
     // Player::Load, since it needs to know which note skin to load.
-    pi->GetPlayerState()->m_ModsToApply.clear();
-    for (unsigned i = 0; i < pi->m_asModifiersQueue[iSongIndex].size(); ++i) {
-      Attack a = pi->m_asModifiersQueue[iSongIndex][i];
-      if (a.fStartSecond != 0) {
+    pi->GetPlayerState()->mods_to_apply_.clear();
+    for (unsigned i = 0; i < pi->modifiers_queue_[song_index].size(); ++i) {
+      Attack a = pi->modifiers_queue_[song_index][i];
+      if (a.start_second_ != 0) {
         continue;
       }
-      a.fStartSecond = ATTACK_STARTS_NOW;  // now
+      a.start_second_ = ATTACK_STARTS_NOW;  // now
 
       PlayerOptions po;
-      po.FromString(a.sModifiers);
-      if (po.m_sNoteSkin.empty()) {
+      po.FromString(a.modifiers_);
+      if (po.note_skin_.empty()) {
         continue;
       }
-      a.sModifiers = po.m_sNoteSkin;
+      a.modifiers_ = po.note_skin_;
 
       pi->GetPlayerState()->LaunchAttack(a);
     }
@@ -1100,50 +1075,50 @@ void ScreenGameplay::SetupSong(int iSongIndex) {
 
     // load player
     {
-      pi->m_NoteData = ndTransformed;
+      pi->note_data_ = transformed;
       NoteDataUtil::RemoveAllTapsOfType(
-          pi->m_NoteData, TapNoteType_AutoKeysound);
-      pi->m_pPlayer->Load();
+          pi->note_data_, TapNoteType_AutoKeysound);
+      pi->player_->Load();
     }
 
     // load auto keysounds
     {
-      NoteData nd = ndTransformed;
+      NoteData nd = transformed;
       NoteDataUtil::RemoveAllTapsExceptForType(nd, TapNoteType_AutoKeysound);
-      m_AutoKeysounds.Load(pi->GetStepsAndTrailIndex(), nd);
+      auto_keysounds_.Load(pi->GetStepsAndTrailIndex(), nd);
     }
 
     {
-      std::string sType;
-      switch (GAMESTATE->m_SongOptions.GetCurrent().m_SoundEffectType) {
+      std::string type;
+      switch (GAMESTATE->song_options_.GetCurrent().sound_effect_type_) {
         case SoundEffectType_Off:
-          sType = "SoundEffectControl_Off";
+          type = "SoundEffectControl_Off";
           break;
         case SoundEffectType_Speed:
-          sType = "SoundEffectControl_Speed";
+          type = "SoundEffectControl_Speed";
           break;
         case SoundEffectType_Pitch:
-          sType = "SoundEffectControl_Pitch";
+          type = "SoundEffectControl_Pitch";
           break;
         default:
           break;
       }
 
-      pi->m_SoundEffectControl.Load(
-          sType, pi->GetPlayerState(), &pi->m_NoteData);
+      pi->sound_effect_control_.Load(
+          type, pi->GetPlayerState(), &pi->note_data_);
     }
 
     // Put course options into effect.  Do this after Player::Load so
     // that mods aren't double-applied.
-    pi->GetPlayerState()->m_ModsToApply.clear();
-    for (unsigned i = 0; i < pi->m_asModifiersQueue[iSongIndex].size(); ++i) {
-      Attack a = pi->m_asModifiersQueue[iSongIndex][i];
-      if (a.fStartSecond == 0) {
-        a.fStartSecond = ATTACK_STARTS_NOW;  // now
+    pi->GetPlayerState()->mods_to_apply_.clear();
+    for (unsigned i = 0; i < pi->modifiers_queue_[song_index].size(); ++i) {
+      Attack a = pi->modifiers_queue_[song_index][i];
+      if (a.start_second_ == 0) {
+        a.start_second_ = ATTACK_STARTS_NOW;  // now
       }
 
       pi->GetPlayerState()->LaunchAttack(a);
-      GAMESTATE->m_SongOptions.FromString(ModsLevel_Song, a.sModifiers);
+      GAMESTATE->song_options_.FromString(ModsLevel_Song, a.modifiers_);
     }
 
     // Update attack bOn flags.
@@ -1151,13 +1126,13 @@ void ScreenGameplay::SetupSong(int iSongIndex) {
 
     // Hack: Course modifiers that are set to start immediately shouldn't tween
     // on.
-    pi->GetPlayerState()->m_PlayerOptions.SetCurrentToLevel(ModsLevel_Stage);
+    pi->GetPlayerState()->player_options_.SetCurrentToLevel(ModsLevel_Stage);
   }
 }
 
 void ScreenGameplay::ReloadCurrentSong() {
-  FOREACH_EnabledPlayerInfoNotDummy(m_vPlayerInfo, pi) pi->GetPlayerStageStats()
-      ->m_iSongsPlayed--;
+  FOREACH_EnabledPlayerInfoNotDummy(player_info_, pi) pi->GetPlayerStageStats()
+      ->songs_played_--;
 
   LoadNextSong();
 }
@@ -1165,239 +1140,242 @@ void ScreenGameplay::ReloadCurrentSong() {
 void ScreenGameplay::LoadNextSong() {
   GAMESTATE->ResetMusicStatistics();
 
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    pi->GetPlayerStageStats()->m_iSongsPlayed++;
-    if (pi->m_ptextCourseSongNumber) {
-      pi->m_ptextCourseSongNumber->SetText(ssprintf(
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    pi->GetPlayerStageStats()->songs_played_++;
+    if (pi->text_course_song_number_) {
+      pi->text_course_song_number_->SetText(ssprintf(
           SONG_NUMBER_FORMAT.GetValue().c_str(),
-          pi->GetPlayerStageStats()->m_iSongsPassed + 1));
+          pi->GetPlayerStageStats()->songs_passed_ + 1));
     }
   }
 
-  if (GAMESTATE->m_bMultiplayer) {
-    FOREACH_ENUM(MultiPlayer, mp)
-    this->UpdateStageStats(mp);
-  }
-
-  int iPlaySongIndex = GAMESTATE->GetCourseSongIndex();
-  iPlaySongIndex %= m_apSongsQueue.size();
-  GAMESTATE->m_pCurSong.Set(m_apSongsQueue[iPlaySongIndex]);
-  STATSMAN->m_CurStageStats.m_vpPlayedSongs.push_back(GAMESTATE->m_pCurSong);
+  int play_song_index = GAMESTATE->GetCourseSongIndex();
+  play_song_index %= songs_queue_.size();
+  GAMESTATE->cur_song_.Set(songs_queue_[play_song_index]);
+  STATSMAN->cur_stage_stats_.played_songs_.push_back(GAMESTATE->cur_song_);
 
   // No need to do this here.  We do it in SongFinished().
   // GAMESTATE->RemoveAllActiveAttacks();
 
   // Force immediate fail behavior changed to theme metric by Kyz.
   if (FORCE_IMMEDIATE_FAIL_FOR_BATTERY) {
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-      if (pi->GetPlayerState()->m_PlayerOptions.GetStage().m_LifeType ==
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
+      if (pi->GetPlayerState()->player_options_.GetStage().life_type_ ==
           LifeType_Battery) {
         PO_GROUP_ASSIGN(
-            pi->GetPlayerState()->m_PlayerOptions, ModsLevel_Song, m_FailType,
+            pi->GetPlayerState()->player_options_, ModsLevel_Song, fail_type_,
             FailType_Immediate);
       }
     }
   }
 
-  m_textSongOptions.SetText(GAMESTATE->m_SongOptions.GetCurrent().GetString());
+  text_song_options_.SetText(GAMESTATE->song_options_.GetCurrent().GetString());
 
-  SetupSong(iPlaySongIndex);
+  SetupSong(play_song_index);
 
-  Song* pSong = GAMESTATE->m_pCurSong;
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    Steps* pSteps = GAMESTATE->m_pCurSteps[pi->GetStepsAndTrailIndex()];
-    ++pi->GetPlayerStageStats()->m_iStepsPlayed;
+  Song* song = GAMESTATE->cur_song_;
+  bool sent_routine_shared_on_next_song = false;
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    Steps* steps = GAMESTATE->cur_steps_[pi->GetStepsAndTrailIndex()];
+    ++pi->GetPlayerStageStats()->steps_played_;
 
-    ASSERT(GAMESTATE->m_pCurSteps[pi->GetStepsAndTrailIndex()] != nullptr);
-    if (pi->m_ptextStepsDescription) {
-      pi->m_ptextStepsDescription->SetText(pSteps->GetDescription());
+    ASSERT(GAMESTATE->cur_steps_[pi->GetStepsAndTrailIndex()] != nullptr);
+    if (pi->text_steps_description_) {
+      pi->text_steps_description_->SetText(steps->GetDescription());
     }
 
     /* Increment the play count even if the player fails.  (It's still popular,
      * even if the people playing it aren't good at it.) */
-    if (!GAMESTATE->m_bDemonstrationOrJukebox) {
-      if (pi->m_pn != PLAYER_INVALID) {
-        PROFILEMAN->IncrementStepsPlayCount(pSong, pSteps, pi->m_pn);
+    if (!GAMESTATE->demonstration_or_jukebox_) {
+      if (pi->pn_ != PLAYER_INVALID) {
+        PROFILEMAN->IncrementStepsPlayCount(song, steps, pi->pn_);
       }
     }
 
-    if (pi->m_ptextPlayerOptions) {
-      pi->m_ptextPlayerOptions->SetText(
-          pi->GetPlayerState()->m_PlayerOptions.GetCurrent().GetString());
+    if (pi->text_player_options_) {
+      pi->text_player_options_->SetText(
+          pi->GetPlayerState()->player_options_.GetCurrent().GetString());
     }
-    if (pi->m_pActiveAttackList) {
-      pi->m_pActiveAttackList->Refresh();
+    if (pi->active_attack_list_) {
+      pi->active_attack_list_->Refresh();
     }
 
     // reset oni game over graphic
-    SET_XY_AND_ON_COMMAND(pi->m_sprOniGameOver);
+    SET_XY_AND_ON_COMMAND(pi->spr_oni_game_over_);
 
-    if (pi->GetPlayerState()->m_PlayerOptions.GetStage().m_LifeType ==
+    if (pi->GetPlayerState()->player_options_.GetStage().life_type_ ==
             LifeType_Battery &&
-        pi->GetPlayerStageStats()->m_bFailed) {  // already failed
+        pi->GetPlayerStageStats()->failed_) {  // already failed
       pi->ShowOniGameOver();
     }
 
-    if (pi->GetPlayerState()->m_PlayerOptions.GetStage().m_LifeType ==
+    if (pi->GetPlayerState()->player_options_.GetStage().life_type_ ==
             LifeType_Bar &&
-        pi->m_pLifeMeter) {
-      pi->m_pLifeMeter->UpdateNonstopLifebar();
+        pi->life_meter_) {
+      pi->life_meter_->UpdateNonstopLifebar();
     }
 
-    if (pi->m_pStepsDisplay) {
-      pi->m_pStepsDisplay->SetFromSteps(pSteps);
+    if (pi->steps_display_) {
+      pi->steps_display_->SetFromSteps(steps);
     }
 
     /* The actual note data for scoring is the base class of Player.  This
      * includes transforms, like Wide.  Otherwise, the scoring will operate on
      * the wrong data. */
-    if (pi->m_pPrimaryScoreKeeper) {
-      pi->m_pPrimaryScoreKeeper->OnNextSong(
-          GAMESTATE->GetCourseSongIndex(), pSteps,
-          &pi->m_pPlayer->GetNoteData());
+    if (pi->primary_score_keeper_) {
+      pi->primary_score_keeper_->OnNextSong(
+          GAMESTATE->GetCourseSongIndex(), steps, &pi->player_->GetNoteData());
     }
-    if (pi->m_pSecondaryScoreKeeper) {
-      pi->m_pSecondaryScoreKeeper->OnNextSong(
-          GAMESTATE->GetCourseSongIndex(), pSteps,
-          &pi->m_pPlayer->GetNoteData());
+    if (pi->secondary_score_keeper_) {
+      const bool is_routine_shared_keeper =
+          pi->secondary_score_keeper_ == routine_shared_score_keeper_;
+      const bool should_call_secondary =
+          !is_routine_shared_keeper || !sent_routine_shared_on_next_song;
+      if (should_call_secondary) {
+        if (is_routine_shared_keeper) {
+          sent_routine_shared_on_next_song = true;
+        }
+        pi->secondary_score_keeper_->OnNextSong(
+            GAMESTATE->GetCourseSongIndex(), steps,
+            &pi->player_->GetNoteData());
+      }
     }
 
     // Don't mess with the PlayerController of the Dummy player
-    if (!pi->m_bIsDummy) {
-      if (GAMESTATE->m_bDemonstrationOrJukebox) {
-        pi->GetPlayerState()->m_PlayerController = PC_CPU;
-        pi->GetPlayerState()->m_iCpuSkill = 5;
+    if (!pi->is_dummy_) {
+      if (GAMESTATE->demonstration_or_jukebox_) {
+        pi->GetPlayerState()->player_controller_ = PC_CPU;
+        pi->GetPlayerState()->cpu_skill_ = 5;
       } else if (GAMESTATE->IsCpuPlayer(pi->GetStepsAndTrailIndex())) {
-        pi->GetPlayerState()->m_PlayerController = PC_CPU;
-        int iMeter = pSteps->GetMeter();
-        int iNewSkill =
-            SCALE(iMeter, MIN_METER, MAX_METER, 0, NUM_SKILL_LEVELS - 1);
+        pi->GetPlayerState()->player_controller_ = PC_CPU;
+        int meter = steps->GetMeter();
+        int new_skill =
+            SCALE(meter, MIN_METER, MAX_METER, 0, NUM_SKILL_LEVELS - 1);
         /* Watch out: songs aren't actually bound by MAX_METER. */
-        iNewSkill = std::clamp(iNewSkill, 0, NUM_SKILL_LEVELS - 1);
-        pi->GetPlayerState()->m_iCpuSkill = iNewSkill;
+        new_skill = std::clamp(new_skill, 0, NUM_SKILL_LEVELS - 1);
+        pi->GetPlayerState()->cpu_skill_ = new_skill;
       } else {
         if (pi->GetPlayerState()
-                ->m_PlayerOptions.GetCurrent()
-                .m_fPlayerAutoPlay != 0) {
-          pi->GetPlayerState()->m_PlayerController = PC_AUTOPLAY;
+                ->player_options_.GetCurrent()
+                .player_auto_play_ != 0) {
+          pi->GetPlayerState()->player_controller_ = PC_AUTOPLAY;
         } else {
-          pi->GetPlayerState()->m_PlayerController =
+          pi->GetPlayerState()->player_controller_ =
               GamePreferences::m_AutoPlay;
         }
       }
     }
   }
 
-  bool bAllReverse = true;
-  bool bAtLeastOneReverse = false;
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+  bool all_reverse = true;
+  bool at_least_one_reverse = false;
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
     if (pi->GetPlayerState()
-            ->m_PlayerOptions.GetCurrent()
-            .m_fScrolls[PlayerOptions::SCROLL_REVERSE] == 1) {
-      bAtLeastOneReverse = true;
+            ->player_options_.GetCurrent()
+            .scrolls_[PlayerOptions::SCROLL_REVERSE] == 1) {
+      at_least_one_reverse = true;
     } else {
-      bAllReverse = false;
+      all_reverse = false;
     }
   }
 
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    bool bReverse = pi->GetPlayerState()
-                        ->m_PlayerOptions.GetCurrent()
-                        .m_fScrolls[PlayerOptions::SCROLL_REVERSE] == 1;
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    bool reverse = pi->GetPlayerState()
+                       ->player_options_.GetCurrent()
+                       .scrolls_[PlayerOptions::SCROLL_REVERSE] == 1;
 
-    if (pi->m_pStepsDisplay) {
-      pi->m_pStepsDisplay->PlayCommand(
-          bReverse ? "SetReverse" : "SetNoReverse");
+    if (pi->steps_display_) {
+      pi->steps_display_->PlayCommand(reverse ? "SetReverse" : "SetNoReverse");
     }
   }
 
-  m_LyricDisplay.PlayCommand(
-      bAllReverse          ? "SetReverse"
-      : bAtLeastOneReverse ? "SetOneReverse"
-                           : "SetNoReverse");
+  lyric_display_.PlayCommand(
+      all_reverse            ? "SetReverse"
+      : at_least_one_reverse ? "SetOneReverse"
+                             : "SetNoReverse");
 
   // Load lyrics
   // XXX: don't load this here (who and why? -aj)
-  LyricsLoader LL;
-  if (GAMESTATE->m_pCurSong->HasLyrics()) {
-    LL.LoadFromLRCFile(
-        GAMESTATE->m_pCurSong->GetLyricsPath(), *GAMESTATE->m_pCurSong);
+  LyricsLoader ll;
+  if (GAMESTATE->cur_song_->HasLyrics()) {
+    ll.LoadFromLRCFile(
+        GAMESTATE->cur_song_->GetLyricsPath(), *GAMESTATE->cur_song_);
   }
 
   // Set up song-specific graphics.
 
   // Check to see if any players are in beginner mode.
   // Note: steps can be different if turn modifiers are used.
-  if (PREFSMAN->m_bShowBeginnerHelper) {
-    FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
+  if (PREFSMAN->show_beginner_helper_) {
+    FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
       PlayerNumber pn = pi->GetStepsAndTrailIndex();
       if (GAMESTATE->IsHumanPlayer(pn) &&
-          GAMESTATE->m_pCurSteps[pn]->GetDifficulty() == Difficulty_Beginner) {
-        m_BeginnerHelper.AddPlayer(pn, pi->m_pPlayer->GetNoteData());
+          GAMESTATE->cur_steps_[pn]->GetDifficulty() == Difficulty_Beginner) {
+        beginner_helper_.AddPlayer(pn, pi->player_->GetNoteData());
       }
     }
   }
 
-  if (m_pSongBackground) {
-    m_pSongBackground->Unload();
+  if (song_background_) {
+    song_background_->Unload();
   }
 
-  if (m_pSongForeground) {
-    m_pSongForeground->Unload();
+  if (song_foreground_) {
+    song_foreground_->Unload();
   }
 
-  if (!PREFSMAN->m_bShowBeginnerHelper || !m_BeginnerHelper.Init(2)) {
-    m_BeginnerHelper.SetVisible(false);
+  if (!PREFSMAN->show_beginner_helper_ || !beginner_helper_.Init(2)) {
+    beginner_helper_.SetVisible(false);
 
     // BeginnerHelper disabled, or failed to load.
-    if (m_pSongBackground) {
-      m_pSongBackground->LoadFromSong(GAMESTATE->m_pCurSong);
+    if (song_background_) {
+      song_background_->LoadFromSong(GAMESTATE->cur_song_);
     }
 
-    if (!GAMESTATE->m_bDemonstrationOrJukebox) {
+    if (!GAMESTATE->demonstration_or_jukebox_) {
       /* This will fade from a preset brightness to the actual brightness
        * (based on prefs and "cover"). The preset brightness may be 0 (to
        * fade from black), or it might be 1, if the stage screen has the
        * song BG and we're coming from it (like Pump). This used to be done
        * in SM_PlayReady, but that means it's impossible to snap to the
        * new brightness immediately. */
-      if (m_pSongBackground) {
-        m_pSongBackground->SetBrightness(INITIAL_BACKGROUND_BRIGHTNESS);
-        m_pSongBackground->FadeToActualBrightness();
+      if (song_background_) {
+        song_background_->SetBrightness(INITIAL_BACKGROUND_BRIGHTNESS);
+        song_background_->FadeToActualBrightness();
       }
     }
   } else {
-    m_BeginnerHelper.SetVisible(true);
+    beginner_helper_.SetVisible(true);
   }
 
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    if (!pi->GetPlayerStageStats()->m_bFailed) {
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    if (!pi->GetPlayerStageStats()->failed_) {
       // give a little life back between stages
-      if (pi->m_pLifeMeter) {
-        pi->m_pLifeMeter->OnLoadSong();
+      if (pi->life_meter_) {
+        pi->life_meter_->OnLoadSong();
       }
-      if (pi->m_pPrimaryScoreDisplay) {
-        pi->m_pPrimaryScoreDisplay->OnLoadSong();
+      if (pi->primary_score_display_) {
+        pi->primary_score_display_->OnLoadSong();
       }
-      if (pi->m_pSecondaryScoreDisplay) {
-        pi->m_pSecondaryScoreDisplay->OnLoadSong();
+      if (pi->secondary_score_display_) {
+        pi->secondary_score_display_->OnLoadSong();
       }
     }
   }
-  if (m_pCombinedLifeMeter) {
-    m_pCombinedLifeMeter->OnLoadSong();
+  if (combined_life_meter_) {
+    combined_life_meter_->OnLoadSong();
   }
 
-  if (m_pSongForeground) {
-    m_pSongForeground->LoadFromSong(GAMESTATE->m_pCurSong);
+  if (song_foreground_) {
+    song_foreground_->LoadFromSong(GAMESTATE->cur_song_);
   }
 
-  m_fTimeSinceLastDancingComment = 0;
+  time_since_last_dancing_comment_ = 0;
 
   /* m_soundMusic and m_pSongBackground take a very long time to load,
    * so cap fDelta at 0 so m_NextSong will show up on screen.
    * -Chris */
-  m_bZeroDeltaOnNextUpdate = true;
+  zero_delta_on_next_update_ = true;
   SCREENMAN->ZeroNextUpdate();
 
   // Load cabinet lights data
@@ -1405,17 +1383,16 @@ void ScreenGameplay::LoadNextSong() {
 
   /* Load the music last, since it may start streaming and we don't want the
    * music to compete with other loading. */
-  m_AutoKeysounds.FinishLoading();
-  m_pSoundMusic = m_AutoKeysounds.GetSound();
+  auto_keysounds_.FinishLoading();
+  sound_music_ = auto_keysounds_.GetSound();
 
   /* Give SoundEffectControls the new RageSoundReaders. */
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    RageSoundReader* pPlayerSound = m_AutoKeysounds.GetPlayerSound(pi->m_pn);
-    if (pPlayerSound == nullptr &&
-        pi->m_pn == GAMESTATE->GetMasterPlayerNumber()) {
-      pPlayerSound = m_AutoKeysounds.GetSharedSound();
-    }
-    pi->m_SoundEffectControl.SetSoundReader(pPlayerSound);
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    RageSoundReader* sound_reader =
+        pi->pn_ == GAMESTATE->GetMasterPlayerNumber()
+            ? auto_keysounds_.GetSharedSound()
+            : nullptr;
+    pi->sound_effect_control_.SetSoundReader(sound_reader);
   }
 
   MESSAGEMAN->Broadcast("DoneLoadingNextSong");
@@ -1427,73 +1404,73 @@ void ScreenGameplay::LoadLights() {
   }
 
   // First, check if the song has explicit lights
-  m_CabinetLightsNoteData.Init();
-  ASSERT(GAMESTATE->m_pCurSong != nullptr);
+  cabinet_lights_note_data_.Init();
+  ASSERT(GAMESTATE->cur_song_ != nullptr);
 
-  const Steps* pSteps = SongUtil::GetClosestNotes(
-      GAMESTATE->m_pCurSong, StepsType_lights_cabinet, Difficulty_Medium);
-  if (pSteps != nullptr) {
-    pSteps->GetNoteData(m_CabinetLightsNoteData);
+  const Steps* steps = SongUtil::GetClosestNotes(
+      GAMESTATE->cur_song_, StepsType_lights_cabinet, Difficulty_Medium);
+  if (steps != nullptr) {
+    steps->GetNoteData(cabinet_lights_note_data_);
     return;
   }
 
   // No explicit lights.  Create autogen lights.
-  std::string sDifficulty = PREFSMAN->m_sLightsStepsDifficulty;
-  std::vector<std::string> asDifficulties;
-  split(sDifficulty, ",", asDifficulties);
+  std::string difficulty = PREFSMAN->lights_steps_difficulty_;
+  std::vector<std::string> difficulties;
+  split(difficulty, ",", difficulties);
 
   // Always use the steps from the primary steps type so that lights are
   // consistent over single and double styles.
   StepsType st =
-      GAMEMAN->GetHowToPlayStyleForGame(GAMESTATE->m_pCurGame)->m_StepsType;
+      GAMEMAN->GetHowToPlayStyleForGame(GAMESTATE->cur_game_)->steps_type_;
 
   Difficulty d1 = Difficulty_Invalid;
-  if (asDifficulties.size() > 0) {
-    if (CompareNoCase(asDifficulties[0], "selected") == 0) {
+  if (difficulties.size() > 0) {
+    if (CompareNoCase(difficulties[0], "selected") == 0) {
       // Base lights off current difficulty of active player
       // Can be either P1 or P2 if they're individual or P1 if both are active
-      FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
+      FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
         PlayerNumber pn = pi->GetStepsAndTrailIndex();
 
         if (GAMESTATE->IsPlayerEnabled(pn)) {
-          d1 = GAMESTATE->m_pCurSteps[pn]->GetDifficulty();
+          d1 = GAMESTATE->cur_steps_[pn]->GetDifficulty();
           break;
         }
       }
     } else {
-      d1 = StringToDifficulty(asDifficulties[0]);
+      d1 = StringToDifficulty(difficulties[0]);
     }
   }
 
-  pSteps = SongUtil::GetClosestNotes(GAMESTATE->m_pCurSong, st, d1);
+  steps = SongUtil::GetClosestNotes(GAMESTATE->cur_song_, st, d1);
 
   // If we can't find anything at all, stop.
-  if (pSteps == nullptr) {
+  if (steps == nullptr) {
     return;
   }
 
-  NoteData TapNoteData1;
-  pSteps->GetNoteData(TapNoteData1);
+  NoteData tap_note_data1;
+  steps->GetNoteData(tap_note_data1);
 
   // taken from oitg, restores arrow -> marquee/bass light mapping.
   // if the user has a pref for more than one difficulty to make the lighting
   // chart...
-  if (asDifficulties.size() > 1) {
-    Difficulty d2 = StringToDifficulty(asDifficulties[1]);
+  if (difficulties.size() > 1) {
+    Difficulty d2 = StringToDifficulty(difficulties[1]);
 
-    Steps* pSteps2;
+    Steps* steps2;
 
-    pSteps2 = SongUtil::GetClosestNotes(GAMESTATE->m_pCurSong, st, d2);
+    steps2 = SongUtil::GetClosestNotes(GAMESTATE->cur_song_, st, d2);
 
     // if the difficulities are actually different
     // then we can use them to generate a lighting chart.
     // as the user defined.
-    if (pSteps != pSteps2) {
-      NoteData TapNoteData2;
-      pSteps2->GetNoteData(TapNoteData2);
+    if (steps != steps2) {
+      NoteData tap_note_data2;
+      steps2->GetNoteData(tap_note_data2);
 
       NoteDataUtil::LoadTransformedLightsFromTwo(
-          TapNoteData1, TapNoteData2, m_CabinetLightsNoteData);
+          tap_note_data1, tap_note_data2, cabinet_lights_note_data_);
       return;
     }
 
@@ -1501,93 +1478,88 @@ void ScreenGameplay::LoadLights() {
   }
 
   NoteDataUtil::LoadTransformedLights(
-      TapNoteData1, m_CabinetLightsNoteData,
-      GAMEMAN->GetStepsTypeInfo(StepsType_lights_cabinet).iNumTracks);
+      tap_note_data1, cabinet_lights_note_data_,
+      GAMEMAN->GetStepsTypeInfo(StepsType_lights_cabinet).num_tracks_);
 }
 
 void ScreenGameplay::StartPlayingSong(
-    float fMinTimeToNotes, float fMinTimeToMusic) {
-  ASSERT(fMinTimeToNotes >= 0);
-  ASSERT(fMinTimeToMusic >= 0);
+    float min_time_to_notes, float min_time_to_music) {
+  ASSERT(min_time_to_notes >= 0);
+  ASSERT(min_time_to_music >= 0);
 
-  m_pSoundMusic->SetProperty("AccurateSync", true);
+  sound_music_->SetProperty("AccurateSync", true);
 
   RageSoundParams p;
-  p.m_fSpeed = GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
-  p.StopMode = RageSoundParams::M_CONTINUE;
+  p.speed_ = GAMESTATE->song_options_.GetCurrent().music_rate_;
+  p.stop_mode_ = RageSoundParams::M_CONTINUE;
 
   {
-    const float fFirstSecond = GAMESTATE->m_pCurSong->GetFirstSecond();
-    float fStartDelay = fMinTimeToNotes - fFirstSecond;
-    fStartDelay = std::max(fStartDelay, fMinTimeToMusic);
-    p.m_StartSecond = -fStartDelay;
+    const float first_second = GAMESTATE->cur_song_->GetFirstSecond();
+    float start_delay = min_time_to_notes - first_second;
+    start_delay = std::max(start_delay, min_time_to_music);
+    p.start_second_ = -start_delay;
   }
 
-  ASSERT(!m_pSoundMusic->IsPlaying());
+  ASSERT(!sound_music_->IsPlaying());
   {
-    float fSecondsToStartFadingOutMusic, fSecondsToStartTransitioningOut;
+    float seconds_to_start_fading_out_music, seconds_to_start_transitioning_out;
     GetMusicEndTiming(
-        fSecondsToStartFadingOutMusic, fSecondsToStartTransitioningOut);
+        seconds_to_start_fading_out_music, seconds_to_start_transitioning_out);
 
-    if (fSecondsToStartFadingOutMusic <
-        GAMESTATE->m_pCurSong->m_fMusicLengthSeconds) {
-      p.m_fFadeOutSeconds = MUSIC_FADE_OUT_SECONDS;
-      p.m_LengthSeconds = fSecondsToStartFadingOutMusic +
-                          MUSIC_FADE_OUT_SECONDS - p.m_StartSecond;
+    if (seconds_to_start_fading_out_music <
+        GAMESTATE->cur_song_->music_length_seconds_) {
+      p.fade_out_seconds_ = MUSIC_FADE_OUT_SECONDS;
+      p.length_seconds_ = seconds_to_start_fading_out_music +
+                          MUSIC_FADE_OUT_SECONDS - p.start_second_;
     }
   }
-  m_pSoundMusic->Play(false, &p);
-  if (m_bPaused) {
-    m_pSoundMusic->Pause(true);
+  sound_music_->Play(false, &p);
+  if (paused_) {
+    sound_music_->Pause(true);
   }
 
   /* Make sure GAMESTATE->m_fMusicSeconds is set up. */
-  GAMESTATE->m_Position.m_fMusicSeconds = -5000;
+  GAMESTATE->position_.music_seconds_ = -5000;
   UpdateSongPosition(0);
 
   ASSERT(
-      GAMESTATE->m_Position.m_fMusicSeconds >
+      GAMESTATE->position_.music_seconds_ >
       -4000); /* make sure the "fake timer" code doesn't trigger */
-  FOREACH_EnabledPlayer(pn) {
-    if (GAMESTATE->m_pCurSteps[pn]) {
-      GAMESTATE->m_pCurSteps[pn]->GetTimingData()->PrepareLookup();
-    }
-  }
 }
 
 void ScreenGameplay::set_paused_internal(bool p) {
-  m_bPaused = p;
+  paused_ = p;
   GAMESTATE->SetPaused(p);
 }
 
-void ScreenGameplay::PauseGame(bool bPause, GameController gc) {
-  if (m_bPaused == bPause) {
+void ScreenGameplay::PauseGame(bool pause, GameController gc) {
+  if (paused_ == pause) {
     LOG->Trace(
         "ScreenGameplay::PauseGame(%i) received, but already in that state; "
         "ignored",
-        bPause);
+        pause);
     return;
   }
 
   // Don't pause if we're already tweening out.
-  if (bPause && m_DancingState == STATE_OUTRO) {
+  if (pause && dancing_state_ == STATE_OUTRO) {
     return;
   }
 
   ResetGiveUpTimers(false);
 
-  set_paused_internal(bPause);
-  m_PauseController = gc;
+  set_paused_internal(pause);
+  pause_controller_ = gc;
 
-  m_pSoundMusic->Pause(bPause);
-  if (bPause) {
+  sound_music_->Pause(pause);
+  if (pause) {
     this->PlayCommand("Pause");
   } else {
     this->PlayCommand("Unpause");
   }
 
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    pi->m_pPlayer->SetPaused(m_bPaused);
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    pi->player_->SetPaused(paused_);
   }
 }
 
@@ -1596,57 +1568,55 @@ void ScreenGameplay::PlayTicks() {
   /* TODO: Allow all players to have ticks. Not as simple as it looks.
    * If a loop takes place, it could make one player's ticks come later
    * than intended. Any help here would be appreciated. -Wolfman2000 */
-  Player& player = *m_vPlayerInfo[GAMESTATE->GetMasterPlayerNumber()].m_pPlayer;
+  Player& player = *player_info_[GAMESTATE->GetMasterPlayerNumber()].player_;
   const NoteData& nd = player.GetNoteData();
-  m_GameplayAssist.PlayTicks(nd, player.GetPlayerState());
+  gameplay_assist_.PlayTicks(nd, player.GetPlayerState());
 }
 
 /* Play announcer "type" if it's been at least fSeconds since the last
  * announcer. */
 void ScreenGameplay::PlayAnnouncer(
-    const std::string& type, float fSeconds, float* fDeltaSeconds) {
-  if (GAMESTATE->m_fOpponentHealthPercent == 0) {
+    const std::string& type, float seconds, float* delta_seconds) {
+  if (GAMESTATE->opponent_health_percent_ == 0) {
     return;  // Shut the announcer up
   }
 
   /* Don't play in demonstration. */
-  if (GAMESTATE->m_bDemonstrationOrJukebox) {
+  if (GAMESTATE->demonstration_or_jukebox_) {
     return;
   }
 
   /* Don't play before the first beat, or after we're finished. */
-  if (m_DancingState != STATE_DANCING) {
+  if (dancing_state_ != STATE_DANCING) {
     return;
   }
-  if (GAMESTATE->m_pCurSong ==
+  if (GAMESTATE->cur_song_ ==
           nullptr ||  // this will be true on ScreenDemonstration sometimes
-      GAMESTATE->m_Position.m_fSongBeat <
-          GAMESTATE->m_pCurSong->GetFirstBeat()) {
+      GAMESTATE->position_.song_beat_ < GAMESTATE->cur_song_->GetFirstBeat()) {
     return;
   }
 
-  if (*fDeltaSeconds < fSeconds) {
+  if (*delta_seconds < seconds) {
     return;
   }
-  *fDeltaSeconds = 0;
+  *delta_seconds = 0;
 
   SOUND->PlayOnceFromAnnouncer(type);
 }
 
-void ScreenGameplay::UpdateSongPosition(float fDeltaTime) {
-  if (!m_pSoundMusic->IsPlaying()) {
+void ScreenGameplay::UpdateSongPosition(float delta_time) {
+  if (!sound_music_->IsPlaying()) {
     return;
   }
 
   RageTimer tm;
-  const float fSeconds = m_pSoundMusic->GetPositionSeconds(&tm);
-  const float fAdjust = SOUND->GetFrameTimingAdjustment(fDeltaTime);
+  const float seconds = sound_music_->GetPositionSeconds(&tm);
   GAMESTATE->UpdateSongPosition(
-      fSeconds + fAdjust, GAMESTATE->m_pCurSong->m_SongTiming, tm + fAdjust);
+      seconds, GAMESTATE->cur_song_->song_timing_, tm);
 }
 
 void ScreenGameplay::BeginScreen() {
-  if (GAMESTATE->m_pCurSong == nullptr) {
+  if (GAMESTATE->cur_song_ == nullptr) {
     return;
   }
 
@@ -1657,80 +1627,87 @@ void ScreenGameplay::BeginScreen() {
   StartPlayingSong(MIN_SECONDS_TO_STEP, MIN_SECONDS_TO_MUSIC);
 }
 
-bool ScreenGameplay::AllAreFailing() {
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    if (pi->m_pLifeMeter && !pi->m_pLifeMeter->IsFailing()) {
-      return false;
+bool ScreenGameplay::OneFailed() {
+  const Style* style =
+      GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber());
+  if (style != nullptr &&
+      style->style_type_ == StyleType_TwoPlayersSharedSides) {
+    return combined_life_meter_ != nullptr && combined_life_meter_->IsFailing();
+  }
+
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    if (pi->life_meter_ && pi->life_meter_->IsFailing()) {
+      return true;
     }
   }
-  return true;
+  return false;
 }
 
 void ScreenGameplay::GetMusicEndTiming(
-    float& fSecondsToStartFadingOutMusic,
-    float& fSecondsToStartTransitioningOut) {
-  float fLastStepSeconds = GAMESTATE->m_pCurSong->GetLastSecond();
-  fLastStepSeconds += Player::GetMaxStepDistanceSeconds();
+    float& seconds_to_start_fading_out_music,
+    float& seconds_to_start_transitioning_out) {
+  float last_step_seconds = GAMESTATE->cur_song_->GetLastSecond();
+  last_step_seconds += Player::GetMaxStepDistanceSeconds();
 
-  float fTransitionLength;
+  float transition_length;
   if (!GAMESTATE->IsCourseMode() || IsLastSong()) {
-    fTransitionLength = OUT_TRANSITION_LENGTH;
+    transition_length = OUT_TRANSITION_LENGTH;
   } else {
-    fTransitionLength = COURSE_TRANSITION_LENGTH;
+    transition_length = COURSE_TRANSITION_LENGTH;
   }
 
-  fSecondsToStartTransitioningOut = fLastStepSeconds;
+  seconds_to_start_transitioning_out = last_step_seconds;
 
   // Align the end of the music fade to the end of the transition.
-  float fSecondsToFinishFadingOutMusic =
-      fSecondsToStartTransitioningOut + fTransitionLength;
-  if (fSecondsToFinishFadingOutMusic <
-      GAMESTATE->m_pCurSong->m_fMusicLengthSeconds) {
-    fSecondsToStartFadingOutMusic =
-        fSecondsToFinishFadingOutMusic - MUSIC_FADE_OUT_SECONDS;
+  float seconds_to_finish_fading_out_music =
+      seconds_to_start_transitioning_out + transition_length;
+  if (seconds_to_finish_fading_out_music <
+      GAMESTATE->cur_song_->music_length_seconds_) {
+    seconds_to_start_fading_out_music =
+        seconds_to_finish_fading_out_music - MUSIC_FADE_OUT_SECONDS;
   } else {
-    fSecondsToStartFadingOutMusic =
-        GAMESTATE->m_pCurSong->m_fMusicLengthSeconds;  // don't fade
+    seconds_to_start_fading_out_music =
+        GAMESTATE->cur_song_->music_length_seconds_;  // don't fade
   }
 
   /* Make sure we keep going long enough to register a miss for the last note,
    * and never start fading before the last note. */
-  fSecondsToStartFadingOutMusic =
-      std::max(fSecondsToStartFadingOutMusic, fLastStepSeconds);
-  fSecondsToStartTransitioningOut =
-      std::max(fSecondsToStartTransitioningOut, fLastStepSeconds);
+  seconds_to_start_fading_out_music =
+      std::max(seconds_to_start_fading_out_music, last_step_seconds);
+  seconds_to_start_transitioning_out =
+      std::max(seconds_to_start_transitioning_out, last_step_seconds);
 
   /* Make sure the fade finishes before the transition finishes. */
-  fSecondsToStartTransitioningOut = std::max(
-      fSecondsToStartTransitioningOut, fSecondsToStartFadingOutMusic +
-                                           MUSIC_FADE_OUT_SECONDS -
-                                           fTransitionLength);
+  seconds_to_start_transitioning_out = std::max(
+      seconds_to_start_transitioning_out, seconds_to_start_fading_out_music +
+                                              MUSIC_FADE_OUT_SECONDS -
+                                              transition_length);
 }
 
-void ScreenGameplay::Update(float fDeltaTime) {
-  if (GAMESTATE->m_pCurSong == nullptr) {
+void ScreenGameplay::Update(float delta_time) {
+  if (GAMESTATE->cur_song_ == nullptr) {
     /* ScreenDemonstration will move us to the next screen.  We just need to
      * survive for one update without crashing.  We need to call Screen::Update
      * to make sure we receive the next-screen message. */
-    Screen::Update(fDeltaTime);
+    Screen::Update(delta_time);
     return;
   }
 
-  UpdateSongPosition(fDeltaTime);
+  UpdateSongPosition(delta_time);
 
-  if (m_bZeroDeltaOnNextUpdate) {
+  if (zero_delta_on_next_update_) {
     Screen::Update(0);
-    m_bZeroDeltaOnNextUpdate = false;
+    zero_delta_on_next_update_ = false;
   } else {
-    const float fRate = PREFSMAN->m_bRateModsAffectTweens
-                            ? GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate
-                            : 1.0f;
-    Screen::Update(fDeltaTime * fRate);
+    const float rate = PREFSMAN->rate_mods_affect_tweens_
+                           ? GAMESTATE->song_options_.GetCurrent().music_rate_
+                           : 1.0f;
+    Screen::Update(delta_time * rate);
   }
 
   /* This happens if ScreenDemonstration::HandleScreenMessage sets a new screen
    * when PREFSMAN->m_bDelayedScreenLoad. */
-  if (GAMESTATE->m_pCurSong == nullptr) {
+  if (GAMESTATE->cur_song_ == nullptr) {
     return;
   }
   /* This can happen if ScreenDemonstration::HandleScreenMessage sets a new
@@ -1742,7 +1719,7 @@ void ScreenGameplay::Update(float fDeltaTime) {
   }
 
   /* Update actors when paused, but never move on to another state. */
-  if (m_bPaused) {
+  if (paused_) {
     return;
   }
 
@@ -1750,91 +1727,131 @@ void ScreenGameplay::Update(float fDeltaTime) {
   // m_Music.GetPositionSeconds = %f", m_fOffsetInBeats, m_fBeatsPerSecond,
   // m_Music.GetPositionSeconds() );
 
-  m_AutoKeysounds.Update(fDeltaTime);
+  const Style* style =
+      GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber());
+  const bool shared_sides =
+      style != nullptr && style->style_type_ == StyleType_TwoPlayersSharedSides;
 
   // update GameState HealthState
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    HealthState& hs = pi->GetPlayerState()->m_HealthState;
-    HealthState OldHealthState = hs;
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    bool failing = pi->life_meter_ && pi->life_meter_->IsFailing();
+    bool hot = pi->life_meter_ && pi->life_meter_->IsHot();
+    bool danger = pi->life_meter_ && pi->life_meter_->IsInDanger();
+    if (shared_sides && combined_life_meter_ != nullptr) {
+      failing = combined_life_meter_->IsFailing();
+      hot = combined_life_meter_->IsHot();
+      danger = combined_life_meter_->IsInDanger();
+    }
+
+    HealthState& hs = pi->GetPlayerState()->health_state_;
+    HealthState old_health_state = hs;
     if (GAMESTATE->GetPlayerFailType(pi->GetPlayerState()) != FailType_Off &&
-        pi->m_pLifeMeter && pi->m_pLifeMeter->IsFailing()) {
+        failing) {
       hs = HealthState_Dead;
-    } else if (pi->m_pLifeMeter && pi->m_pLifeMeter->IsHot()) {
+    } else if (hot) {
       hs = HealthState_Hot;
     } else if (
         GAMESTATE->GetPlayerFailType(pi->GetPlayerState()) != FailType_Off &&
-        pi->m_pLifeMeter && pi->m_pLifeMeter->IsInDanger()) {
+        danger) {
       hs = HealthState_Danger;
     } else {
       hs = HealthState_Alive;
     }
 
-    if (hs != OldHealthState) {
+    if (hs != old_health_state) {
       Message msg("HealthStateChanged");
-      msg.SetParam("PlayerNumber", pi->m_pn);
+      msg.SetParam("PlayerNumber", pi->pn_);
       msg.SetParam("HealthState", hs);
-      msg.SetParam("OldHealthState", OldHealthState);
+      msg.SetParam("OldHealthState", old_health_state);
       MESSAGEMAN->Broadcast(msg);
     }
 
-    pi->m_SoundEffectControl.Update(fDeltaTime);
+    pi->sound_effect_control_.Update(delta_time);
   }
 
   {
-    float fSpeed = GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
-    if (GAMESTATE->m_SongOptions.GetCurrent().m_fHaste != 0.0f) {
-      fSpeed *= GetHasteRate();
+    float speed = GAMESTATE->song_options_.GetCurrent().music_rate_;
+    if (GAMESTATE->song_options_.GetCurrent().haste_ != 0.0f) {
+      speed *= GetHasteRate();
     }
 
-    RageSoundParams p = m_pSoundMusic->GetParams();
-    if (std::abs(p.m_fSpeed - fSpeed) > 0.01f && fSpeed >= 0.0f) {
-      p.m_fSpeed = fSpeed;
-      m_pSoundMusic->SetParams(p);
+    RageSoundParams p = sound_music_->GetParams();
+    if (std::abs(p.speed_ - speed) > 0.01f && speed >= 0.0f) {
+      p.speed_ = speed;
+      sound_music_->SetParams(p);
     }
   }
 
-  switch (m_DancingState) {
+  switch (dancing_state_) {
     case STATE_DANCING: {
+      // If we're in TwoPlayerSharedSides, if one player fails, both fail.
+      if (shared_sides) {
+        if (OneFailed()) {
+          FOREACH_EnabledPlayerInfo(player_info_, pi) {
+            PlayerNumber pn = pi->GetStepsAndTrailIndex();
+
+            FailType ft = GAMESTATE->GetPlayerFailType(pi->GetPlayerState());
+            LifeType lt =
+                pi->GetPlayerState()->player_options_.GetStage().life_type_;
+            if (ft == FailType_Off || ft == FailType_EndOfSong) {
+              continue;
+            }
+            if (pi->GetPlayerStageStats()->failed_) {
+              continue; /* failed and is already dead */
+            }
+            pi->GetPlayerStageStats()->failed_ = true;  // fail
+          }
+        }
+      }
+
       /* Set STATSMAN->m_CurStageStats.bFailed for failed players.  In,
        * FAIL_IMMEDIATE, send SM_BeginFailed if all players failed, and kill
        * dead Oni players. */
-      FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+      FOREACH_EnabledPlayerInfo(player_info_, pi) {
         PlayerNumber pn = pi->GetStepsAndTrailIndex();
 
         FailType ft = GAMESTATE->GetPlayerFailType(pi->GetPlayerState());
         LifeType lt =
-            pi->GetPlayerState()->m_PlayerOptions.GetStage().m_LifeType;
+            pi->GetPlayerState()->player_options_.GetStage().life_type_;
         if (ft == FailType_Off || ft == FailType_EndOfSong) {
           continue;
         }
 
-        // check for individual fail
-        if (pi->m_pLifeMeter == nullptr || !pi->m_pLifeMeter->IsFailing()) {
-          continue; /* isn't failing */
+        if (shared_sides) {
+          if (combined_life_meter_ != nullptr &&
+              !combined_life_meter_->IsFailing()) {
+            continue; /* isn't failing */
+          }
+        } else {
+          // check for individual fail
+          if (pi->life_meter_ == nullptr || !pi->life_meter_->IsFailing()) {
+            continue; /* isn't failing */
+          }
         }
-        if (pi->GetPlayerStageStats()->m_bFailed) {
+
+        if (pi->GetPlayerStageStats()->failed_) {
           continue; /* failed and is already dead */
         }
 
         LOG->Trace("Player %d failed", (int)pn);
-        pi->GetPlayerStageStats()->m_bFailed = true;  // fail
-
+        pi->GetPlayerStageStats()->failed_ = true;  // fail
+        pi->life_meter_->SetLife(0);
         {
           Message msg("PlayerFailed");
-          msg.SetParam("PlayerNumber", pi->m_pn);
+          msg.SetParam("PlayerNumber", pi->pn_);
           MESSAGEMAN->Broadcast(msg);
         }
 
         // Check for and do Oni die.
-        bool bAllowOniDie = false;
+        bool allow_oni_die = false;
         switch (lt) {
           case LifeType_Battery:
-            bAllowOniDie = true;
+            allow_oni_die = true;
           default:
             break;
         }
-        if (bAllowOniDie && ft == FailType_Immediate) {
-          if (!STATSMAN->m_CurStageStats
+        if (allow_oni_die && ft == FailType_Immediate) {
+          if (!STATSMAN->cur_stage_stats_
                    .AllFailed())  // if not the last one to fail
           {
             // kill them!
@@ -1843,138 +1860,112 @@ void ScreenGameplay::Update(float fDeltaTime) {
         }
       }
 
-      bool bAllFailed = true;
-      FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+      bool all_failed = true;
+      FOREACH_EnabledPlayerInfo(player_info_, pi) {
         FailType ft = GAMESTATE->GetPlayerFailType(pi->GetPlayerState());
         switch (ft) {
           case FailType_Immediate:
-            if (pi->m_pLifeMeter == nullptr ||
-                (pi->m_pLifeMeter && !pi->m_pLifeMeter->IsFailing())) {
-              bAllFailed = false;
+            if (shared_sides) {
+              if (combined_life_meter_ != nullptr &&
+                  !combined_life_meter_->IsFailing()) {
+                all_failed = false;
+              }
+            } else {
+              if (pi->life_meter_ == nullptr ||
+                  (pi->life_meter_ && !pi->life_meter_->IsFailing())) {
+                all_failed = false;
+              }
             }
             break;
           case FailType_ImmediateContinue:
           case FailType_EndOfSong:
-            bAllFailed = false;  // wait until the end of the song to fail.
+            all_failed = false;  // wait until the end of the song to fail.
             break;
           case FailType_Off:
-            bAllFailed = false;  // never fail.
+            all_failed = false;  // never fail.
             break;
           default:
             FAIL_M("Invalid fail type! Aborting...");
         }
       }
 
-      if (bAllFailed) {
-        m_pSoundMusic->StopPlaying();
+      if (all_failed) {
+        sound_music_->StopPlaying();
         SCREENMAN->PostMessageToTopScreen(SM_NotesEnded, 0);
-        m_LyricDisplay.Stop();
+        lyric_display_.Stop();
       }
 
       // Update living players' alive time
       // HACK: Don't scale alive time when using tab/tilde.  Instead of
       // accumulating time from a timer, this time should instead be tied to the
       // music position.
-      float fUnscaledDeltaTime = m_timerGameplaySeconds.GetDeltaTime();
+      float unscaled_delta_time = timer_gameplay_seconds_.GetDeltaTime();
 
       FOREACH_EnabledPlayerInfo(
-          m_vPlayerInfo, pi) if (!pi->GetPlayerStageStats()->m_bFailed)
-          pi->GetPlayerStageStats()
-              ->m_fAliveSeconds +=
-          fUnscaledDeltaTime *
-          GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
+          player_info_, pi) if (!pi->GetPlayerStageStats()->failed_) pi
+          ->GetPlayerStageStats()
+          ->alive_seconds_ += unscaled_delta_time *
+                              GAMESTATE->song_options_.GetCurrent().music_rate_;
 
       // update fGameplaySeconds
-      STATSMAN->m_CurStageStats.m_fGameplaySeconds += fUnscaledDeltaTime;
-      float curBeat = GAMESTATE->m_Position.m_fSongBeat;
-      Song& s = *GAMESTATE->m_pCurSong;
+      STATSMAN->cur_stage_stats_.gameplay_seconds_ += unscaled_delta_time;
+      float cur_beat = GAMESTATE->position_.song_beat_;
+      Song& s = *GAMESTATE->cur_song_;
 
-      if (curBeat >= s.GetFirstBeat() && curBeat < s.GetLastBeat()) {
-        STATSMAN->m_CurStageStats.m_fStepsSeconds += fUnscaledDeltaTime;
+      if (cur_beat >= s.GetFirstBeat() && cur_beat < s.GetLastBeat()) {
+        STATSMAN->cur_stage_stats_.steps_seconds_ += unscaled_delta_time;
 
         UpdateHasteRate();
 
-        if (GAMESTATE->m_SongOptions.GetCurrent().m_fHaste != 0.0f) {
-          float fHasteRate = GetHasteRate();
+        if (GAMESTATE->song_options_.GetCurrent().haste_ != 0.0f) {
+          float haste_rate = GetHasteRate();
           // For negative haste, accumulate seconds while the song is slowed
           // down.
-          if (GAMESTATE->m_SongOptions.GetCurrent().m_fHaste < 0) {
-            GAMESTATE->m_fAccumulatedHasteSeconds -=
-                (fUnscaledDeltaTime * fHasteRate) - fUnscaledDeltaTime;
+          if (GAMESTATE->song_options_.GetCurrent().haste_ < 0) {
+            GAMESTATE->accumulated_haste_seconds_ -=
+                (unscaled_delta_time * haste_rate) - unscaled_delta_time;
           }
           // For positive haste, accumulate seconds while the song is sped up.
           else {
-            GAMESTATE->m_fAccumulatedHasteSeconds +=
-                (fUnscaledDeltaTime * fHasteRate) - fUnscaledDeltaTime;
+            GAMESTATE->accumulated_haste_seconds_ +=
+                (unscaled_delta_time * haste_rate) - unscaled_delta_time;
           }
         }
       }
 
       // Check for end of song
       {
-        float fSecondsToStartFadingOutMusic, fSecondsToStartTransitioningOut;
+        float seconds_to_start_fading_out_music,
+            seconds_to_start_transitioning_out;
         GetMusicEndTiming(
-            fSecondsToStartFadingOutMusic, fSecondsToStartTransitioningOut);
+            seconds_to_start_fading_out_music,
+            seconds_to_start_transitioning_out);
 
-        bool bAllReallyFailed = STATSMAN->m_CurStageStats.AllFailed();
-        if (bAllReallyFailed) {
-          fSecondsToStartTransitioningOut += BEGIN_FAILED_DELAY;
+        bool all_really_failed = STATSMAN->cur_stage_stats_.AllFailed();
+        if (all_really_failed) {
+          seconds_to_start_transitioning_out += BEGIN_FAILED_DELAY;
         }
 
-        if (GAMESTATE->m_Position.m_fMusicSeconds >=
-                fSecondsToStartTransitioningOut &&
-            !m_NextSong.IsTransitioning()) {
+        if (GAMESTATE->position_.music_seconds_ >=
+                seconds_to_start_transitioning_out &&
+            !next_song_.IsTransitioning()) {
           this->PostScreenMessage(SM_NotesEnded, 0);
         }
       }
 
-      // update 2d dancing characters
-      FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-        DancingCharacters* pCharacter = nullptr;
-        if (m_pSongBackground) {
-          pCharacter = m_pSongBackground->GetDancingCharacters();
-        }
-        if (pCharacter != nullptr) {
-          TapNoteScore tns = pi->m_pPlayer->GetLastTapNoteScore();
-
-          ANIM_STATES_2D state = AS2D_MISS;
-
-          switch (tns) {
-            case TNS_W4:
-            case TNS_W3:
-              state = AS2D_GOOD;
-              break;
-            case TNS_W2:
-            case TNS_W1:
-              state = AS2D_GREAT;
-              break;
-            default:
-              state = AS2D_MISS;
-              break;
-          }
-
-          if (state == AS2D_GREAT &&
-              pi->GetPlayerState()->m_HealthState == HealthState_Hot) {
-            state = AS2D_FEVER;
-          }
-
-          pCharacter->Change2DAnimState(pi->m_pn, state);
-        }
-      }
-
       // Check for enemy death in enemy battle
-      static float fLastSeenEnemyHealth = 1;
-      if (fLastSeenEnemyHealth != GAMESTATE->m_fOpponentHealthPercent) {
-        fLastSeenEnemyHealth = GAMESTATE->m_fOpponentHealthPercent;
+      static float last_seen_enemy_health = 1;
+      if (last_seen_enemy_health != GAMESTATE->opponent_health_percent_) {
+        last_seen_enemy_health = GAMESTATE->opponent_health_percent_;
 
-        if (GAMESTATE->m_fOpponentHealthPercent == 0) {
+        if (GAMESTATE->opponent_health_percent_ == 0) {
           // HACK:  Load incorrect directory on purpose for now.
           PlayAnnouncer("gameplay battle damage level3", 0);
 
           GAMESTATE->RemoveAllActiveAttacks();
 
-          FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-            if (!GAMESTATE->IsCpuPlayer(pi->m_pn)) {
+          FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+            if (!GAMESTATE->IsCpuPlayer(pi->pn_)) {
               continue;
             }
 
@@ -1984,52 +1975,53 @@ void ScreenGameplay::Update(float fDeltaTime) {
       }
 
       // update give up
-      bool bGiveUpTimerFired = false;
-      bGiveUpTimerFired =
-          !m_GiveUpTimer.IsZero() && m_GiveUpTimer.Ago() > GIVE_UP_SECONDS;
-      m_gave_up = bGiveUpTimerFired;
-      m_skipped_song =
-          !m_SkipSongTimer.IsZero() && m_SkipSongTimer.Ago() > GIVE_UP_SECONDS;
+      bool give_up_timer_fired = false;
+      give_up_timer_fired =
+          !give_up_timer_.IsZero() && give_up_timer_.Ago() > GIVE_UP_SECONDS;
+      gave_up_ = give_up_timer_fired;
+      skipped_song_ = !skip_song_timer_.IsZero() &&
+                      skip_song_timer_.Ago() > GIVE_UP_SECONDS;
 
-      bool bAllHumanHaveBigMissCombo = true;
-      FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-        if (pi->GetPlayerState()->m_PlayerOptions.GetCurrent().m_FailType ==
+      bool all_human_have_big_miss_combo = true;
+      FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+        if (pi->GetPlayerState()->player_options_.GetCurrent().fail_type_ ==
                 FailType_Off ||
-            pi->GetPlayerState()->m_HealthState < HealthState_Dead) {
-          bAllHumanHaveBigMissCombo = false;
+            pi->GetPlayerState()->health_state_ < HealthState_Dead) {
+          all_human_have_big_miss_combo = false;
           break;
         }
       }
-      if (bAllHumanHaveBigMissCombo)  // possible to get in here.
+      if (all_human_have_big_miss_combo)  // possible to get in here.
       {
-        bAllHumanHaveBigMissCombo =
+        all_human_have_big_miss_combo =
             FAIL_ON_MISS_COMBO.GetValue() != -1 &&
-            STATSMAN->m_CurStageStats.GetMinimumMissCombo() >=
+            STATSMAN->cur_stage_stats_.GetMinimumMissCombo() >=
                 (unsigned int)FAIL_ON_MISS_COMBO;
       }
-      if (bGiveUpTimerFired || bAllHumanHaveBigMissCombo || m_skipped_song) {
-        STATSMAN->m_CurStageStats.m_bGaveUp = true;
-        FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-          pi->GetPlayerStageStats()->m_bFailed |= bAllHumanHaveBigMissCombo;
-          pi->GetPlayerStageStats()->m_bDisqualified |=
-              bGiveUpTimerFired;  // Don't disqualify if failing for miss combo.
-                                  // The player should still be eligable for a
-                                  // high score on courses.
+      if (give_up_timer_fired || all_human_have_big_miss_combo ||
+          skipped_song_) {
+        STATSMAN->cur_stage_stats_.gave_up_ = true;
+        FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+          pi->GetPlayerStageStats()->failed_ |= all_human_have_big_miss_combo;
+          pi->GetPlayerStageStats()->disqualified_ |=
+              give_up_timer_fired;  // Don't disqualify if failing for miss
+                                    // combo. The player should still be
+                                    // eligable for a high score on courses.
         }
         ResetGiveUpTimers(false);
-        if (GIVING_UP_GOES_TO_PREV_SCREEN && !m_skipped_song) {
+        if (GIVING_UP_GOES_TO_PREV_SCREEN && !skipped_song_) {
           BeginBackingOutFromGameplay();
         } else {
-          m_pSoundMusic->StopPlaying();
+          sound_music_->StopPlaying();
           this->PostScreenMessage(SM_NotesEnded, 0);
         }
         return;
       }
 
       // Check to see if it's time to play a ScreenGameplay comment
-      m_fTimeSinceLastDancingComment += fDeltaTime;
+      time_since_last_dancing_comment_ += delta_time;
 
-      PlayMode mode = GAMESTATE->m_PlayMode;
+      PlayMode mode = GAMESTATE->play_mode_;
       switch (mode) {
         case PLAY_MODE_REGULAR:
         case PLAY_MODE_BATTLE:
@@ -2075,13 +2067,13 @@ void ScreenGameplay::DrawPrimitives() {
   // This also solves the problem of the ComboUnderField metric putting the
   // combo underneath the opaque notefield board.
   // -Kyz
-  if (m_pSongBackground) {
-    m_pSongBackground->m_disable_draw = false;
-    m_pSongBackground->Draw();
-    m_pSongBackground->m_disable_draw = true;
+  if (song_background_) {
+    song_background_->disable_draw_ = false;
+    song_background_->Draw();
+    song_background_->disable_draw_ = true;
   }
-  FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-    pi->m_pPlayer->DrawNoteFieldBoard();
+  FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+    pi->player_->DrawNoteFieldBoard();
   }
   // Clear the z buffer so 3D notes aren't hidden by anything in the underlay
   // using masking. -Kyz
@@ -2090,97 +2082,97 @@ void ScreenGameplay::DrawPrimitives() {
 }
 
 void ScreenGameplay::FailFadeRemovePlayer(PlayerInfo* pi) {
-  SOUND->PlayOnceFromDir(THEME->GetPathS(m_sName, "oni die"));
+  SOUND->PlayOnceFromDir(THEME->GetPathS(name_, "oni die"));
   pi->ShowOniGameOver();
-  int tracks = pi->m_NoteData.GetNumTracks();
-  pi->m_NoteData.Init();                // remove all notes and scoring
-  pi->m_NoteData.SetNumTracks(tracks);  // reset the number of tracks.
-  pi->m_pPlayer->FadeToFail();          // tell the NoteField to fade to white
+  int tracks = pi->note_data_.GetNumTracks();
+  pi->note_data_.Init();                // remove all notes and scoring
+  pi->note_data_.SetNumTracks(tracks);  // reset the number of tracks.
+  pi->player_->FadeToFail();            // tell the NoteField to fade to white
 }
 
-float ScreenGameplay::GetHasteRate() { return m_fCurrHasteRate; }
+float ScreenGameplay::GetHasteRate() { return curr_haste_rate_; }
 
 void ScreenGameplay::UpdateHasteRate() {
-  if (GAMESTATE->m_Position.m_fMusicSeconds <
-          GAMESTATE->m_fLastHasteUpdateMusicSeconds ||  // new song
-      GAMESTATE->m_Position.m_fMusicSeconds >
-          GAMESTATE->m_fLastHasteUpdateMusicSeconds +
-              m_fHasteTimeBetweenUpdates) {
-    bool bAnyPlayerHitAllNotes = false;
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-      if (!GAMESTATE->IsHumanPlayer(pi->m_pn)) {
+  if (GAMESTATE->position_.music_seconds_ <
+          GAMESTATE->last_haste_update_music_seconds_ ||  // new song
+      GAMESTATE->position_.music_seconds_ >
+          GAMESTATE->last_haste_update_music_seconds_ +
+              haste_time_between_updates_) {
+    bool any_player_hit_all_notes = false;
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
+      if (!GAMESTATE->IsHumanPlayer(pi->pn_)) {
         continue;
       }
 
-      PlayerState* pPS = pi->GetPlayerState();
-      if (pPS->m_iTapsHitSinceLastHasteUpdate > 0 &&
-          pPS->m_iTapsMissedSinceLastHasteUpdate == 0) {
-        bAnyPlayerHitAllNotes = true;
+      PlayerState* ps = pi->GetPlayerState();
+      if (ps->taps_hit_since_last_haste_update_ > 0 &&
+          ps->taps_missed_since_last_haste_update_ == 0) {
+        any_player_hit_all_notes = true;
       }
 
-      pPS->m_iTapsHitSinceLastHasteUpdate = 0;
-      pPS->m_iTapsMissedSinceLastHasteUpdate = 0;
+      ps->taps_hit_since_last_haste_update_ = 0;
+      ps->taps_missed_since_last_haste_update_ = 0;
     }
 
-    if (bAnyPlayerHitAllNotes) {
-      GAMESTATE->m_fHasteRate += 0.1f;
+    if (any_player_hit_all_notes) {
+      GAMESTATE->haste_rate_ += 0.1f;
     }
-    rage_clamp(GAMESTATE->m_fHasteRate, -1.0f, +1.0f);
+    rage_clamp(GAMESTATE->haste_rate_, -1.0f, +1.0f);
 
-    GAMESTATE->m_fLastHasteUpdateMusicSeconds =
-        GAMESTATE->m_Position.m_fMusicSeconds;
+    GAMESTATE->last_haste_update_music_seconds_ =
+        GAMESTATE->position_.music_seconds_;
   }
 
   /* If the life meter is less than half full, push the haste rate down to let
    * the player use his accumulated haste time. */
-  float fMaxLife = 0;
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    if (!GAMESTATE->IsHumanPlayer(pi->m_pn)) {
+  float max_life = 0;
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    if (!GAMESTATE->IsHumanPlayer(pi->pn_)) {
       continue;
     }
     // In Battle/Rave mode, the players don't have life meters.
-    if (pi->m_pLifeMeter) {
-      fMaxLife = std::max(fMaxLife, pi->m_pLifeMeter->GetLife());
+    if (pi->life_meter_) {
+      max_life = std::max(max_life, pi->life_meter_->GetLife());
     } else {
-      fMaxLife = 1;
+      max_life = 1;
     }
   }
-  if (fMaxLife <= m_fHasteLifeSwitchPoint) {
-    GAMESTATE->m_fHasteRate =
-        SCALE(fMaxLife, 0.0f, m_fHasteLifeSwitchPoint, -1.0f, 0.0f);
+  if (max_life <= haste_life_switch_point_) {
+    GAMESTATE->haste_rate_ =
+        SCALE(max_life, 0.0f, haste_life_switch_point_, -1.0f, 0.0f);
   }
-  rage_clamp(GAMESTATE->m_fHasteRate, -1.0f, +1.0f);
+  rage_clamp(GAMESTATE->haste_rate_, -1.0f, +1.0f);
 
-  float fSpeed = 1.0f;
+  float speed = 1.0f;
   // If there are no turning points or no add amounts, the bad themer probably
   // thinks that's a way to disable haste. Since we're outside a lua function,
   // crashing (asserting) won't point back to the source of the problem.
-  if (m_HasteTurningPoints.size() < 2 || m_HasteAddAmounts.size() < 2 ||
-      m_HasteTurningPoints.size() != m_HasteAddAmounts.size()) {
-    m_fCurrHasteRate = fSpeed;
+  if (haste_turning_points_.size() < 2 || haste_add_amounts_.size() < 2 ||
+      haste_turning_points_.size() != haste_add_amounts_.size()) {
+    curr_haste_rate_ = speed;
     return;
   }
-  float options_haste = GAMESTATE->m_SongOptions.GetCurrent().m_fHaste;
+  float options_haste = GAMESTATE->song_options_.GetCurrent().haste_;
   float scale_from_low = -1;
   float scale_from_high = 1;
   float scale_to_low = 0;
   float scale_to_high = 0;
-  for (size_t turning_point = 0; turning_point < m_HasteTurningPoints.size();
+  for (size_t turning_point = 0; turning_point < haste_turning_points_.size();
        ++turning_point) {
-    float curr_turning_point = m_HasteTurningPoints[turning_point];
+    float curr_turning_point = haste_turning_points_[turning_point];
     scale_from_high = curr_turning_point;
-    scale_to_high = m_HasteAddAmounts[turning_point];
-    if (GAMESTATE->m_fHasteRate < curr_turning_point) {
+    scale_to_high = haste_add_amounts_[turning_point];
+    if (GAMESTATE->haste_rate_ < curr_turning_point) {
       break;
     }
     scale_from_low = curr_turning_point;
-    scale_to_low = m_HasteAddAmounts[turning_point];
+    scale_to_low = haste_add_amounts_[turning_point];
   }
   // If negative haste is being used, the game instead slows down when the
   // player does well.
   float speed_add = SCALE(
-                        GAMESTATE->m_fHasteRate, scale_from_low,
-                        scale_from_high, scale_to_low, scale_to_high) *
+                        GAMESTATE->haste_rate_, scale_from_low, scale_from_high,
+                        scale_to_low, scale_to_high) *
                     options_haste;
   if (scale_from_low == scale_from_high) {
     speed_add = scale_to_high * options_haste;
@@ -2195,7 +2187,7 @@ void ScreenGameplay::UpdateHasteRate() {
   } else {
     losing_seconds = speed_add > 0;
   }
-  if (losing_seconds && GAMESTATE->m_fAccumulatedHasteSeconds <= 1) {
+  if (losing_seconds && GAMESTATE->accumulated_haste_seconds_ <= 1) {
     /* Only allow slowing down the song while the players have accumulated
      * haste. This prevents dragging on the song by keeping the life meter
      * nearly empty. */
@@ -2204,97 +2196,98 @@ void ScreenGameplay::UpdateHasteRate() {
      * means that the player is only eligible to slow the song down when
      * they are down to their last accumulated second. -Kyz */
     // 1 second left is full speed_add, 0 seconds left is no speed_add.
-    float clamp_secs = std::max(0.0f, GAMESTATE->m_fAccumulatedHasteSeconds);
+    float clamp_secs = std::max(0.0f, GAMESTATE->accumulated_haste_seconds_);
     speed_add = speed_add * clamp_secs;
   }
-  fSpeed += speed_add;
-  m_fCurrHasteRate = fSpeed;
+  speed += speed_add;
+  curr_haste_rate_ = speed;
 }
 
 void ScreenGameplay::UpdateLights() {
   if (!LIGHTSMAN->IsEnabled()) {
     return;
   }
-  if (m_CabinetLightsNoteData.GetNumTracks() ==
+  if (cabinet_lights_note_data_.GetNumTracks() ==
       0) {  // light data wasn't loaded
     return;
   }
 
-  bool bBlinkCabinetLight[NUM_CabinetLight];
-  bool bBlinkGameButton[NUM_GameController][NUM_GameButton];
-  ZERO(bBlinkCabinetLight);
-  ZERO(bBlinkGameButton);
+  bool blink_cabinet_light[NUM_CabinetLight];
+  bool blink_game_button[NUM_GameController][NUM_GameButton];
+  ZERO(blink_cabinet_light);
+  ZERO(blink_game_button);
   {
-    const float fSongBeat = GAMESTATE->m_Position.m_fLightSongBeat;
-    const int iSongRow = BeatToNoteRowNotRounded(fSongBeat);
+    const float song_beat = GAMESTATE->position_.light_song_beat_;
+    const int song_row = BeatToNoteRowNotRounded(song_beat);
 
-    static int iRowLastCrossed = 0;
+    static int row_last_crossed = 0;
 
     FOREACH_CabinetLight(cl) {
       // for each index we crossed since the last update:
       FOREACH_NONEMPTY_ROW_IN_TRACK_RANGE(
-          m_CabinetLightsNoteData, cl, r, iRowLastCrossed + 1, iSongRow + 1) {
-        if (m_CabinetLightsNoteData.GetTapNote(cl, r).type !=
+          cabinet_lights_note_data_, cl, r, row_last_crossed + 1,
+          song_row + 1) {
+        if (cabinet_lights_note_data_.GetTapNote(cl, r).type_ !=
             TapNoteType_Empty) {
-          bBlinkCabinetLight[cl] = true;
+          blink_cabinet_light[cl] = true;
         }
       }
 
-      if (m_CabinetLightsNoteData.IsHoldNoteAtRow(cl, iSongRow)) {
-        bBlinkCabinetLight[cl] = true;
+      if (cabinet_lights_note_data_.IsHoldNoteAtRow(cl, song_row)) {
+        blink_cabinet_light[cl] = true;
       }
     }
 
-    FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-      const Style* pStyle = GAMESTATE->GetCurrentStyle(pi->m_pn);
-      const NoteData& nd = pi->m_pPlayer->GetNoteData();
+    FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+      const Style* style = GAMESTATE->GetCurrentStyle(pi->pn_);
+      const NoteData& nd = pi->player_->GetNoteData();
       for (int t = 0; t < nd.GetNumTracks(); t++) {
-        bool bBlink = false;
+        bool blink = false;
 
         // for each index we crossed since the last update:
         FOREACH_NONEMPTY_ROW_IN_TRACK_RANGE(
-            nd, t, r, iRowLastCrossed + 1, iSongRow + 1) {
+            nd, t, r, row_last_crossed + 1, song_row + 1) {
           const TapNote& tn = nd.GetTapNote(t, r);
-          if (tn.type != TapNoteType_Mine) {
-            bBlink = true;
+          if (tn.type_ != TapNoteType_Mine) {
+            blink = true;
           }
         }
 
         // check if a hold should be active
-        if (nd.IsHoldNoteAtRow(t, iSongRow)) {
-          bBlink = true;
+        if (nd.IsHoldNoteAtRow(t, song_row)) {
+          blink = true;
         }
 
-        if (bBlink) {
+        if (blink) {
           std::vector<GameInput> gi;
-          pStyle->StyleInputToGameInput(t, pi->m_pn, gi);
+          style->StyleInputToGameInput(t, pi->pn_, gi);
           for (size_t i = 0; i < gi.size(); ++i) {
-            bBlinkGameButton[gi[i].controller][gi[i].button] = true;
+            blink_game_button[gi[i].controller_][gi[i].button_] = true;
           }
         }
       }
     }
 
-    iRowLastCrossed = iSongRow;
+    row_last_crossed = song_row;
   }
 
   // Before the first beat of the song, all cabinet lights solid on (except for
   // menu buttons).
-  Song& s = *GAMESTATE->m_pCurSong;
-  bool bOverrideCabinetBlink =
-      (GAMESTATE->m_Position.m_fSongBeat < s.GetFirstBeat());
-  FOREACH_CabinetLight(cl) bBlinkCabinetLight[cl] |= bOverrideCabinetBlink;
+  Song& s = *GAMESTATE->cur_song_;
+  bool override_cabinet_blink =
+      (GAMESTATE->position_.song_beat_ < s.GetFirstBeat());
+  FOREACH_CabinetLight(cl) blink_cabinet_light[cl] |= override_cabinet_blink;
 
   // Send blink data.
   FOREACH_CabinetLight(cl) {
-    if (bBlinkCabinetLight[cl]) {
+    if (blink_cabinet_light[cl]) {
       LIGHTSMAN->BlinkCabinetLight(cl);
     }
   }
 
   FOREACH_ENUM(GameController, gc) {
     FOREACH_ENUM(GameButton, gb) {
-      if (bBlinkGameButton[gc][gb]) {
+      if (blink_game_button[gc][gb]) {
         LIGHTSMAN->BlinkGameButton(GameInput(gc, gb));
       }
     }
@@ -2303,34 +2296,33 @@ void ScreenGameplay::UpdateLights() {
 
 void ScreenGameplay::SendCrossedMessages() {
   {
-    static int iRowLastCrossed = 0;
+    static int row_last_crossed = 0;
 
-    float fPositionSeconds = GAMESTATE->m_Position.m_fMusicSeconds;
-    float fSongBeat =
-        GAMESTATE->m_pCurSong->m_SongTiming.GetBeatFromElapsedTime(
-            fPositionSeconds);
+    float position_seconds = GAMESTATE->position_.music_seconds_;
+    float song_beat = GAMESTATE->cur_song_->song_timing_.GetBeatFromElapsedTime(
+        position_seconds);
 
-    int iRowNow = BeatToNoteRowNotRounded(fSongBeat);
-    iRowNow = std::max(0, iRowNow);
+    int row_now = BeatToNoteRowNotRounded(song_beat);
+    row_now = std::max(0, row_now);
 
-    for (int r = iRowLastCrossed + 1; r <= iRowNow; r++) {
+    for (int r = row_last_crossed + 1; r <= row_now; r++) {
       if (GetNoteType(r) == NOTE_TYPE_4TH) {
         MESSAGEMAN->Broadcast(Message_BeatCrossed);
       }
     }
 
-    iRowLastCrossed = iRowNow;
+    row_last_crossed = row_now;
   }
 
   {
-    const int NUM_MESSAGES_TO_SEND = 4;
-    const float MESSAGE_SPACING_SECONDS = 0.4f;
+    const int kNumMessagesToSend = 4;
+    const float kMessageSpacingSeconds = 0.4f;
 
     PlayerNumber pn = PLAYER_INVALID;
-    FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-      if (GAMESTATE->m_pCurSteps[pi->m_pn]->GetDifficulty() ==
+    FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+      if (GAMESTATE->cur_steps_[pi->pn_]->GetDifficulty() ==
           Difficulty_Beginner) {
-        pn = pi->m_pn;
+        pn = pi->pn_;
         break;
       }
     }
@@ -2338,113 +2330,113 @@ void ScreenGameplay::SendCrossedMessages() {
       return;
     }
 
-    const NoteData& nd = m_vPlayerInfo[pn].m_pPlayer->GetNoteData();
+    const NoteData& nd = player_info_[pn].player_->GetNoteData();
 
-    static int iRowLastCrossedAll[NUM_MESSAGES_TO_SEND] = {0, 0, 0, 0};
-    for (int i = 0; i < NUM_MESSAGES_TO_SEND; i++) {
-      float fNoteWillCrossInSeconds = MESSAGE_SPACING_SECONDS * i;
+    static int row_last_crossed_all[kNumMessagesToSend] = {0, 0, 0, 0};
+    for (int i = 0; i < kNumMessagesToSend; i++) {
+      float note_will_cross_in_seconds = kMessageSpacingSeconds * i;
 
-      float fPositionSeconds =
-          GAMESTATE->m_Position.m_fMusicSeconds + fNoteWillCrossInSeconds;
-      float fSongBeat =
-          GAMESTATE->m_pCurSong->m_SongTiming.GetBeatFromElapsedTime(
-              fPositionSeconds);
+      float position_seconds =
+          GAMESTATE->position_.music_seconds_ + note_will_cross_in_seconds;
+      float song_beat =
+          GAMESTATE->cur_song_->song_timing_.GetBeatFromElapsedTime(
+              position_seconds);
 
-      int iRowNow = BeatToNoteRowNotRounded(fSongBeat);
-      iRowNow = std::max(0, iRowNow);
-      int& iRowLastCrossed = iRowLastCrossedAll[i];
+      int row_now = BeatToNoteRowNotRounded(song_beat);
+      row_now = std::max(0, row_now);
+      int& row_last_crossed = row_last_crossed_all[i];
 
       FOREACH_NONEMPTY_ROW_ALL_TRACKS_RANGE(
-          nd, r, iRowLastCrossed + 1, iRowNow + 1) {
-        int iNumTracksWithTapOrHoldHead = 0;
+          nd, r, row_last_crossed + 1, row_now + 1) {
+        int num_tracks_with_tap_or_hold_head = 0;
         for (int t = 0; t < nd.GetNumTracks(); t++) {
-          if (nd.GetTapNote(t, r).type == TapNoteType_Empty) {
+          if (nd.GetTapNote(t, r).type_ == TapNoteType_Empty) {
             continue;
           }
 
-          iNumTracksWithTapOrHoldHead++;
+          num_tracks_with_tap_or_hold_head++;
 
           // send crossed message
-          if (GAMESTATE->GetCurrentGame()->m_PlayersHaveSeparateStyles) {
-            FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-              const Style* pStyle = GAMESTATE->GetCurrentStyle(pi->m_pn);
-              std::string sButton = pStyle->ColToButtonName(t);
+          if (GAMESTATE->GetCurrentGame()->players_have_separate_styles_) {
+            FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+              const Style* style = GAMESTATE->GetCurrentStyle(pi->pn_);
+              std::string button = style->ColToButtonName(t);
               Message msg(i == 0 ? "NoteCrossed" : "NoteWillCross");
-              msg.SetParam("ButtonName", sButton);
+              msg.SetParam("ButtonName", button);
               msg.SetParam("NumMessagesFromCrossed", i);
-              msg.SetParam("PlayerNumber", pi->m_pn);
+              msg.SetParam("PlayerNumber", pi->pn_);
               MESSAGEMAN->Broadcast(msg);
             }
           } else {
-            const Style* pStyle = GAMESTATE->GetCurrentStyle(PLAYER_INVALID);
-            std::string sButton = pStyle->ColToButtonName(t);
+            const Style* style = GAMESTATE->GetCurrentStyle(PLAYER_INVALID);
+            std::string button = style->ColToButtonName(t);
             Message msg(i == 0 ? "NoteCrossed" : "NoteWillCross");
-            msg.SetParam("ButtonName", sButton);
+            msg.SetParam("ButtonName", button);
             msg.SetParam("NumMessagesFromCrossed", i);
             MESSAGEMAN->Broadcast(msg);
           }
         }
 
-        if (iNumTracksWithTapOrHoldHead > 0) {
+        if (num_tracks_with_tap_or_hold_head > 0) {
           MESSAGEMAN->Broadcast((MessageID)(Message_NoteCrossed + i));
         }
-        if (i == 0 && iNumTracksWithTapOrHoldHead >= 2) {
-          std::string sMessageName = "NoteCrossedJump";
-          MESSAGEMAN->Broadcast(sMessageName);
+        if (i == 0 && num_tracks_with_tap_or_hold_head >= 2) {
+          std::string message_name = "NoteCrossedJump";
+          MESSAGEMAN->Broadcast(message_name);
         }
       }
 
-      iRowLastCrossed = iRowNow;
+      row_last_crossed = row_now;
     }
   }
 }
 
 void ScreenGameplay::BeginBackingOutFromGameplay() {
-  m_DancingState = STATE_OUTRO;
+  dancing_state_ = STATE_OUTRO;
   ResetGiveUpTimers(false);
 
-  m_pSoundMusic->StopPlaying();
-  m_GameplayAssist.StopPlaying();  // Stop any queued assist ticks.
+  sound_music_->StopPlaying();
+  gameplay_assist_.StopPlaying();  // Stop any queued assist ticks.
 
   this->ClearMessageQueue();
 
   // If this is the final stage, don't allow extra stage
   if (GAMESTATE->GetSmallestNumStagesLeftForAnyHumanPlayer() == 0) {
-    GAMESTATE->m_bBackedOutOfFinalStage = true;
+    GAMESTATE->backed_out_of_final_stage_ = true;
   }
   // Disallow backing out of extra stage
   if (GAMESTATE->IsAnExtraStage()) {
     SCREENMAN->PostMessageToTopScreen(SM_BeginFailed, 0);
   } else {
-    m_Cancel.StartTransitioning(SM_DoPrevScreen);
+    cancel_.StartTransitioning(SM_DoPrevScreen);
   }
 }
 
 void ScreenGameplay::AbortGiveUpText(bool show_abort_text) {
-  m_textDebug.StopTweening();
+  text_debug_.StopTweening();
   if (show_abort_text) {
-    m_textDebug.SetText(GIVE_UP_ABORTED_TEXT);
+    text_debug_.SetText(GIVE_UP_ABORTED_TEXT);
   }
   // otherwise tween out the text that's there
 
-  m_textDebug.BeginTweening(1 / 2.f);
-  m_textDebug.SetDiffuse(RageColor(1, 1, 1, 0));
+  text_debug_.BeginTweening(1 / 2.f);
+  text_debug_.SetDiffuse(RageColor(1, 1, 1, 0));
 }
 
 void ScreenGameplay::AbortSkipSong(bool show_text) {
-  if (m_SkipSongTimer.IsZero()) {
+  if (skip_song_timer_.IsZero()) {
     return;
   }
   AbortGiveUpText(show_text);
-  m_SkipSongTimer.SetZero();
+  skip_song_timer_.SetZero();
 }
 
-void ScreenGameplay::AbortGiveUp(bool bShowText) {
-  if (m_GiveUpTimer.IsZero()) {
+void ScreenGameplay::AbortGiveUp(bool show_text) {
+  if (give_up_timer_.IsZero()) {
     return;
   }
-  AbortGiveUpText(bShowText);
-  m_GiveUpTimer.SetZero();
+  AbortGiveUpText(show_text);
+  give_up_timer_.SetZero();
 }
 
 void ScreenGameplay::ResetGiveUpTimers(bool show_text) {
@@ -2456,16 +2448,16 @@ bool ScreenGameplay::Input(const InputEventPlus& input) {
   // LOG->Trace( "ScreenGameplay::Input()" );
 
   Message msg("");
-  if (m_Codes.InputMessage(input, msg)) {
+  if (codes_.InputMessage(input, msg)) {
     this->HandleMessage(msg);
   }
 
-  if (m_bPaused) {
+  if (paused_) {
     /* If we're paused, only accept GAME_BUTTON_START to unpause. */
-    if (GAMESTATE->IsHumanPlayer(input.pn) &&
-        input.MenuI == GAME_BUTTON_START && input.type == IET_FIRST_PRESS) {
-      if (m_PauseController == GameController_Invalid ||
-          m_PauseController == input.GameI.controller) {
+    if (GAMESTATE->IsHumanPlayer(input.pn_) &&
+        input.menu_i_ == GAME_BUTTON_START && input.type_ == IET_FIRST_PRESS) {
+      if (pause_controller_ == GameController_Invalid ||
+          pause_controller_ == input.game_i_.controller_) {
         // IMO, it's better to have this configurable. -DaisuMaster
         if (UNPAUSE_WITH_START) {
           this->PauseGame(false);
@@ -2476,44 +2468,44 @@ bool ScreenGameplay::Input(const InputEventPlus& input) {
     return false;
   }
 
-  if (input.MenuI == GAME_BUTTON_RESTART && input.type == IET_FIRST_PRESS &&
+  if (input.menu_i_ == GAME_BUTTON_RESTART && input.type_ == IET_FIRST_PRESS &&
       GAMESTATE->IsEventMode() && !GAMESTATE->IsCourseMode()) {
     return MenuRestart(input);
   }
 
-  if (m_DancingState != STATE_OUTRO && GAMESTATE->IsHumanPlayer(input.pn) &&
-      !m_Cancel.IsTransitioning()) {
+  if (dancing_state_ != STATE_OUTRO && GAMESTATE->IsHumanPlayer(input.pn_) &&
+      !cancel_.IsTransitioning()) {
     /* Allow bailing out by holding any START button.
      * This gives a way to "give up" when a back button isn't available.
      * If this is also a style button, don't do this; pump center is start.
      */
-    bool bHoldingGiveUp = false;
-    if (GAMESTATE->GetCurrentStyle(input.pn)->GameInputToColumn(input.GameI) ==
-        Column_Invalid) {
-      bHoldingGiveUp |= (START_GIVES_UP && input.MenuI == GAME_BUTTON_START);
-      bHoldingGiveUp |= (BACK_GIVES_UP && input.MenuI == GAME_BUTTON_BACK);
+    bool holding_give_up = false;
+    if (GAMESTATE->GetCurrentStyle(input.pn_)->GameInputToColumn(
+            input.game_i_) == Column_Invalid) {
+      holding_give_up |= (START_GIVES_UP && input.menu_i_ == GAME_BUTTON_START);
+      holding_give_up |= (BACK_GIVES_UP && input.menu_i_ == GAME_BUTTON_BACK);
     }
     // Allow holding SELECT to skip the current song in course mode. -Kyz
     if (GAMESTATE->IsCourseMode() && SELECT_SKIPS_SONG &&
-        input.MenuI == GAME_BUTTON_SELECT) {
-      if (input.type == IET_RELEASE) {
+        input.menu_i_ == GAME_BUTTON_SELECT) {
+      if (input.type_ == IET_RELEASE) {
         AbortSkipSong(true);
-      } else if (input.type == IET_FIRST_PRESS && m_SkipSongTimer.IsZero()) {
-        m_textDebug.SetText(SKIP_SONG_TEXT);
-        m_textDebug.PlayCommand("StartOn");
-        m_SkipSongTimer.Touch();
+      } else if (input.type_ == IET_FIRST_PRESS && skip_song_timer_.IsZero()) {
+        text_debug_.SetText(SKIP_SONG_TEXT);
+        text_debug_.PlayCommand("StartOn");
+        skip_song_timer_.Touch();
       }
       return true;
     }
 
-    if (bHoldingGiveUp) {
+    if (holding_give_up) {
       // No PREFSMAN->m_bDelayedEscape; always delayed.
-      if (input.type == IET_RELEASE) {
+      if (input.type_ == IET_RELEASE) {
         AbortGiveUp(true);
-      } else if (input.type == IET_FIRST_PRESS && m_GiveUpTimer.IsZero()) {
-        m_textDebug.SetText(GIVE_UP_START_TEXT);
-        m_textDebug.PlayCommand("StartOn");
-        m_GiveUpTimer.Touch();  // start the timer
+      } else if (input.type_ == IET_FIRST_PRESS && give_up_timer_.IsZero()) {
+        text_debug_.SetText(GIVE_UP_START_TEXT);
+        text_debug_.PlayCommand("StartOn");
+        give_up_timer_.Touch();  // start the timer
       }
 
       return true;
@@ -2521,41 +2513,41 @@ bool ScreenGameplay::Input(const InputEventPlus& input) {
 
     /* Only handle GAME_BUTTON_BACK as a regular BACK button if BACK_GIVES_UP is
      * disabled. */
-    bool bHoldingBack = false;
-    if (GAMESTATE->GetCurrentStyle(input.pn)->GameInputToColumn(input.GameI) ==
-        Column_Invalid) {
-      bHoldingBack |= input.MenuI == GAME_BUTTON_BACK && !BACK_GIVES_UP;
+    bool holding_back = false;
+    if (GAMESTATE->GetCurrentStyle(input.pn_)->GameInputToColumn(
+            input.game_i_) == Column_Invalid) {
+      holding_back |= input.menu_i_ == GAME_BUTTON_BACK && !BACK_GIVES_UP;
     }
 
-    if (bHoldingBack) {
-      if (((!PREFSMAN->m_bDelayedBack && input.type == IET_FIRST_PRESS) ||
-           (input.DeviceI.device == DEVICE_KEYBOARD &&
-            input.type == IET_REPEAT) ||
-           (input.DeviceI.device != DEVICE_KEYBOARD &&
-            INPUTFILTER->GetSecsHeld(input.DeviceI) >= 1.0f))) {
-        LOG->Trace("Player %i went back", input.pn + 1);
+    if (holding_back) {
+      if (((!PREFSMAN->delayed_back_ && input.type_ == IET_FIRST_PRESS) ||
+           (input.device_i_.device_ == DEVICE_KEYBOARD &&
+            input.type_ == IET_REPEAT) ||
+           (input.device_i_.device_ != DEVICE_KEYBOARD &&
+            INPUTFILTER->GetSecsHeld(input.device_i_) >= 1.0f))) {
+        LOG->Trace("Player %i went back", input.pn_ + 1);
         BeginBackingOutFromGameplay();
-      } else if (PREFSMAN->m_bDelayedBack && input.type == IET_FIRST_PRESS) {
-        m_textDebug.SetText(GIVE_UP_BACK_TEXT);
-        m_textDebug.PlayCommand("BackOn");
-      } else if (PREFSMAN->m_bDelayedBack && input.type == IET_RELEASE) {
-        m_textDebug.PlayCommand("TweenOff");
+      } else if (PREFSMAN->delayed_back_ && input.type_ == IET_FIRST_PRESS) {
+        text_debug_.SetText(GIVE_UP_BACK_TEXT);
+        text_debug_.PlayCommand("BackOn");
+      } else if (PREFSMAN->delayed_back_ && input.type_ == IET_RELEASE) {
+        text_debug_.PlayCommand("TweenOff");
       }
 
       return true;
     }
   }
 
-  bool bRelease = input.type == IET_RELEASE;
-  if (!input.GameI.IsValid()) {
+  bool release = input.type_ == IET_RELEASE;
+  if (!input.game_i_.IsValid()) {
     return false;
   }
 
-  int iCol =
-      GAMESTATE->GetCurrentStyle(input.pn)->GameInputToColumn(input.GameI);
+  int col =
+      GAMESTATE->GetCurrentStyle(input.pn_)->GameInputToColumn(input.game_i_);
 
   // Don't pass on any inputs to Player that aren't a press or a release.
-  switch (input.type) {
+  switch (input.type_) {
     case IET_FIRST_PRESS:
     case IET_RELEASE:
       break;
@@ -2563,37 +2555,55 @@ bool ScreenGameplay::Input(const InputEventPlus& input) {
       return false;
   }
 
-  if (GAMESTATE->m_bMultiplayer) {
-    if (input.mp != MultiPlayer_Invalid &&
-        GAMESTATE->IsMultiPlayerEnabled(input.mp) && iCol != -1) {
-      for (const PlayerInfo& pi : m_vPlayerInfo) {
-        if (input.mp == pi.m_mp) {
-          pi.m_pPlayer->Step(iCol, -1, input.DeviceI.ts, false, bRelease);
-        }
-      }
-      return true;
-    }
-  } else {
-    // handle a step or battle item activate
-    if (GAMESTATE->IsHumanPlayer(input.pn)) {
-      ResetGiveUpTimers(true);
-
+  // If we are in routine mode, two players share sides so a step could
+  // correspond to either P1 or P2, we don't really know Let's just send it to
+  // both players and let them decide what to do with it.
+  if (GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
+          ->style_type_ == StyleType_TwoPlayersSharedSides) {
+    if (GAMESTATE->IsHumanPlayer(input.pn_)) {
       if (GamePreferences::m_AutoPlay == PC_HUMAN &&
-          GAMESTATE->m_pPlayerState[input.pn]
-                  ->m_PlayerOptions.GetCurrent()
-                  .m_fPlayerAutoPlay == 0) {
-        PlayerInfo& pi = GetPlayerInfoForInput(input);
-
-        ASSERT(input.GameI.IsValid());
+          GAMESTATE->player_state_[input.pn_]
+                  ->player_options_.GetCurrent()
+                  .player_auto_play_ == 0) {
+        ASSERT(input.game_i_.IsValid());
 
         GameButtonType gbt =
-            GAMESTATE->m_pCurGame->GetPerButtonInfo(input.GameI.button)->m_gbt;
+            GAMESTATE->cur_game_->GetPerButtonInfo(input.game_i_.button_)->gbt_;
         switch (gbt) {
           case GameButtonType_Menu:
             return false;
           case GameButtonType_Step:
-            if (iCol != -1) {
-              pi.m_pPlayer->Step(iCol, -1, input.DeviceI.ts, false, bRelease);
+            if (col != -1) {
+              player_info_[PLAYER_1].player_->Step(
+                  col, -1, input.device_i_.ts_, false, release);
+              player_info_[PLAYER_2].player_->Step(
+                  col, -1, input.device_i_.ts_, false, release);
+            }
+            return true;
+        }
+      }
+    }
+  } else {
+    // handle a step or battle item activate
+    if (GAMESTATE->IsHumanPlayer(input.pn_)) {
+      ResetGiveUpTimers(true);
+
+      if (GamePreferences::m_AutoPlay == PC_HUMAN &&
+          GAMESTATE->player_state_[input.pn_]
+                  ->player_options_.GetCurrent()
+                  .player_auto_play_ == 0) {
+        PlayerInfo& pi = GetPlayerInfoForInput(input);
+
+        ASSERT(input.game_i_.IsValid());
+
+        GameButtonType gbt =
+            GAMESTATE->cur_game_->GetPerButtonInfo(input.game_i_.button_)->gbt_;
+        switch (gbt) {
+          case GameButtonType_Menu:
+            return false;
+          case GameButtonType_Step:
+            if (col != -1) {
+              pi.player_->Step(col, -1, input.device_i_.ts_, false, release);
             }
             return true;
         }
@@ -2623,86 +2633,81 @@ bool ScreenGameplay::Input(const InputEventPlus& input) {
  * #1.
  */
 void ScreenGameplay::SaveStats() {
-  float fMusicLen = GAMESTATE->m_pCurSong->m_fMusicLengthSeconds;
+  float music_len = GAMESTATE->cur_song_->music_length_seconds_;
 
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
     /* Note that adding stats is only meaningful for the counters (eg.
      * RadarCategory_Jumps), not for the percentages (RadarCategory_Air). */
     RadarValues rv;
     PlayerStageStats& pss = *pi->GetPlayerStageStats();
-    const NoteData& nd = pi->m_pPlayer->GetNoteData();
-    PlayerNumber pn = pi->m_pn;
+    const NoteData& nd = pi->player_->GetNoteData();
+    PlayerNumber pn = pi->pn_;
 
     GAMESTATE->SetProcessedTimingData(
-        GAMESTATE->m_pCurSteps[pn]->GetTimingData());
-    NoteDataUtil::CalculateRadarValues(nd, fMusicLen, rv);
-    pss.m_radarPossible += rv;
-    NoteDataWithScoring::GetActualRadarValues(nd, pss, fMusicLen, rv);
-    pss.m_radarActual += rv;
+        GAMESTATE->cur_steps_[pn]->GetTimingData());
+    NoteDataUtil::CalculateRadarValues(nd, music_len, rv);
+    pss.radar_possible_ += rv;
+    NoteDataWithScoring::GetActualRadarValues(nd, pss, music_len, rv);
+    pss.radar_actual_ += rv;
     GAMESTATE->SetProcessedTimingData(nullptr);
   }
 }
 
 void ScreenGameplay::SongFinished() {
-  FOREACH_EnabledPlayer(pn) {
-    if (GAMESTATE->m_pCurSteps[pn]) {
-      GAMESTATE->m_pCurSteps[pn]->GetTimingData()->ReleaseLookup();
-    }
-  }
   AdjustSync::HandleSongEnd();
   SaveStats();  // Let subclasses save the stats.
   /* Extremely important: if we don't remove attacks before moving on to the
    * next screen, they'll still be turned on eventually. */
   GAMESTATE->RemoveAllActiveAttacks();
-  FOREACH_VisiblePlayerInfo(m_vPlayerInfo, pi)
-      pi->m_pActiveAttackList->Refresh();
+  FOREACH_VisiblePlayerInfo(player_info_, pi)
+      pi->active_attack_list_->Refresh();
 }
 
-void ScreenGameplay::StageFinished(bool bBackedOut) {
-  if (GAMESTATE->IsCourseMode() && GAMESTATE->m_PlayMode != PLAY_MODE_ENDLESS) {
+void ScreenGameplay::StageFinished(bool backed_out) {
+  if (GAMESTATE->IsCourseMode() && GAMESTATE->play_mode_ != PLAY_MODE_ENDLESS) {
     LOG->Trace(
         "Stage finished at index %i/%i", GAMESTATE->GetCourseSongIndex(),
-        (int)m_apSongsQueue.size());
+        (int)songs_queue_.size());
     // +1 to skip the current song; that song has already passed.
     for (unsigned i = GAMESTATE->GetCourseSongIndex() + 1;
-         i < m_apSongsQueue.size(); ++i) {
+         i < songs_queue_.size(); ++i) {
       LOG->Trace("Running stats for %i", i);
       SetupSong(i);
-      FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi)
-          pi->m_pPlayer->ApplyWaitingTransforms();
+      FOREACH_EnabledPlayerInfo(player_info_, pi)
+          pi->player_->ApplyWaitingTransforms();
       SongFinished();
     }
   }
 
-  if (bBackedOut) {
+  if (backed_out) {
     GAMESTATE->CancelStage();
     return;
   }
 
   // If all players failed, kill.
-  if (STATSMAN->m_CurStageStats.AllFailed()) {
-    FOREACH_HumanPlayer(p) GAMESTATE->m_iPlayerStageTokens[p] = 0;
+  if (STATSMAN->cur_stage_stats_.AllFailed()) {
+    FOREACH_HumanPlayer(p) GAMESTATE->player_stage_tokens_[p] = 0;
   }
 
-  FOREACH_HumanPlayer(pn) STATSMAN->m_CurStageStats.m_player[pn].CalcAwards(
-      pn, STATSMAN->m_CurStageStats.m_bGaveUp,
-      STATSMAN->m_CurStageStats.m_bUsedAutoplay);
-  STATSMAN->m_CurStageStats.FinalizeScores(false);
+  FOREACH_HumanPlayer(pn) STATSMAN->cur_stage_stats_.player_[pn].CalcAwards(
+      pn, STATSMAN->cur_stage_stats_.gave_up_,
+      STATSMAN->cur_stage_stats_.used_autoplay_);
+  STATSMAN->cur_stage_stats_.FinalizeScores(false);
 
   GAMESTATE->CommitStageStats();
 
   // save current stage stats
-  STATSMAN->m_vPlayedStageStats.push_back(STATSMAN->m_CurStageStats);
+  STATSMAN->played_stage_stats_.push_back(STATSMAN->cur_stage_stats_);
 
   STATSMAN->CalcAccumPlayedStageStats();
   GAMESTATE->FinishStage();
 }
 
-void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
+void ScreenGameplay::HandleScreenMessage(const ScreenMessage sm) {
   CHECKPOINT_M(ssprintf(
       "HandleScreenMessage(%s)",
-      ScreenMessageHelpers::ScreenMessageToString(SM).c_str()));
-  if (SM == SM_DoneFadingIn) {
+      ScreenMessageHelpers::ScreenMessageToString(sm).c_str()));
+  if (sm == SM_DoneFadingIn) {
     // If the ready animation is zero length, then playing the sound will
     // make it overlap with the go sound.
     // If the Ready animation is zero length, and the Go animation is not,
@@ -2710,18 +2715,18 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
     // If they're both zero length, only play the Ready sound.
     // Otherwise, play both sounds.
     // -Kyz
-    m_Ready.StartTransitioning(SM_PlayGo);
-    if (m_Ready.GetTweenTimeLeft() <= .0f) {
-      m_delaying_ready_announce = true;
+    ready_.StartTransitioning(SM_PlayGo);
+    if (ready_.GetTweenTimeLeft() <= .0f) {
+      delaying_ready_announce_ = true;
     } else {
-      m_delaying_ready_announce = false;
+      delaying_ready_announce_ = false;
       SOUND->PlayOnceFromAnnouncer("gameplay ready");
     }
-  } else if (SM == SM_PlayGo) {
-    m_Go.StartTransitioning(SM_None);
+  } else if (sm == SM_PlayGo) {
+    go_.StartTransitioning(SM_None);
     bool should_play_go = true;
-    if (m_delaying_ready_announce) {
-      if (m_Go.GetTweenTimeLeft() <= .0f) {
+    if (delaying_ready_announce_) {
+      if (go_.GetTweenTimeLeft() <= .0f) {
         SOUND->PlayOnceFromAnnouncer("gameplay ready");
         should_play_go = false;
       } else {
@@ -2738,12 +2743,12 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
       }
     }
 
-    GAMESTATE->m_DanceStartTime.Touch();
+    GAMESTATE->dance_start_time_.Touch();
 
-    GAMESTATE->m_bGameplayLeadIn.Set(false);
-    m_DancingState =
+    GAMESTATE->gameplay_lead_in_.Set(false);
+    dancing_state_ =
         STATE_DANCING;  // STATE CHANGE!  Now the user is allowed to press Back
-  } else if (SM == SM_NotesEnded)  // received while STATE_DANCING
+  } else if (sm == SM_NotesEnded)  // received while STATE_DANCING
   {
     ResetGiveUpTimers(
         false);  // don't allow giveup while the next song is loading
@@ -2752,42 +2757,42 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
      * m_NextSong finishes. */
     // GAMESTATE->RemoveAllActiveAttacks();
 
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
       // Mark failure.
       if (GAMESTATE->GetPlayerFailType(pi->GetPlayerState()) != FailType_Off &&
-          (pi->m_pLifeMeter && pi->m_pLifeMeter->IsFailing())) {
-        pi->GetPlayerStageStats()->m_bFailed = true;
+          (pi->life_meter_ && pi->life_meter_->IsFailing())) {
+        pi->GetPlayerStageStats()->failed_ = true;
       }
 
-      if (!pi->GetPlayerStageStats()->m_bFailed) {
-        pi->GetPlayerStageStats()->m_iSongsPassed++;
+      if (!pi->GetPlayerStageStats()->failed_) {
+        pi->GetPlayerStageStats()->songs_passed_++;
       }
 
       // set a life record at the point of failure
-      if (pi->GetPlayerStageStats()->m_bFailed) {
+      if (pi->GetPlayerStageStats()->failed_) {
         pi->GetPlayerStageStats()->SetLifeRecordAt(
-            0, STATSMAN->m_CurStageStats.m_fGameplaySeconds);
+            0, STATSMAN->cur_stage_stats_.gameplay_seconds_);
       }
     }
 
     /* If all players have *really* failed (bFailed, not the life meter or
      * bFailedEarlier): */
-    const bool bAllReallyFailed = STATSMAN->m_CurStageStats.AllFailed();
-    const bool bStopCourseEarly = STOP_COURSE_EARLY;
-    const bool bIsLastSong = IsLastSong();
+    const bool all_really_failed = STATSMAN->cur_stage_stats_.AllFailed();
+    const bool stop_course_early = STOP_COURSE_EARLY;
+    const bool is_last_song = IsLastSong();
 
     LOG->Trace(
         "bAllReallyFailed = %d, bStopCourseEarly = %d, "
-        "bIsLastSong = %d, m_gave_up = %d, m_skipped_song = %d",
-        bAllReallyFailed, bStopCourseEarly, bIsLastSong, m_gave_up,
-        m_skipped_song);
+        "bIsLastSong = %d, gave_up_ = %d, skipped_song_ = %d",
+        all_really_failed, stop_course_early, is_last_song, gave_up_,
+        skipped_song_);
 
-    if (!bIsLastSong && m_skipped_song) {
+    if (!is_last_song && skipped_song_) {
       // Load the next song in the course.
       HandleScreenMessage(SM_StartLoadingNextSong);
       return;
     }
-    if (bStopCourseEarly || bAllReallyFailed || bIsLastSong || m_gave_up) {
+    if (stop_course_early || all_really_failed || is_last_song || gave_up_) {
       // Time to leave from ScreenGameplay
       HandleScreenMessage(SM_LeaveGameplay);
     } else {
@@ -2795,48 +2800,27 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
       HandleScreenMessage(SM_StartLoadingNextSong);
       return;
     }
-  } else if (SM == SM_LeaveGameplay) {
-    GAMESTATE->m_DanceDuration = GAMESTATE->m_DanceStartTime.Ago();
-    // update dancing characters for win / lose
-    DancingCharacters* pDancers = nullptr;
-    if (m_pSongBackground) {
-      pDancers = m_pSongBackground->GetDancingCharacters();
-    }
-    if (pDancers) {
-      FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-        // XXX: In battle modes, switch( GAMESTATE->GetStageResult(p) ).
-        if (pi->GetPlayerStageStats()->m_bFailed) {
-          pDancers->Change2DAnimState(pi->m_pn, AS2D_FAIL);  // fail anim
-        } else if (
-            pi->m_pLifeMeter &&
-            pi->GetPlayerState()->m_HealthState == HealthState_Hot) {
-          pDancers->Change2DAnimState(
-              pi->m_pn, AS2D_WINFEVER);  // full life pass anim
-        } else {
-          pDancers->Change2DAnimState(pi->m_pn, AS2D_WIN);  // pass anim
-        }
-      }
-    }
-
+  } else if (sm == SM_LeaveGameplay) {
+    GAMESTATE->dance_duration_ = GAMESTATE->dance_start_time_.Ago();
     // End round.
-    if (m_DancingState == STATE_OUTRO) {  // ScreenGameplay already ended
+    if (dancing_state_ == STATE_OUTRO) {  // ScreenGameplay already ended
       return;                             // ignore
     }
-    m_DancingState = STATE_OUTRO;
+    dancing_state_ = STATE_OUTRO;
     ResetGiveUpTimers(false);
 
     GAMESTATE->RemoveAllActiveAttacks();
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-      if (pi->m_pActiveAttackList) {
-        pi->m_pActiveAttackList->Refresh();
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
+      if (pi->active_attack_list_) {
+        pi->active_attack_list_->Refresh();
       }
     }
 
     LIGHTSMAN->SetLightsMode(LIGHTSMODE_ALL_CLEARED);
 
-    bool bAllReallyFailed = STATSMAN->m_CurStageStats.AllFailed();
+    bool all_really_failed = STATSMAN->cur_stage_stats_.AllFailed();
 
-    if (bAllReallyFailed) {
+    if (all_really_failed) {
       this->PostScreenMessage(SM_BeginFailed, 0);
       return;
     }
@@ -2844,7 +2828,7 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
     // todo: add GameplayCleared, StartTransitioningCleared commands -aj
     TweenOffScreen();
 
-    m_Out.StartTransitioning(SM_DoNextScreen);
+    out_.StartTransitioning(SM_DoNextScreen);
 
     // do they deserve an extra stage?
     if (GAMESTATE->HasEarnedExtraStage()) {
@@ -2852,31 +2836,31 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
     } else {
       SOUND->PlayOnceFromAnnouncer("gameplay cleared");
     }
-  } else if (SM == SM_StartLoadingNextSong) {
+  } else if (sm == SM_StartLoadingNextSong) {
     // Next song.
     // give a little life back between stages
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-      if (pi->m_pLifeMeter) {
-        pi->m_pLifeMeter->OnSongEnded();
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
+      if (pi->life_meter_) {
+        pi->life_meter_->OnSongEnded();
       }
     }
 
     // If this is a repeating course, and we're at the end of it, repick and
     // add new songs to the players' step and song queues.
-    if (GAMESTATE->IsCourseMode() && GAMESTATE->m_pCurCourse &&
-        GAMESTATE->m_pCurCourse->m_bRepeat &&
-        GAMESTATE->GetCourseSongIndex() >= (int)m_apSongsQueue.size() - 1) {
-      Course* course = GAMESTATE->m_pCurCourse;
+    if (GAMESTATE->IsCourseMode() && GAMESTATE->cur_course_ &&
+        GAMESTATE->cur_course_->repeat_ &&
+        GAMESTATE->GetCourseSongIndex() >= (int)songs_queue_.size() - 1) {
+      Course* course = GAMESTATE->cur_course_;
       ASSERT(course != nullptr);
       // Need to store these so they can be used to refetch the players'
       // trails after they're invalidated.
       std::vector<StepsType> trail_sts;
       std::vector<CourseDifficulty> trail_cds;
-      FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-        Trail* trail = GAMESTATE->m_pCurTrail[pi->GetStepsAndTrailIndex()];
+      FOREACH_EnabledPlayerInfo(player_info_, pi) {
+        Trail* trail = GAMESTATE->cur_trail_[pi->GetStepsAndTrailIndex()];
         ASSERT(trail != nullptr);
-        trail_sts.push_back(trail->m_StepsType);
-        trail_cds.push_back(trail->m_CourseDifficulty);
+        trail_sts.push_back(trail->steps_type_);
+        trail_cds.push_back(trail->course_difficulty_);
       }
       // Set a new stage seed so the order will be different.
       GAMESTATE->SetNewStageSeed();
@@ -2884,35 +2868,35 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
       course->RegenerateNonFixedTrails();
       size_t info_id = 0;  // Can't use the player number in the playerinfo
       // because it won't match up in 2-player.
-      FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+      FOREACH_EnabledPlayerInfo(player_info_, pi) {
         Trail* trail = course->GetTrail(trail_sts[info_id], trail_cds[info_id]);
         ASSERT(trail != nullptr);
-        GAMESTATE->m_pCurTrail[pi->m_pn].Set(trail);
+        GAMESTATE->cur_trail_[pi->pn_].Set(trail);
         ++info_id;
       }
       PlayerNumber master_pn = GAMESTATE->GetMasterPlayerNumber();
-      Trail* master_trail = GAMESTATE->m_pCurTrail[master_pn];
+      Trail* master_trail = GAMESTATE->cur_trail_[master_pn];
       ASSERT(master_trail != nullptr);
-      for (const TrailEntry& entry : master_trail->m_vEntries) {
-        ASSERT(entry.pSong != nullptr);
-        m_apSongsQueue.push_back(entry.pSong);
-        STATSMAN->m_CurStageStats.m_vpPossibleSongs.push_back(entry.pSong);
+      for (const TrailEntry& entry : master_trail->entries_) {
+        ASSERT(entry.song_ != nullptr);
+        songs_queue_.push_back(entry.song_);
+        STATSMAN->cur_stage_stats_.possible_songs_.push_back(entry.song_);
       }
-      FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-        Trail* trail = GAMESTATE->m_pCurTrail[pi->GetStepsAndTrailIndex()];
+      FOREACH_EnabledPlayerInfo(player_info_, pi) {
+        Trail* trail = GAMESTATE->cur_trail_[pi->GetStepsAndTrailIndex()];
         ASSERT(trail != nullptr);
-        for (const TrailEntry& entry : master_trail->m_vEntries) {
-          ASSERT(entry.pSteps != nullptr);
-          pi->m_vpStepsQueue.push_back(entry.pSteps);
+        for (const TrailEntry& entry : master_trail->entries_) {
+          ASSERT(entry.steps_ != nullptr);
+          pi->steps_queue_.push_back(entry.steps_);
           AttackArray a;
           entry.GetAttackArray(a);
-          pi->m_asModifiersQueue.push_back(a);
-          pi->GetPlayerStageStats()->m_vpPossibleSteps.push_back(entry.pSteps);
+          pi->modifiers_queue_.push_back(a);
+          pi->GetPlayerStageStats()->possible_steps_.push_back(entry.steps_);
         }
         // In a survival course, override stored mods
         if (course->GetCourseType() == COURSE_TYPE_SURVIVAL &&
             SURVIVAL_MOD_OVERRIDE) {
-          pi->GetPlayerState()->m_PlayerOptions.FromString(
+          pi->GetPlayerState()->player_options_.FromString(
               ModsLevel_Stage,
               "clearall," + CommonMetrics::DEFAULT_NOTESKIN_NAME.GetValue() +
                   "," + CommonMetrics::DEFAULT_MODIFIERS.GetValue());
@@ -2921,74 +2905,61 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
       }
     }
 
-    GAMESTATE->m_bLoadingNextSong = true;
+    GAMESTATE->loading_next_song_ = true;
     MESSAGEMAN->Broadcast("BeforeLoadingNextCourseSong");
-    m_NextSong.Reset();
-    m_NextSong.PlayCommand("Start");
-    m_NextSong.StartTransitioning(SM_LoadNextSong);
+    next_song_.Reset();
+    next_song_.PlayCommand("Start");
+    next_song_.StartTransitioning(SM_LoadNextSong);
     MESSAGEMAN->Broadcast("ChangeCourseSongIn");
-  } else if (SM == SM_LoadNextSong) {
-    m_pSoundMusic->Stop();
+  } else if (sm == SM_LoadNextSong) {
+    sound_music_->Stop();
     SongFinished();
 
     MESSAGEMAN->Broadcast("ChangeCourseSongOut");
 
-    GAMESTATE->m_bLoadingNextSong = false;
+    GAMESTATE->loading_next_song_ = false;
     LoadNextSong();
 
-    m_NextSong.Reset();
-    m_NextSong.PlayCommand("Finish");
-    m_NextSong.StartTransitioning(SM_None);
+    next_song_.Reset();
+    next_song_.PlayCommand("Finish");
+    next_song_.StartTransitioning(SM_None);
 
     StartPlayingSong(MIN_SECONDS_TO_STEP_NEXT_SONG, 0);
-  } else if (SM == SM_PlayToasty) {
+  } else if (sm == SM_PlayToasty) {
     if (g_bEasterEggs) {
-      if (PREFSMAN->m_AllowMultipleToasties || m_Toasty.IsWaiting()) {
-        m_Toasty.Reset();
-        m_Toasty.StartTransitioning();
+      if (PREFSMAN->allow_multiple_toasties_ || toasty_.IsWaiting()) {
+        toasty_.Reset();
+        toasty_.StartTransitioning();
       }
     }
   } else if (
-      ScreenMessageHelpers::ScreenMessageToString(SM).find("0Combo") !=
+      ScreenMessageHelpers::ScreenMessageToString(sm).find("0Combo") !=
       std::string::npos) {
-    int iCombo;
-    std::string sCropped =
-        ScreenMessageHelpers::ScreenMessageToString(SM).substr(3);
-    sscanf(sCropped.c_str(), "%d%*s", &iCombo);
-    PlayAnnouncer(ssprintf("gameplay %d combo", iCombo), 2);
-  } else if (SM == SM_ComboStopped) {
+    int combo;
+    std::string cropped =
+        ScreenMessageHelpers::ScreenMessageToString(sm).substr(3);
+    sscanf(cropped.c_str(), "%d%*s", &combo);
+    PlayAnnouncer(ssprintf("gameplay %d combo", combo), 2);
+  } else if (sm == SM_ComboStopped) {
     PlayAnnouncer("gameplay combo stopped", 2);
-  } else if (SM == SM_ComboContinuing) {
+  } else if (sm == SM_ComboContinuing) {
     PlayAnnouncer("gameplay combo overflow", 2);
-  } else if (SM >= SM_BattleTrickLevel1 && SM <= SM_BattleTrickLevel3) {
-    int iTrickLevel = SM.c_str() - SM_BattleTrickLevel1.c_str() + 1;
-    PlayAnnouncer(ssprintf("gameplay battle trick level%d", iTrickLevel), 3);
-    if (SM == SM_BattleTrickLevel1) {
-      m_soundBattleTrickLevel1.Play(false);
-    } else if (SM == SM_BattleTrickLevel2) {
-      m_soundBattleTrickLevel2.Play(false);
-    } else if (SM == SM_BattleTrickLevel3) {
-      m_soundBattleTrickLevel3.Play(false);
-    }
-  } else if (SM >= SM_BattleDamageLevel1 && SM <= SM_BattleDamageLevel3) {
-    int iDamageLevel = SM.c_str() - SM_BattleDamageLevel1.c_str() + 1;
-    PlayAnnouncer(ssprintf("gameplay battle damage level%d", iDamageLevel), 3);
-  } else if (SM == SM_DoPrevScreen) {
+  } else if (sm == SM_DoPrevScreen) {
     SongFinished();
     this->StageFinished(true);
 
-    m_sNextScreen = GetPrevScreen();
+    next_screen_ = GetPrevScreen();
 
     if (AdjustSync::IsSyncDataChanged()) {
       ScreenSaveSync::PromptSaveSync(SM_GoToPrevScreen);
     } else {
       HandleScreenMessage(SM_GoToPrevScreen);
     }
-  } else if (SM == SM_DoNextScreen) {
+  } else if (sm == SM_DoNextScreen) {
     SongFinished();
     this->StageFinished(false);
     // only save replays if the player chose to
-    if (GAMESTATE->m_SongOptions.GetCurrent().m_bSaveReplay) {
+    if (GAMESTATE->song_options_.GetCurrent().save_replay_) {
       SaveReplay();
     }
 
@@ -2997,31 +2968,32 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
     } else {
       HandleScreenMessage(SM_GoToNextScreen);
     }
-  } else if (SM == SM_GainFocus) {
+  } else if (sm == SM_GainFocus) {
     // We do this ourself.
     SOUND->HandleSongTimer(false);
-  } else if (SM == SM_LoseFocus) {
+  } else if (sm == SM_LoseFocus) {
     // We might have turned the song timer off. Be sure to turn it back on.
     SOUND->HandleSongTimer(true);
-  } else if (SM == SM_BeginFailed) {
-    m_DancingState = STATE_OUTRO;
+  } else if (sm == SM_BeginFailed) {
+    dancing_state_ = STATE_OUTRO;
     ResetGiveUpTimers(false);
-    m_GameplayAssist.StopPlaying();  // Stop any queued assist ticks.
+    gameplay_assist_.StopPlaying();  // Stop any queued assist ticks.
     TweenOffScreen();
-    m_Failed.StartTransitioning(SM_DoNextScreen);
+    failed_.StartTransitioning(SM_DoNextScreen);
 
     // show the survive time if extra stage
     if (GAMESTATE->IsAnExtraStage()) {
-      float fMaxAliveSeconds = 0;
-      FOREACH_EnabledPlayer(p) fMaxAliveSeconds = std::max(
-          fMaxAliveSeconds,
-          STATSMAN->m_CurStageStats.m_player[p].m_fAliveSeconds);
-      m_textSurviveTime.SetText("TIME: " + SecondsToMMSSMsMs(fMaxAliveSeconds));
-      ON_COMMAND(m_textSurviveTime);
+      float max_alive_seconds = 0;
+      FOREACH_EnabledPlayer(p) max_alive_seconds = std::max(
+          max_alive_seconds,
+          STATSMAN->cur_stage_stats_.player_[p].alive_seconds_);
+      text_survive_time_.SetText(
+          "TIME: " + SecondsToMMSSMsMs(max_alive_seconds));
+      ON_COMMAND(text_survive_time_);
     }
 
     if (GAMESTATE->IsCourseMode()) {
-      if (GAMESTATE->GetCourseSongIndex() >= int(m_apSongsQueue.size() / 2)) {
+      if (GAMESTATE->GetCourseSongIndex() >= int(songs_queue_.size() / 2)) {
         SOUND->PlayOnceFromAnnouncer("gameplay oni failed halfway");
       } else {
         SOUND->PlayOnceFromAnnouncer("gameplay oni failed");
@@ -3029,18 +3001,18 @@ void ScreenGameplay::HandleScreenMessage(const ScreenMessage SM) {
     } else {
       SOUND->PlayOnceFromAnnouncer("gameplay failed");
     }
-  } else if (SM == SM_Pause) {
+  } else if (sm == SM_Pause) {
     // Ignore SM_Pause when in demonstration.
-    if (GAMESTATE->m_bDemonstrationOrJukebox) {
+    if (GAMESTATE->demonstration_or_jukebox_) {
       return;
     }
 
-    if (!m_bPaused) {
+    if (!paused_) {
       PauseGame(true);
     }
   }
 
-  ScreenWithMenuElements::HandleScreenMessage(SM);
+  ScreenWithMenuElements::HandleScreenMessage(sm);
 }
 
 void ScreenGameplay::HandleMessage(const Message& msg) {
@@ -3048,33 +3020,30 @@ void ScreenGameplay::HandleMessage(const Message& msg) {
     PlayerNumber pn;
     msg.GetParam("Player", pn);
 
-    FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-      if (pi->m_pn != pn) {
+    FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+      if (pi->pn_ != pn) {
         continue;
       }
-      if (!pi->GetPlayerState()->m_PlayerOptions.GetCurrent().m_bMuteOnError) {
+      if (!pi->GetPlayerState()->player_options_.GetCurrent().mute_on_error_) {
         continue;
       }
 
-      RageSoundReader* pSoundReader = m_AutoKeysounds.GetPlayerSound(pn);
-      if (pSoundReader == nullptr) {
-        pSoundReader = m_AutoKeysounds.GetSharedSound();
-      }
+      RageSoundReader* sound_reader = auto_keysounds_.GetSharedSound();
 
       HoldNoteScore hns;
       msg.GetParam("HoldNoteScore", hns);
       TapNoteScore tns;
       msg.GetParam("TapNoteScore", tns);
 
-      bool bOn = false;
+      bool on = false;
       if (hns != HoldNoteScore_Invalid) {
-        bOn = hns != HNS_LetGo;
+        on = hns != HNS_LetGo;
       } else {
-        bOn = tns != TNS_Miss;
+        on = tns != TNS_Miss;
       }
 
-      if (pSoundReader) {
-        pSoundReader->SetProperty("Volume", bOn ? 1.0f : 0.0f);
+      if (sound_reader) {
+        sound_reader->SetProperty("Volume", on ? 1.0f : 0.0f);
       }
     }
   }
@@ -3082,33 +3051,33 @@ void ScreenGameplay::HandleMessage(const Message& msg) {
   ScreenWithMenuElements::HandleMessage(msg);
 }
 
-void ScreenGameplay::Cancel(ScreenMessage smSendWhenDone) {
-  m_pSoundMusic->Stop();
+void ScreenGameplay::Cancel(ScreenMessage send_when_done) {
+  sound_music_->Stop();
 
-  ScreenWithMenuElements::Cancel(smSendWhenDone);
+  ScreenWithMenuElements::Cancel(send_when_done);
 }
 
 Song* ScreenGameplay::GetNextCourseSong() const {
   ASSERT(GAMESTATE->IsCourseMode());
 
-  int iPlaySongIndex = GAMESTATE->GetCourseSongIndex() + 1;
-  iPlaySongIndex %= m_apSongsQueue.size();
+  int play_song_index = GAMESTATE->GetCourseSongIndex() + 1;
+  play_song_index %= songs_queue_.size();
 
-  return m_apSongsQueue[iPlaySongIndex];
+  return songs_queue_[play_song_index];
 }
 
 PlayerInfo* ScreenGameplay::GetPlayerInfo(PlayerNumber pn) {
-  FOREACH_EnabledPlayerNumberInfo(m_vPlayerInfo, pi) {
-    if (pi->m_pn == pn) {
+  FOREACH_EnabledPlayerNumberInfo(player_info_, pi) {
+    if (pi->pn_ == pn) {
       return &*pi;
     }
   }
   return nullptr;
 }
 
-PlayerInfo* ScreenGameplay::GetDummyPlayerInfo(int iDummyIndex) {
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-    if (pi->m_bIsDummy && pi->m_iDummyIndex == iDummyIndex) {
+PlayerInfo* ScreenGameplay::GetDummyPlayerInfo(int dummy_index) {
+  FOREACH_EnabledPlayerInfo(player_info_, pi) {
+    if (pi->is_dummy_ && pi->dummy_index_ == dummy_index) {
       return &*pi;
     }
   }
@@ -3125,40 +3094,40 @@ void ScreenGameplay::SaveReplay() {
    * Hash of some stuff to validate data (see Profile)
    */
   FOREACH_HumanPlayer(pn) {
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
-      Profile* pTempProfile = PROFILEMAN->GetProfile(pn);
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
+      Profile* temp_profile = PROFILEMAN->GetProfile(pn);
 
       XNode* p = new XNode("ReplayData");
       // append version number (in case the format changes)
       p->AppendAttr("Version", 0);
 
       // song information node
-      SongID songID;
-      songID.FromSong(GAMESTATE->m_pCurSong);
-      XNode* pSongInfoNode = songID.CreateNode();
-      pSongInfoNode->AppendChild(
-          "Title", GAMESTATE->m_pCurSong->GetDisplayFullTitle());
-      pSongInfoNode->AppendChild(
-          "Artist", GAMESTATE->m_pCurSong->GetDisplayArtist());
-      p->AppendChild(pSongInfoNode);
+      SongID song_id;
+      song_id.FromSong(GAMESTATE->cur_song_);
+      XNode* song_info_node = song_id.CreateNode();
+      song_info_node->AppendChild(
+          "Title", GAMESTATE->cur_song_->GetDisplayFullTitle());
+      song_info_node->AppendChild(
+          "Artist", GAMESTATE->cur_song_->GetDisplayArtist());
+      p->AppendChild(song_info_node);
 
       // steps information
-      StepsID stepsID;
-      stepsID.FromSteps(GAMESTATE->m_pCurSteps[pn]);
-      XNode* pStepsInfoNode = stepsID.CreateNode();
+      StepsID steps_id;
+      steps_id.FromSteps(GAMESTATE->cur_steps_[pn]);
+      XNode* steps_info_node = steps_id.CreateNode();
       // hashing = argh
       // pStepsInfoNode->AppendChild("StepsHash",
       // stepsID.ToSteps(GAMESTATE->m_pCurSong,false)->GetHash());
-      p->AppendChild(pStepsInfoNode);
+      p->AppendChild(steps_info_node);
 
       // player information node (rival data sup)
-      XNode* pPlayerInfoNode = new XNode("Player");
-      pPlayerInfoNode->AppendChild("DisplayName", pTempProfile->m_sDisplayName);
-      pPlayerInfoNode->AppendChild("Guid", pTempProfile->m_sGuid);
-      p->AppendChild(pPlayerInfoNode);
+      XNode* player_info_node = new XNode("Player");
+      player_info_node->AppendChild("DisplayName", temp_profile->display_name_);
+      player_info_node->AppendChild("Guid", temp_profile->guid_);
+      p->AppendChild(player_info_node);
 
       // the timings.
-      p->AppendChild(pi->m_pPlayer->GetNoteData().CreateNode());
+      p->AppendChild(pi->player_->GetNoteData().CreateNode());
 
       // Find a file name for the replay
       std::vector<std::string> files;
@@ -3166,7 +3135,7 @@ void ScreenGameplay::SaveReplay() {
       sort(files.begin(), files.end());
 
       // Files should be of the form "replay#####.xml".
-      int iIndex = 0;
+      int index = 0;
 
       for (int i = files.size() - 1; i >= 0; --i) {
         static Regex re("^replay([0-9]{5})\\....$");
@@ -3176,13 +3145,13 @@ void ScreenGameplay::SaveReplay() {
         }
 
         ASSERT(matches.size() == 1);
-        iIndex = StringToInt(matches[0]) + 1;
+        index = StringToInt(matches[0]) + 1;
         break;
       }
 
-      std::string sFileName = ssprintf("replay%05d.xml", iIndex);
+      std::string file_name = ssprintf("replay%05d.xml", index);
 
-      XmlFileUtil::SaveToFile(p, "Save/Replays/" + sFileName);
+      XmlFileUtil::SaveToFile(p, "Save/Replays/" + file_name);
       RageUtil::SafeDelete(p);
       return;
     }
@@ -3218,12 +3187,15 @@ class LunaScreenGameplay : public Luna<ScreenGameplay> {
     if (pi == nullptr) {
       return 0;
     }
-    LifeMeter* pLM = pi->m_pLifeMeter;
-    if (pLM == nullptr) {
+    LifeMeter* lm = pi->life_meter_;
+    if (lm == nullptr && p->GetCombinedLifeMeter() != nullptr) {
+      lm = p->GetCombinedLifeMeter()->GetInnerLifeMeter();
+    }
+    if (lm == nullptr) {
       return 0;
     }
 
-    pLM->PushSelf(L);
+    lm->PushSelf(L);
     return 1;
   }
   static int GetPlayerInfo(T* p, lua_State* L) {
@@ -3238,8 +3210,8 @@ class LunaScreenGameplay : public Luna<ScreenGameplay> {
     return 1;
   }
   static int GetDummyPlayerInfo(T* p, lua_State* L) {
-    int iDummyIndex = IArg(1);
-    PlayerInfo* pi = p->GetDummyPlayerInfo(iDummyIndex);
+    int dummy_index = IArg(1);
+    PlayerInfo* pi = p->GetDummyPlayerInfo(dummy_index);
     if (pi == nullptr) {
       return 0;
     }
@@ -3279,12 +3251,12 @@ class LunaScreenGameplay : public Luna<ScreenGameplay> {
     return TurningPointsValid(L, index);
   }
   FLOAT_TABLE_INTERFACE(
-      HasteTurningPoints, HasteTurningPoints, TurningPointsValid);
-  FLOAT_TABLE_INTERFACE(HasteAddAmounts, HasteAddAmounts, AddAmountsValid);
+      HasteTurningPoints, haste_turning_points_, TurningPointsValid);
+  FLOAT_TABLE_INTERFACE(HasteAddAmounts, haste_add_amounts_, AddAmountsValid);
   FLOAT_NO_SPEED_INTERFACE(
-      HasteTimeBetweenUpdates, HasteTimeBetweenUpdates, (v > 0));
+      HasteTimeBetweenUpdates, haste_time_between_updates_, (v > 0));
   FLOAT_NO_SPEED_INTERFACE(
-      HasteLifeSwitchPoint, HasteLifeSwitchPoint, (v >= 0 && v <= 1));
+      HasteLifeSwitchPoint, haste_life_switch_point_, (v >= 0 && v <= 1));
   static int begin_backing_out(T* p, lua_State* L) {
     p->BeginBackingOutFromGameplay();
     COMMON_RETURN_SELF;
@@ -3292,8 +3264,8 @@ class LunaScreenGameplay : public Luna<ScreenGameplay> {
   static int GetTrueBPS(T* p, lua_State* L) {
     PlayerNumber pn = Enum::Check<PlayerNumber>(L, 1);
     float haste = p->GetHasteRate();
-    float rate = GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
-    float bps = GAMESTATE->m_pPlayerState[pn]->m_Position.m_fCurBPS;
+    float rate = GAMESTATE->song_options_.GetCurrent().music_rate_;
+    float bps = GAMESTATE->player_state_[pn]->position_.cur_bps_;
     float true_bps = haste * rate * bps;
     lua_pushnumber(L, true_bps);
     return 1;
@@ -3324,18 +3296,18 @@ LUA_REGISTER_DERIVED_CLASS(ScreenGameplay, ScreenWithMenuElements)
 class LunaPlayerInfo : public Luna<PlayerInfo> {
  public:
   static int GetLifeMeter(T* p, lua_State* L) {
-    if (p->m_pLifeMeter) {
-      p->m_pLifeMeter->PushSelf(L);
+    if (p->life_meter_) {
+      p->life_meter_->PushSelf(L);
       return 1;
     }
     return 0;
   }
 
   static int GetStepsQueueWrapped(T* p, lua_State* L) {
-    int iIndex = IArg(1);
-    iIndex %= p->m_vpStepsQueue.size();
-    Steps* pSteps = p->m_vpStepsQueue[iIndex];
-    pSteps->PushSelf(L);
+    int index = IArg(1);
+    index %= p->steps_queue_.size();
+    Steps* steps = p->steps_queue_[index];
+    steps->PushSelf(L);
     return 1;
   }
 

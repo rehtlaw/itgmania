@@ -17,27 +17,27 @@
 REGISTER_SCREEN_CLASS(ScreenOptionsToggleSongs);
 
 void ScreenOptionsToggleSongs::BeginScreen() {
-  m_asGroups.clear();
+  groups_.clear();
 
-  std::vector<OptionRowHandler*> vHands;
+  std::vector<OptionRowHandler*> hands;
 
-  std::vector<std::string> asAllGroups;
-  SONGMAN->GetSongGroupNames(asAllGroups);
-  for (const std::string& sGroup : asAllGroups) {
-    vHands.push_back(OptionRowHandlerUtil::MakeNull());
-    OptionRowDefinition& def = vHands.back()->m_Def;
+  std::vector<std::string> all_groups;
+  SONGMAN->GetSongGroupNames(all_groups);
+  for (const std::string& group : all_groups) {
+    hands.push_back(OptionRowHandlerUtil::MakeNull());
+    OptionRowDefinition& def = hands.back()->def_;
 
-    def.m_sName = sGroup;
-    def.m_sExplanationName = "Select Group";
-    def.m_bAllowThemeTitle = false;  // not themable
-    def.m_bAllowThemeItems = false;  // already themed
-    def.m_bOneChoiceForAllPlayers = true;
-    def.m_vsChoices.clear();
-    def.m_vsChoices.push_back("");
+    def.name_ = group;
+    def.explanation_name_ = "Select Group";
+    def.allow_theme_title_ = false;  // not themable
+    def.allow_theme_items_ = false;  // already themed
+    def.one_choice_for_all_players_ = true;
+    def.choices_.clear();
+    def.choices_.push_back("");
 
-    m_asGroups.push_back(sGroup);
+    groups_.push_back(group);
   }
-  ScreenOptions::InitMenu(vHands);
+  ScreenOptions::InitMenu(hands);
 
   ScreenOptions::BeginScreen();
 }
@@ -48,13 +48,13 @@ void ScreenOptionsToggleSongs::ProcessMenuStart(const InputEventPlus& input) {
   }
 
   // switch to the subpage with the specified group
-  int iRow = GetCurrentRow();
-  if (m_pRows[iRow]->GetRowType() == OptionRow::RowType_Exit) {
+  int row = GetCurrentRow();
+  if (rows_[row]->GetRowType() == OptionRow::RowType_Exit) {
     ScreenOptions::ProcessMenuStart(input);
     return;
   }
 
-  ToggleSongs::m_sGroup = m_asGroups[iRow];
+  ToggleSongs::m_sGroup = groups_[row];
   SCREENMAN->SetNewScreen("ScreenOptionsToggleSongsSubPage");
 }
 
@@ -66,59 +66,59 @@ void ScreenOptionsToggleSongs::ExportOptions(
 // subpage (has the songs in a specific group)
 REGISTER_SCREEN_CLASS(ScreenOptionsToggleSongsSubPage);
 void ScreenOptionsToggleSongsSubPage::BeginScreen() {
-  m_apSongs.clear();
+  songs_.clear();
 
-  std::vector<OptionRowHandler*> vHands;
+  std::vector<OptionRowHandler*> hands;
 
-  const std::vector<Song*>& apAllSongs =
+  const std::vector<Song*>& all_songs =
       SONGMAN->GetSongs(ToggleSongs::m_sGroup);
-  for (Song* pSong : apAllSongs) {
-    if (UNLOCKMAN->SongIsLocked(pSong) & ~LOCKED_DISABLED) {
+  for (Song* song : all_songs) {
+    if (UNLOCKMAN->SongIsLocked(song) & ~LOCKED_DISABLED) {
       continue;
     }
 
-    vHands.push_back(OptionRowHandlerUtil::MakeNull());
-    OptionRowDefinition& def = vHands.back()->m_Def;
+    hands.push_back(OptionRowHandlerUtil::MakeNull());
+    OptionRowDefinition& def = hands.back()->def_;
 
-    def.m_sName = pSong->GetTranslitFullTitle();
-    def.m_bAllowThemeTitle = false;  // not themable
-    def.m_sExplanationName = "Toggle Song";
-    def.m_bOneChoiceForAllPlayers = true;
-    def.m_vsChoices.clear();
-    def.m_vsChoices.push_back("On");
-    def.m_vsChoices.push_back("Off");
-    def.m_bAllowThemeItems = false;  // already themed
+    def.name_ = song->GetTranslitFullTitle();
+    def.allow_theme_title_ = false;  // not themable
+    def.explanation_name_ = "Toggle Song";
+    def.one_choice_for_all_players_ = true;
+    def.choices_.clear();
+    def.choices_.push_back("On");
+    def.choices_.push_back("Off");
+    def.allow_theme_items_ = false;  // already themed
 
-    m_apSongs.push_back(pSong);
+    songs_.push_back(song);
   }
 
-  InitMenu(vHands);
+  InitMenu(hands);
 
   ScreenOptions::BeginScreen();
 }
 
 void ScreenOptionsToggleSongsSubPage::ImportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {
-  if (iRow >= (int)m_apSongs.size()) {  // exit row
+    int i_row, const std::vector<PlayerNumber>& vpns) {
+  if (i_row >= (int)songs_.size()) {  // exit row
     return;
   }
 
-  OptionRow& row = *m_pRows[iRow];
-  bool bEnable = m_apSongs[iRow]->GetEnabled();
-  int iSelection = bEnable ? 0 : 1;
-  row.SetOneSharedSelection(iSelection);
+  OptionRow& row = *rows_[i_row];
+  bool enable = songs_[i_row]->GetEnabled();
+  int selection = enable ? 0 : 1;
+  row.SetOneSharedSelection(selection);
 }
 
 void ScreenOptionsToggleSongsSubPage::ExportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {
-  if (iRow >= (int)m_apSongs.size()) {  // exit row
+    int i_row, const std::vector<PlayerNumber>& vpns) {
+  if (i_row >= (int)songs_.size()) {  // exit row
     return;
   }
 
-  const OptionRow& row = *m_pRows[iRow];
-  int iSelection = row.GetOneSharedSelection();
-  bool bEnable = (iSelection == 0);
-  m_apSongs[iRow]->SetEnabled(bEnable);
+  const OptionRow& row = *rows_[i_row];
+  int selection = row.GetOneSharedSelection();
+  bool enable = (selection == 0);
+  songs_[i_row]->SetEnabled(enable);
 
   SONGMAN->SaveEnabledSongsToPref();
   PREFSMAN->SavePrefsToDisk();

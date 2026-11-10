@@ -13,73 +13,73 @@ REGISTER_LIGHTS_DRIVER_CLASS(MinimaidHID);
 REGISTER_LIGHTS_DRIVER_ALIAS(LinuxMinimaid, MinimaidHID);
 
 LightsDriver_MinimaidHID::LightsDriver_MinimaidHID()
-    : dev{MM_VID, MM_PID, MM_LIGHTS_INTERFACE_NUM} {}
+    : dev_{MM_VID, MM_PID, MM_LIGHTS_INTERFACE_NUM} {}
 
 LightsDriver_MinimaidHID::~LightsDriver_MinimaidHID() {
-  mm_lighting_state_ddr_t newLights;
-  newLights.raw = 0;
+  mm_lighting_state_ddr_t new_lights;
+  new_lights.raw_ = 0;
 
   // on exit clear the lights
-  sendReport(newLights);
+  sendReport(new_lights);
 }
 
 void LightsDriver_MinimaidHID::sendReport(mm_lighting_state_ddr_t lights) {
-  mm_output_report_t newReport;
-  memset(newReport.raw, 0, sizeof(newReport));
+  mm_output_report_t new_report;
+  memset(new_report.raw_, 0, sizeof(new_report));
 
   // static report id.
-  newReport.report_id = MM_REPORT_ID;
+  new_report.report_id_ = MM_REPORT_ID;
 
   // always ensure the keyboard mode is on.
-  newReport.kb_enable = 1;
+  new_report.kb_enable_ = 1;
 
   // copy the lights in
-  newReport.lights.raw = lights.raw;
+  new_report.lights_.raw_ = lights.raw_;
 
   // always ensure the pads are turned on by overring these.
   // (this is FL5 on the schematics)
-  newReport.lights.p1_pad_en = true;
-  newReport.lights.p2_pad_en = true;
+  new_report.lights_.p1_pad_en_ = true;
+  new_report.lights_.p2_pad_en_ = true;
 
   // tie the neons to the blue led for fun and debugging.
-  newReport.blueled = newReport.lights.neons ? 0xFF : 0x00;
+  new_report.blueled_ = new_report.lights_.neons_ ? 0xFF : 0x00;
 
-  dev.Write((unsigned char*)&newReport.raw, MM_OUTPUTREPORT_SIZE);
+  dev_.Write((unsigned char*)&new_report.raw_, MM_OUTPUTREPORT_SIZE);
 }
 
 void LightsDriver_MinimaidHID::Set(const LightsState* ls) {
-  if (!dev.FoundOnce()) {
+  if (!dev_.FoundOnce()) {
     return;
   }
 
-  mm_lighting_state_ddr_t newLights;
-  newLights.raw = 0;
+  mm_lighting_state_ddr_t new_lights;
+  new_lights.raw_ = 0;
 
   // create the state.
-  newLights.mar_p1_lower = ls->m_bCabinetLights[LIGHT_MARQUEE_LR_LEFT];
-  newLights.mar_p2_lower = ls->m_bCabinetLights[LIGHT_MARQUEE_LR_RIGHT];
-  newLights.mar_p1_upper = ls->m_bCabinetLights[LIGHT_MARQUEE_UP_LEFT];
-  newLights.mar_p2_upper = ls->m_bCabinetLights[LIGHT_MARQUEE_UP_RIGHT];
+  new_lights.mar_p1_lower_ = ls->cabinet_lights_[LIGHT_MARQUEE_LR_LEFT];
+  new_lights.mar_p2_lower_ = ls->cabinet_lights_[LIGHT_MARQUEE_LR_RIGHT];
+  new_lights.mar_p1_upper_ = ls->cabinet_lights_[LIGHT_MARQUEE_UP_LEFT];
+  new_lights.mar_p2_upper_ = ls->cabinet_lights_[LIGHT_MARQUEE_UP_RIGHT];
 
-  newLights.neons = ls->m_bCabinetLights[LIGHT_BASS_LEFT] ||
-                    ls->m_bCabinetLights[LIGHT_BASS_RIGHT];
+  new_lights.neons_ = ls->cabinet_lights_[LIGHT_BASS_LEFT] ||
+                      ls->cabinet_lights_[LIGHT_BASS_RIGHT];
 
-  newLights.p1_menu = ls->m_bGameButtonLights[PLAYER_1][GAME_BUTTON_START];
-  newLights.p2_menu = ls->m_bGameButtonLights[PLAYER_2][GAME_BUTTON_START];
+  new_lights.p1_menu_ = ls->game_button_lights_[PLAYER_1][GAME_BUTTON_START];
+  new_lights.p2_menu_ = ls->game_button_lights_[PLAYER_2][GAME_BUTTON_START];
 
-  newLights.p1_up = ls->m_bGameButtonLights[PLAYER_1][DANCE_BUTTON_UP];
-  newLights.p1_down = ls->m_bGameButtonLights[PLAYER_1][DANCE_BUTTON_DOWN];
-  newLights.p1_left = ls->m_bGameButtonLights[PLAYER_1][DANCE_BUTTON_LEFT];
-  newLights.p1_right = ls->m_bGameButtonLights[PLAYER_1][DANCE_BUTTON_RIGHT];
+  new_lights.p1_up_ = ls->game_button_lights_[PLAYER_1][DANCE_BUTTON_UP];
+  new_lights.p1_down_ = ls->game_button_lights_[PLAYER_1][DANCE_BUTTON_DOWN];
+  new_lights.p1_left_ = ls->game_button_lights_[PLAYER_1][DANCE_BUTTON_LEFT];
+  new_lights.p1_right_ = ls->game_button_lights_[PLAYER_1][DANCE_BUTTON_RIGHT];
 
-  newLights.p2_up = ls->m_bGameButtonLights[PLAYER_2][DANCE_BUTTON_UP];
-  newLights.p2_down = ls->m_bGameButtonLights[PLAYER_2][DANCE_BUTTON_DOWN];
-  newLights.p2_left = ls->m_bGameButtonLights[PLAYER_2][DANCE_BUTTON_LEFT];
-  newLights.p2_right = ls->m_bGameButtonLights[PLAYER_2][DANCE_BUTTON_RIGHT];
+  new_lights.p2_up_ = ls->game_button_lights_[PLAYER_2][DANCE_BUTTON_UP];
+  new_lights.p2_down_ = ls->game_button_lights_[PLAYER_2][DANCE_BUTTON_DOWN];
+  new_lights.p2_left_ = ls->game_button_lights_[PLAYER_2][DANCE_BUTTON_LEFT];
+  new_lights.p2_right_ = ls->game_button_lights_[PLAYER_2][DANCE_BUTTON_RIGHT];
 
   // only push on changes.
-  if (prevLights.raw != newLights.raw) {
-    sendReport(newLights);
-    prevLights.raw = newLights.raw;
+  if (prev_lights_.raw_ != new_lights.raw_) {
+    sendReport(new_lights);
+    prev_lights_.raw_ = new_lights.raw_;
   }
 }

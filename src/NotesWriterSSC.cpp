@@ -23,7 +23,6 @@
 #include "Song.h"
 #include "StdString.h"
 #include "Steps.h"
-#include "TechCounts.h"
 #include "TimingData.h"
 #include "TimingSegments.h"
 #include "global.h"
@@ -49,15 +48,14 @@ static std::string JoinLineList(std::vector<std::string>& lines) {
 
 // A utility class to write timing tags more easily!
 struct TimingTagWriter {
-  std::vector<std::string>* m_pvsLines;
-  std::string m_sNext;
+  std::vector<std::string>* lines_;
+  std::string next_;
 
-  TimingTagWriter(std::vector<std::string>* pvsLines) : m_pvsLines(pvsLines) {}
+  TimingTagWriter(std::vector<std::string>* lines) : lines_(lines) {}
 
   void Write(const int row, const char* value) {
-    m_pvsLines->push_back(
-        m_sNext + ssprintf("%.6f=%s", NoteRowToBeat(row), value));
-    m_sNext = ",";
+    lines_->push_back(next_ + ssprintf("%.6f=%s", NoteRowToBeat(row), value));
+    next_ = ",";
   }
 
   void Write(const int row, const float value) {
@@ -77,15 +75,15 @@ struct TimingTagWriter {
     Write(row, ssprintf("%.6f=%.6f=%hd", a, b, c).c_str());
   }
 
-  void Init(const std::string sTag) { m_sNext = "#" + sTag + ":"; }
+  void Init(const std::string tag) { next_ = "#" + tag + ":"; }
   void Finish() {
-    m_pvsLines->push_back((m_sNext != "," ? m_sNext : std::string("")) + ";");
+    lines_->push_back((next_ != "," ? next_ : std::string("")) + ";");
   }
 };
 
 static void GetTimingTags(
     std::vector<std::string>& lines, const TimingData& timing,
-    bool bIsSong = false) {
+    bool is_song = false) {
   TimingTagWriter w(&lines);
 
   // timing.TidyUpData(); // UGLY: done via const_cast. do we really -need- this
@@ -128,12 +126,12 @@ static void GetTimingTags(
   }
   w.Finish();
 
-  const std::vector<TimingSegment*>& tSigs =
+  const std::vector<TimingSegment*>& t_sigs =
       timing.GetTimingSegments(SEGMENT_TIME_SIG);
-  ASSERT(!tSigs.empty());
+  ASSERT(!t_sigs.empty());
   w.Init("TIMESIGNATURES");
-  for (i = 0; i < tSigs.size(); i++) {
-    const TimeSignatureSegment* ts = ToTimeSignature(tSigs[i]);
+  for (i = 0; i < t_sigs.size(); i++) {
+    const TimeSignatureSegment* ts = ToTimeSignature(t_sigs[i]);
     w.Write(ts->GetRow(), ts->GetNum(), ts->GetDen());
   }
   w.Finish();
@@ -181,7 +179,7 @@ static void GetTimingTags(
   }
   w.Finish();
 
-  if (!bIsSong) {
+  if (!is_song) {
     const std::vector<TimingSegment*>& fakes =
         timing.GetTimingSegments(SEGMENT_FAKE);
     w.Init("FAKES");
@@ -205,7 +203,7 @@ static void GetTimingTags(
 }
 
 static void WriteTimingTags(
-    RageFile& f, const TimingData& timing, bool bIsSong = false) {
+    RageFile& f, const TimingData& timing, bool is_song = false) {
   f.PutLine(ssprintf(
       "#BPMS:%s;",
       join(",\r\n", timing.ToVectorString(SEGMENT_BPM, 6)).c_str()));
@@ -247,75 +245,63 @@ static void WriteTimingTags(
  * @param out the Song in question. */
 static void WriteGlobalTags(RageFile& f, const Song& out) {
   f.PutLine(ssprintf("#VERSION:%.2f;", STEPFILE_VERSION_NUMBER));
-  f.PutLine(ssprintf("#TITLE:%s;", SmEscape(out.m_sMainTitle).c_str()));
-  f.PutLine(ssprintf("#SUBTITLE:%s;", SmEscape(out.m_sSubTitle).c_str()));
-  f.PutLine(ssprintf("#ARTIST:%s;", SmEscape(out.m_sArtist).c_str()));
+  f.PutLine(ssprintf("#TITLE:%s;", SmEscape(out.main_title_).c_str()));
+  f.PutLine(ssprintf("#SUBTITLE:%s;", SmEscape(out.sub_title_).c_str()));
+  f.PutLine(ssprintf("#ARTIST:%s;", SmEscape(out.artist_).c_str()));
   f.PutLine(ssprintf(
-      "#TITLETRANSLIT:%s;", SmEscape(out.m_sMainTitleTranslit).c_str()));
+      "#TITLETRANSLIT:%s;", SmEscape(out.main_title_translit_).c_str()));
   f.PutLine(ssprintf(
-      "#SUBTITLETRANSLIT:%s;", SmEscape(out.m_sSubTitleTranslit).c_str()));
+      "#SUBTITLETRANSLIT:%s;", SmEscape(out.sub_title_translit_).c_str()));
   f.PutLine(
-      ssprintf("#ARTISTTRANSLIT:%s;", SmEscape(out.m_sArtistTranslit).c_str()));
-  f.PutLine(ssprintf("#GENRE:%s;", SmEscape(out.m_sGenre).c_str()));
-  f.PutLine(ssprintf("#ORIGIN:%s;", SmEscape(out.m_sOrigin).c_str()));
-  f.PutLine(ssprintf("#CREDIT:%s;", SmEscape(out.m_sCredit).c_str()));
-  f.PutLine(ssprintf("#BANNER:%s;", SmEscape(out.m_sBannerFile).c_str()));
+      ssprintf("#ARTISTTRANSLIT:%s;", SmEscape(out.artist_translit_).c_str()));
+  f.PutLine(ssprintf("#GENRE:%s;", SmEscape(out.genre_).c_str()));
+  f.PutLine(ssprintf("#ORIGIN:%s;", SmEscape(out.origin_).c_str()));
+  f.PutLine(ssprintf("#CREDIT:%s;", SmEscape(out.credit_).c_str()));
+  f.PutLine(ssprintf("#BANNER:%s;", SmEscape(out.banner_file_).c_str()));
   f.PutLine(
-      ssprintf("#BACKGROUND:%s;", SmEscape(out.m_sBackgroundFile).c_str()));
+      ssprintf("#BACKGROUND:%s;", SmEscape(out.background_file_).c_str()));
   f.PutLine(
-      ssprintf("#PREVIEWVID:%s;", SmEscape(out.m_sPreviewVidFile).c_str()));
-  f.PutLine(ssprintf("#JACKET:%s;", SmEscape(out.m_sJacketFile).c_str()));
-  f.PutLine(ssprintf("#CDIMAGE:%s;", SmEscape(out.m_sCDFile).c_str()));
-  f.PutLine(ssprintf("#DISCIMAGE:%s;", SmEscape(out.m_sDiscFile).c_str()));
-  f.PutLine(ssprintf("#LYRICSPATH:%s;", SmEscape(out.m_sLyricsFile).c_str()));
-  f.PutLine(ssprintf("#CDTITLE:%s;", SmEscape(out.m_sCDTitleFile).c_str()));
-  f.PutLine(ssprintf("#MUSIC:%s;", SmEscape(out.m_sMusicFile).c_str()));
-  if (!out.m_PreviewFile.empty()) {
-    f.PutLine(ssprintf("#PREVIEW:%s;", SmEscape(out.m_PreviewFile).c_str()));
+      ssprintf("#PREVIEWVID:%s;", SmEscape(out.preview_vid_file_).c_str()));
+  f.PutLine(ssprintf("#JACKET:%s;", SmEscape(out.jacket_file_).c_str()));
+  f.PutLine(ssprintf("#CDIMAGE:%s;", SmEscape(out.cd_file_).c_str()));
+  f.PutLine(ssprintf("#DISCIMAGE:%s;", SmEscape(out.disc_file_).c_str()));
+  f.PutLine(ssprintf("#LYRICSPATH:%s;", SmEscape(out.lyrics_file_).c_str()));
+  f.PutLine(ssprintf("#CDTITLE:%s;", SmEscape(out.cd_title_file_).c_str()));
+  f.PutLine(ssprintf("#MUSIC:%s;", SmEscape(out.music_file_).c_str()));
+  if (!out.preview_file_.empty()) {
+    f.PutLine(ssprintf("#PREVIEW:%s;", SmEscape(out.preview_file_).c_str()));
   }
 
-  {
-    std::vector<std::string> vs = out.GetInstrumentTracksToVectorString();
-    if (!vs.empty()) {
-      std::string s = join(",", vs);
-      f.PutLine("#INSTRUMENTTRACK:" + s + ";\n");
-    }
-  }
   f.PutLine(
-      ssprintf("#OFFSET:%.6f;", out.m_SongTiming.m_fBeat0OffsetInSeconds));
-  f.PutLine(ssprintf("#SAMPLESTART:%.6f;", out.m_fMusicSampleStartSeconds));
-  f.PutLine(ssprintf("#SAMPLELENGTH:%.6f;", out.m_fMusicSampleLengthSeconds));
+      ssprintf("#OFFSET:%.6f;", out.song_timing_.beat0_offset_in_seconds_));
+  f.PutLine(ssprintf("#SAMPLESTART:%.6f;", out.music_sample_start_seconds_));
+  f.PutLine(ssprintf("#SAMPLELENGTH:%.6f;", out.music_sample_length_seconds_));
 
   f.Write("#SELECTABLE:");
-  switch (out.m_SelectionDisplay) {
+  switch (out.selection_display_) {
     default:
       ASSERT_M(0, "An invalid selectable value was found for this song!");
       [[fallthrough]];
     case Song::SHOW_ALWAYS:
       f.Write("YES");
       break;
-#if 0
-		case Song::SHOW_NONSTOP:
-			f.Write( "NONSTOP" );
-			break;
-#endif
     case Song::SHOW_NEVER:
       f.Write("NO");
       break;
   }
   f.PutLine(";");
 
-  switch (out.m_DisplayBPMType) {
+  switch (out.display_bpm_type_) {
     case DISPLAY_BPM_ACTUAL:
       // write nothing
       break;
     case DISPLAY_BPM_SPECIFIED:
-      if (out.m_fSpecifiedBPMMin == out.m_fSpecifiedBPMMax) {
-        f.PutLine(ssprintf("#DISPLAYBPM:%.6f;", out.m_fSpecifiedBPMMin));
+      if (out.specified_bpm_min_ == out.specified_bpm_max_) {
+        f.PutLine(ssprintf("#DISPLAYBPM:%.6f;", out.specified_bpm_min_));
       } else {
         f.PutLine(ssprintf(
-            "#DISPLAYBPM:%.6f:%.6f;", out.m_fSpecifiedBPMMin,
-            out.m_fSpecifiedBPMMax));
+            "#DISPLAYBPM:%.6f:%.6f;", out.specified_bpm_min_,
+            out.specified_bpm_max_));
       }
       break;
     case DISPLAY_BPM_RANDOM:
@@ -325,7 +311,7 @@ static void WriteGlobalTags(RageFile& f, const Song& out) {
       break;
   }
 
-  WriteTimingTags(f, out.m_SongTiming, true);
+  WriteTimingTags(f, out.song_timing_, true);
 
   if (out.GetSpecifiedLastSecond() > 0) {
     f.PutLine(ssprintf("#LASTSECONDHINT:%.6f;", out.GetSpecifiedLastSecond()));
@@ -366,17 +352,17 @@ static void WriteGlobalTags(RageFile& f, const Song& out) {
   }
 
   f.Write("#KEYSOUNDS:");
-  for (unsigned i = 0; i < out.m_vsKeysoundFile.size(); i++) {
+  for (unsigned i = 0; i < out.keysound_file_.size(); i++) {
     // some keysound files has the first sound that starts with #,
     // which makes MsdFile fail parsing the whole declaration.
     // in this case, add a backslash at the front
     // (#KEYSOUNDS:\#bgm.wav,01.wav,02.wav,..) and handle that on load.
-    if (i == 0 && out.m_vsKeysoundFile[i].size() > 0 &&
-        out.m_vsKeysoundFile[i][0] == '#') {
+    if (i == 0 && out.keysound_file_[i].size() > 0 &&
+        out.keysound_file_[i][0] == '#') {
       f.Write("\\");
     }
-    f.Write(out.m_vsKeysoundFile[i]);
-    if (i != out.m_vsKeysoundFile.size() - 1) {
+    f.Write(out.keysound_file_[i]);
+    if (i != out.keysound_file_.size() - 1) {
       f.Write(",");
     }
   }
@@ -385,13 +371,13 @@ static void WriteGlobalTags(RageFile& f, const Song& out) {
   // attacks section
   // f.PutLine( ssprintf("#ATTACKS:%s;", out.GetAttackString().c_str()) );
   f.PutLine("#ATTACKS:");
-  for (unsigned j = 0; j < out.m_Attacks.size(); j++) {
-    const Attack& a = out.m_Attacks[j];
+  for (unsigned j = 0; j < out.attacks_.size(); j++) {
+    const Attack& a = out.attacks_[j];
     f.Write(ssprintf(
-        "  TIME=%.2f:LEN=%.2f:MODS=%s", a.fStartSecond, a.fSecsRemaining,
-        a.sModifiers.c_str()));
+        "  TIME=%.2f:LEN=%.2f:MODS=%s", a.start_second_, a.secs_remaining_,
+        a.modifiers_.c_str()));
 
-    if (j + 1 < out.m_Attacks.size()) {
+    if (j + 1 < out.attacks_.size()) {
       f.Write(":");
     }
   }
@@ -403,21 +389,19 @@ static void WriteGlobalTags(RageFile& f, const Song& out) {
  * @brief Retrieve the individual batches of NoteData.
  * @param song the Song in question.
  * @param in the Steps in question.
- * @param bSavingCache a flag to see if we're saving certain cache data.
  * @return the NoteData in std::string form. */
-static std::string GetSSCNoteData(
-    const Song& song, const Steps& in, bool bSavingCache) {
+static std::string GetSSCNoteData(const Song& song, const Steps& in) {
   std::vector<std::string> lines;
 
   lines.push_back("");
   // Escape to prevent some clown from making a comment of "\r\n;"
   lines.push_back(ssprintf(
-      "//---------------%s - %s----------------", in.m_StepsTypeStr.c_str(),
+      "//---------------%s - %s----------------", in.steps_type_str_.c_str(),
       SmEscape(in.GetDescription()).c_str()));
   lines.push_back("#NOTEDATA:;");  // our new separator.
   lines.push_back(
       ssprintf("#CHARTNAME:%s;", SmEscape(in.GetChartName()).c_str()));
-  lines.push_back(ssprintf("#STEPSTYPE:%s;", in.m_StepsTypeStr.c_str()));
+  lines.push_back(ssprintf("#STEPSTYPE:%s;", in.steps_type_str_.c_str()));
   lines.push_back(
       ssprintf("#DESCRIPTION:%s;", SmEscape(in.GetDescription()).c_str()));
   lines.push_back(
@@ -431,38 +415,29 @@ static std::string GetSSCNoteData(
     lines.push_back(ssprintf("#MUSIC:%s;", SmEscape(music).c_str()));
   }
 
-  std::vector<std::string> asRadarValues;
+  std::vector<std::string> radar_values;
   FOREACH_PlayerNumber(pn) {
     const RadarValues& rv = in.GetRadarValues(pn);
     FOREACH_ENUM(RadarCategory, rc)
-    asRadarValues.push_back(ssprintf("%.6f", rv[rc]));
+    radar_values.push_back(ssprintf("%.6f", rv[rc]));
   }
   lines.push_back(
-      ssprintf("#RADARVALUES:%s;", join(",", asRadarValues).c_str()));
+      ssprintf("#RADARVALUES:%s;", join(",", radar_values).c_str()));
 
   lines.push_back(ssprintf("#CREDIT:%s;", SmEscape(in.GetCredit()).c_str()));
 
   // If the Steps TimingData is not empty, then they have their own
   // timing.  Write out the corresponding tags.
-  if (!in.m_Timing.empty()) {
+  if (!in.timing_.empty()) {
     lines.push_back(
-        ssprintf("#OFFSET:%.6f;", in.m_Timing.m_fBeat0OffsetInSeconds));
-    GetTimingTags(lines, in.m_Timing);
+        ssprintf("#OFFSET:%.6f;", in.timing_.beat0_offset_in_seconds_));
+    GetTimingTags(lines, in.timing_);
   }
 
   // todo: get this to output similar to course mods -aj
-  std::string songAttacks = song.GetAttackString();
-  std::string stepAttacks = in.GetAttackString();
-  if (stepAttacks != songAttacks) {
-    // When loading, Steps::m_Attacks are set to the song attacks followed
-    // by the step attacks. We need to omit the song attacks when saving.
-    // Otherwise, a second copy of the song attacks would be added on the
-    // next load.
-    if (Left(stepAttacks, songAttacks.size() + 1) == songAttacks + ":") {
-      stepAttacks =
-          Right(stepAttacks, stepAttacks.size() - songAttacks.size() - 1);
-    }
-    lines.push_back(ssprintf("#ATTACKS:%s;", stepAttacks.c_str()));
+  std::string step_attacks = in.GetStepsAttackString();
+  if (!step_attacks.empty()) {
+    lines.push_back(ssprintf("#ATTACKS:%s;", step_attacks.c_str()));
   }
 
   switch (in.GetDisplayBPM()) {
@@ -485,200 +460,41 @@ static std::string GetSSCNoteData(
     default:
       break;
   }
-  if (bSavingCache) {
-    lines.push_back(ssprintf("// step cache tags:"));
+  std::string note_data;
+  in.GetSMNoteData(note_data);
 
-    std::vector<std::string> asTechCounts;
-    FOREACH_PlayerNumber(pn) {
-      const TechCounts& ts = in.GetTechCounts(pn);
-      FOREACH_ENUM(TechCountsCategory, tc) {
-        asTechCounts.push_back(ssprintf("%.6f", ts[tc]));
-      }
-    }
-    lines.push_back(
-        ssprintf("#TECHCOUNTS:%s;", join(",", asTechCounts).c_str()));
+  lines.push_back(song.keysound_file_.empty() ? "#NOTES:" : "#NOTES2:");
 
-    // NpsPerMeasure and NotesPerMeasure are stored differently from Radar
-    // Values and Tech Counts, because the number of measures is variable. For
-    // charts that have different steps per player, each set of values is
-    // separated with pipes "|". The vast majority of charts don't, so there's
-    // no reason to store duplicated data.
-    const std::vector<std::vector<float>>& allNpsPerMeasures =
-        in.GetAllNpsPerMeasures();
-    std::vector<std::string> npsPerMeasureStrings;
-    npsPerMeasureStrings.reserve(allNpsPerMeasures.size());
-    for (std::vector<float> npsPerMeasure : allNpsPerMeasures) {
-      npsPerMeasureStrings.push_back(serialize(npsPerMeasure, ",", 3));
-    }
-    lines.push_back(ssprintf(
-        "#NPSPERMEASURE:%s;", join("|", npsPerMeasureStrings).c_str()));
-
-    const std::vector<std::vector<int>>& allNotesPerMeasures =
-        in.GetAllNotesPerMeasures();
-    std::vector<std::string> notesPerMeasureStrings;
-    notesPerMeasureStrings.reserve(allNotesPerMeasures.size());
-    for (std::vector<int> notesPerMeasure : allNotesPerMeasures) {
-      notesPerMeasureStrings.push_back(serialize(notesPerMeasure, ","));
-    }
-
-    lines.push_back(ssprintf(
-        "#NOTESPERMEASURE:%s;", join("|", notesPerMeasureStrings).c_str()));
-
-    const std::vector<float>& peakNps = in.GetAllPeakNps();
-    lines.push_back("#PEAKNPS:" + serialize(peakNps, "|", 3) + ";");
-
-    std::string GrooveStatsHash = in.GetGrooveStatsHash();
-    lines.push_back(ssprintf("#GROOVESTATSHASH:%s;", GrooveStatsHash.c_str()));
-
-    int GrooveStatsHashVersion = in.GetGrooveStatsHashVersion();
-    lines.push_back(
-        ssprintf("#GROOVESTATSHASHVERSION:%d;", GrooveStatsHashVersion));
-
-    // NOTE(MV): #STEPFILENAME has to be at the end of the cache tags,
-
-    // MV: #STEPFILENAME has to be at the end of the cache tags,
-    // because it's used in SSCLoader::LoadFromSimfile to determine when
-    // to switch the state back to GETTING_SONG_INFO, which means any tags
-    // after it will be ignored.
-    lines.push_back(
-        ssprintf("#STEPFILENAME:%s;", SmEscape(in.GetFilename()).c_str()));
-    lines.push_back(ssprintf("// end step cache tags"));
-  } else {
-    std::string sNoteData;
-    in.GetSMNoteData(sNoteData);
-
-    lines.push_back(song.m_vsKeysoundFile.empty() ? "#NOTES:" : "#NOTES2:");
-
-    TrimLeft(sNoteData);
-    split(sNoteData, "\n", lines, true);
-    lines.push_back(";");
-  }
+  TrimLeft(note_data);
+  split(note_data, "\n", lines, true);
+  lines.push_back(";");
   return JoinLineList(lines);
 }
 
 bool NotesWriterSSC::Write(
-    std::string sPath, const Song& out,
-    const std::vector<Steps*>& vpStepsToSave, bool bSavingCache) {
-  int flags = RageFile::WRITE;
-
-  /* If we're not saving cache, we're saving real data, so enable SLOW_FLUSH
-   * to prevent data loss. If we're saving cache, this will slow things down
-   * too much. */
-  if (!bSavingCache) {
-    flags |= RageFile::SLOW_FLUSH;
-  }
+    std::string path, const Song& out,
+    const std::vector<Steps*>& steps_to_save) {
+  // Enable SLOW_FLUSH to prevent data loss.
+  int flags = RageFile::WRITE | RageFile::SLOW_FLUSH;
 
   RageFile f;
-  if (!f.Open(sPath, flags)) {
+  if (!f.Open(path, flags)) {
     LOG->UserLog(
-        "Song file", sPath, "couldn't be opened for writing: %s",
+        "Song file", path, "couldn't be opened for writing: %s",
         f.GetError().c_str());
     return false;
   }
 
   WriteGlobalTags(f, out);
 
-  if (bSavingCache) {
-    f.PutLine(ssprintf("// cache tags:"));
-    f.PutLine(ssprintf("#FIRSTSECOND:%.6f;", out.GetFirstSecond()));
-    f.PutLine(ssprintf("#LASTSECOND:%.6f;", out.GetLastSecond()));
-    f.PutLine(
-        ssprintf("#SONGFILENAME:%s;", SmEscape(out.m_sSongFileName).c_str()));
-    f.PutLine(ssprintf("#HASMUSIC:%i;", out.m_bHasMusic));
-    f.PutLine(ssprintf("#HASBANNER:%i;", out.m_bHasBanner));
-    f.PutLine(ssprintf("#MUSICLENGTH:%.6f;", out.m_fMusicLengthSeconds));
-    f.PutLine(ssprintf("// end cache tags"));
-  }
-
   // Save specified Steps to this file
-  for (const Steps* pSteps : vpStepsToSave) {
-    std::string sTag = GetSSCNoteData(out, *pSteps, bSavingCache);
-    f.PutLine(sTag);
+  for (const Steps* steps : steps_to_save) {
+    std::string tag = GetSSCNoteData(out, *steps);
+    f.PutLine(tag);
   }
   if (f.Flush() == -1) {
     return false;
   }
-
-  return true;
-}
-
-void NotesWriterSSC::GetEditFileContents(
-    const Song* pSong, const Steps* pSteps, std::string& sOut) {
-  sOut = "";
-  std::string sDir = pSong->GetSongDir();
-
-  // "Songs/foo/bar"; strip off "Songs/".
-  std::vector<std::string> asParts;
-  split(sDir, "/", asParts);
-  if (asParts.size()) {
-    sDir = join("/", asParts.begin() + 1, asParts.end());
-  }
-  sOut += ssprintf("#SONG:%s;\r\n", sDir.c_str());
-  sOut += GetSSCNoteData(*pSong, *pSteps, false);
-}
-
-std::string NotesWriterSSC::GetEditFileName(
-    const Song* pSong, const Steps* pSteps) {
-  /* Try to make a unique name. This isn't guaranteed. Edit descriptions are
-   * case-sensitive, filenames on disk are usually not, and we decimate certain
-   * characters for FAT filesystems. */
-  std::string sFile =
-      pSong->GetTranslitFullTitle() + " - " + pSteps->GetDescription();
-
-  // HACK:
-  if (pSteps->m_StepsType == StepsType_dance_double) {
-    sFile += " (doubles)";
-  }
-
-  sFile += ".edit";
-
-  MakeValidFilename(sFile);
-  return sFile;
-}
-
-static LocalizedString DESTINATION_ALREADY_EXISTS(
-    "NotesWriterSSC",
-    "Error renaming file.  Destination file '%s' already exists.");
-static LocalizedString ERROR_WRITING_FILE(
-    "NotesWriterSSC", "Error writing file '%s'.");
-bool NotesWriterSSC::WriteEditFileToMachine(
-    const Song* pSong, Steps* pSteps, std::string& sErrorOut) {
-  std::string sDir =
-      PROFILEMAN->GetProfileDir(ProfileSlot_Machine) + EDIT_STEPS_SUBDIR;
-
-  std::string sPath = sDir + GetEditFileName(pSong, pSteps);
-
-  // Check to make sure that we're not clobering an existing file before
-  // opening.
-  bool bFileNameChanging =
-      pSteps->GetSavedToDisk() && pSteps->GetFilename() != sPath;
-  if (bFileNameChanging && DoesFileExist(sPath)) {
-    sErrorOut =
-        ssprintf(DESTINATION_ALREADY_EXISTS.GetValue().c_str(), sPath.c_str());
-    return false;
-  }
-
-  RageFile f;
-  if (!f.Open(sPath, RageFile::WRITE | RageFile::SLOW_FLUSH)) {
-    sErrorOut = ssprintf(ERROR_WRITING_FILE.GetValue().c_str(), sPath.c_str());
-    return false;
-  }
-
-  std::string sTag;
-  GetEditFileContents(pSong, pSteps, sTag);
-  if (f.PutLine(sTag) == -1 || f.Flush() == -1) {
-    sErrorOut = ssprintf(ERROR_WRITING_FILE.GetValue().c_str(), sPath.c_str());
-    return false;
-  }
-
-  /* If the file name of the edit has changed since the last save, then delete
-   * the old file after saving the new one. If we delete it first, then we'll
-   * lose data on error. */
-
-  if (bFileNameChanging) {
-    FILEMAN->Remove(pSteps->GetFilename());
-  }
-  pSteps->SetFilename(sPath);
 
   return true;
 }

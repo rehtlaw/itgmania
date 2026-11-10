@@ -15,13 +15,13 @@ struct lua_State;
 /** @brief Cached song statistics. */
 struct RadarValues {
  private:
-  float m_Values[NUM_RadarCategory];
+  float values_[NUM_RadarCategory];
 
  public:
-  float operator[](RadarCategory cat) const { return m_Values[cat]; }
-  float& operator[](RadarCategory cat) { return m_Values[cat]; }
-  float operator[](int cat) const { return m_Values[cat]; }
-  float& operator[](int cat) { return m_Values[cat]; }
+  float operator[](RadarCategory cat) const { return values_[cat]; }
+  float& operator[](RadarCategory cat) { return values_[cat]; }
+  float operator[](int cat) const { return values_[cat]; }
+  float& operator[](int cat) { return values_[cat]; }
 
   RadarValues();
   void MakeUnknown();
@@ -57,11 +57,10 @@ struct RadarValues {
   bool operator!=(const RadarValues& other) const { return !operator==(other); }
 
   XNode* CreateNode(
-      bool bIncludeSimpleValues, bool bIncludeComplexValues) const;
-  void LoadFromNode(const XNode* pNode);
+      bool include_simple_values, bool include_complex_values) const;
+  void LoadFromNode(const XNode* node);
 
-  std::string ToString(int iMaxValues = -1) const;  // default = all
-  void FromString(std::string sValues);
+  void FromString(std::string values);
 
   static ThemeMetric<bool> WRITE_SIMPLE_VALIES;
   static ThemeMetric<bool> WRITE_COMPLEX_VALIES;

@@ -12,7 +12,7 @@ class WindowsFileIO {
  public:
   WindowsFileIO();
   ~WindowsFileIO();
-  bool Open(std::string sPath, int iBlockSize);
+  bool Open(std::string path, int block_size);
   bool IsOpen() const;
 
   /* Nonblocking read.  size must always be the same.  Returns the number of
@@ -26,10 +26,10 @@ class WindowsFileIO {
   void queue_read();
   int finish_read(void* p);
 
-  HANDLE m_Handle;
-  OVERLAPPED m_Overlapped;
-  char* m_pBuffer;
-  int m_iBlockSize;
+  HANDLE handle_;
+  OVERLAPPED overlapped_;
+  char* buffer_;
+  int block_size_;
 };
 
 /* WindowsFileIO - Windows USB I/O */
@@ -37,10 +37,10 @@ class USBDevice {
  public:
   int GetPadEvent();
   bool Open(
-      int iVID, int iPID, int iBlockSize, int iNum, void (*pfnInit)(HANDLE));
+      int vid, int pid, int block_size, int num, void (*pfn_init)(HANDLE));
   bool IsOpen() const;
 
-  WindowsFileIO m_IO;
+  WindowsFileIO io_;
 };
 
 #endif

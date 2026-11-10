@@ -16,157 +16,157 @@
 #include "global.h"
 
 struct RageFileObjMemFile {
-  RageFileObjMemFile() : m_iRefs(0), m_Mutex("RageFileObjMemFile") {}
-  std::string m_sBuf;
-  int m_iRefs;
-  RageMutex m_Mutex;
+  RageFileObjMemFile() : refs_(0), mutex_("RageFileObjMemFile") {}
+  std::string buf_;
+  int refs_;
+  RageMutex mutex_;
 
-  static void AddReference(RageFileObjMemFile* pFile) {
-    pFile->m_Mutex.Lock();
-    ++pFile->m_iRefs;
-    pFile->m_Mutex.Unlock();
+  static void AddReference(RageFileObjMemFile* file) {
+    file->mutex_.Lock();
+    ++file->refs_;
+    file->mutex_.Unlock();
   }
 
-  static void ReleaseReference(RageFileObjMemFile* pFile) {
-    pFile->m_Mutex.Lock();
-    const int iRefs = --pFile->m_iRefs;
-    const bool bShouldDelete = (pFile->m_iRefs == 0);
-    pFile->m_Mutex.Unlock();
-    ASSERT(iRefs >= 0);
+  static void ReleaseReference(RageFileObjMemFile* file) {
+    file->mutex_.Lock();
+    const int refs = --file->refs_;
+    const bool should_delete = (file->refs_ == 0);
+    file->mutex_.Unlock();
+    ASSERT(refs >= 0);
 
-    if (bShouldDelete) {
-      delete pFile;
+    if (should_delete) {
+      delete file;
     }
   }
 };
 
-RageFileObjMem::RageFileObjMem(RageFileObjMemFile* pFile) {
-  if (pFile == nullptr) {
-    pFile = new RageFileObjMemFile;
+RageFileObjMem::RageFileObjMem(RageFileObjMemFile* file) {
+  if (file == nullptr) {
+    file = new RageFileObjMemFile;
   }
 
-  m_pFile = pFile;
-  m_iFilePos = 0;
-  RageFileObjMemFile::AddReference(m_pFile);
+  file_ = file;
+  file_pos_ = 0;
+  RageFileObjMemFile::AddReference(file_);
 }
 
 RageFileObjMem::~RageFileObjMem() {
-  RageFileObjMemFile::ReleaseReference(m_pFile);
+  RageFileObjMemFile::ReleaseReference(file_);
 }
 
 int RageFileObjMem::ReadInternal(void* buffer, size_t bytes) {
-  LockMut(m_pFile->m_Mutex);
+  LockMut(file_->mutex_);
 
-  m_iFilePos = std::min(m_iFilePos, GetFileSize());
-  bytes = std::min(bytes, (size_t)GetFileSize() - m_iFilePos);
+  file_pos_ = std::min(file_pos_, GetFileSize());
+  bytes = std::min(bytes, (size_t)GetFileSize() - file_pos_);
   if (bytes == 0) {
     return 0;
   }
-  memcpy(buffer, &m_pFile->m_sBuf[m_iFilePos], bytes);
-  m_iFilePos += bytes;
+  memcpy(buffer, &file_->buf_[file_pos_], bytes);
+  file_pos_ += bytes;
 
   return bytes;
 }
 
 int RageFileObjMem::WriteInternal(const void* buffer, size_t bytes) {
-  m_pFile->m_Mutex.Lock();
-  m_pFile->m_sBuf.replace(m_iFilePos, bytes, (const char*)buffer, bytes);
-  m_pFile->m_Mutex.Unlock();
+  file_->mutex_.Lock();
+  file_->buf_.replace(file_pos_, bytes, (const char*)buffer, bytes);
+  file_->mutex_.Unlock();
 
-  m_iFilePos += bytes;
+  file_pos_ += bytes;
   return bytes;
 }
 
 int RageFileObjMem::SeekInternal(int offset) {
-  m_iFilePos = std::clamp(offset, 0, GetFileSize());
-  return m_iFilePos;
+  file_pos_ = std::clamp(offset, 0, GetFileSize());
+  return file_pos_;
 }
 
 int RageFileObjMem::GetFileSize() const {
-  LockMut(m_pFile->m_Mutex);
-  return m_pFile->m_sBuf.size();
+  LockMut(file_->mutex_);
+  return file_->buf_.size();
 }
 
 RageFileObjMem::RageFileObjMem(const RageFileObjMem& cpy) : RageFileObj(cpy) {
-  m_pFile = cpy.m_pFile;
-  m_iFilePos = cpy.m_iFilePos;
-  RageFileObjMemFile::AddReference(m_pFile);
+  file_ = cpy.file_;
+  file_pos_ = cpy.file_pos_;
+  RageFileObjMemFile::AddReference(file_);
 }
 
 RageFileObjMem* RageFileObjMem::Copy() const {
-  RageFileObjMem* pRet = new RageFileObjMem(*this);
-  return pRet;
+  RageFileObjMem* ret = new RageFileObjMem(*this);
+  return ret;
 }
 
-const std::string& RageFileObjMem::GetString() const { return m_pFile->m_sBuf; }
+const std::string& RageFileObjMem::GetString() const { return file_->buf_; }
 
-void RageFileObjMem::PutString(const std::string& sBuf) {
-  m_pFile->m_Mutex.Lock();
-  m_pFile->m_sBuf = sBuf;
-  m_pFile->m_Mutex.Unlock();
+void RageFileObjMem::PutString(const std::string& buf) {
+  file_->mutex_.Lock();
+  file_->buf_ = buf;
+  file_->mutex_.Unlock();
 }
 
 RageFileDriverMem::RageFileDriverMem()
-    : RageFileDriver(new NullFilenameDB), m_Mutex("RageFileDriverMem") {}
+    : RageFileDriver(new NullFilenameDB), mutex_("RageFileDriverMem") {}
 
 RageFileDriverMem::~RageFileDriverMem() {
-  for (unsigned i = 0; i < m_Files.size(); ++i) {
-    RageFileObjMemFile* pFile = m_Files[i];
-    RageFileObjMemFile::ReleaseReference(pFile);
+  for (unsigned i = 0; i < files_.size(); ++i) {
+    RageFileObjMemFile* file = files_[i];
+    RageFileObjMemFile::ReleaseReference(file);
   }
 }
 
 RageFileBasic* RageFileDriverMem::Open(
-    const std::string& sPath, int mode, int& err) {
-  LockMut(m_Mutex);
+    const std::string& path, int mode, int& err) {
+  LockMut(mutex_);
 
   if (mode == RageFile::WRITE) {
     /* If the file exists, delete it. */
-    Remove(sPath);
+    Remove(path);
 
-    RageFileObjMemFile* pFile = new RageFileObjMemFile;
+    RageFileObjMemFile* file = new RageFileObjMemFile;
 
     /* Add one reference, representing the file in the filesystem. */
-    RageFileObjMemFile::AddReference(pFile);
+    RageFileObjMemFile::AddReference(file);
 
-    m_Files.push_back(pFile);
-    FDB->AddFile(sPath, 0, 0, pFile);
+    files_.push_back(file);
+    fdb_->AddFile(path, 0, 0, file);
 
-    return new RageFileObjMem(pFile);
+    return new RageFileObjMem(file);
   }
 
-  RageFileObjMemFile* pFile = (RageFileObjMemFile*)FDB->GetFilePriv(sPath);
-  if (pFile == nullptr) {
+  RageFileObjMemFile* file = (RageFileObjMemFile*)fdb_->GetFilePriv(path);
+  if (file == nullptr) {
     err = ENOENT;
     return nullptr;
   }
 
-  return new RageFileObjMem(pFile);
+  return new RageFileObjMem(file);
 }
 
-bool RageFileDriverMem::Remove(const std::string& sPath) {
-  LockMut(m_Mutex);
+bool RageFileDriverMem::Remove(const std::string& path) {
+  LockMut(mutex_);
 
-  RageFileObjMemFile* pFile = (RageFileObjMemFile*)FDB->GetFilePriv(sPath);
-  if (pFile == nullptr) {
+  RageFileObjMemFile* file = (RageFileObjMemFile*)fdb_->GetFilePriv(path);
+  if (file == nullptr) {
     return false;
   }
 
   /* Unregister the file. */
-  FDB->DelFile(sPath);
+  fdb_->DelFile(path);
   std::vector<RageFileObjMemFile*>::iterator it =
-      find(m_Files.begin(), m_Files.end(), pFile);
-  ASSERT(it != m_Files.end());
-  m_Files.erase(it);
+      find(files_.begin(), files_.end(), file);
+  ASSERT(it != files_.end());
+  files_.erase(it);
 
-  RageFileObjMemFile::ReleaseReference(pFile);
+  RageFileObjMemFile::ReleaseReference(file);
 
   return true;
 }
 
 static struct FileDriverEntry_MEM : public FileDriverEntry {
   FileDriverEntry_MEM() : FileDriverEntry("MEM") {}
-  RageFileDriver* Create(const std::string& sRoot) const {
+  RageFileDriver* Create(const std::string& root) const {
     return new RageFileDriverMem();
   }
 } const g_RegisterDriver;

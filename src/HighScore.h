@@ -7,6 +7,7 @@
 #include "DateTime.h"
 #include "GameConstantsAndTypes.h"
 #include "Grade.h"
+#include "PlayerNumber.h"
 #include "RageUtil_AutoPtr.h"
 #include "global.h"
 
@@ -52,9 +53,6 @@ struct HighScore {
    * @return the modifiers. */
   std::string GetModifiers() const;
   DateTime GetDateTime() const;
-  std::string GetPlayerGuid() const;
-  std::string GetMachineGuid() const;
-  int GetProductID() const;
   int GetTapNoteScore(TapNoteScore tns) const;
   int GetHoldNoteScore(HoldNoteScore tns) const;
   const RadarValues& GetRadarValues() const;
@@ -64,13 +62,14 @@ struct HighScore {
    * disqualification.
    * @return true if the score would be disqualified, false otherwise. */
   bool GetDisqualified() const;
+  bool IsRoutine() const;
 
   /**
    * @brief Set the name of the Player that earned the score.
    * @param sName the name of the Player. */
-  void SetName(const std::string& sName);
+  void SetName(const std::string& name);
   void SetGrade(Grade g);
-  void SetScore(unsigned int iScore);
+  void SetScore(unsigned int score);
   void SetPercentDP(float f);
   void SetAliveSeconds(float f);
   void SetMaxCombo(unsigned int i);
@@ -86,6 +85,19 @@ struct HighScore {
   void SetRadarValues(const RadarValues& rv);
   void SetLifeRemainingSeconds(float f);
   void SetDisqualified(bool b);
+  void SetRoutine(bool b);
+
+  // Getters for player attributes
+  std::string GetPlayerGuid(const PlayerNumber& pn) const;
+  void SetPlayerGrade(const PlayerNumber& pn, const Grade g);
+  void SetPlayerScore(const PlayerNumber& pn, unsigned int score);
+  void SetPlayerPercentDP(const PlayerNumber& pn, float f);
+  void SetPlayerMaxCombo(const PlayerNumber& pn, unsigned int i);
+  void SetPlayerGuid(const PlayerNumber& pn, const std::string& guid);
+  void SetPlayerTapNoteScore(
+      const PlayerNumber& pn, const TapNoteScore tap_note_score, int i);
+  void SetPlayerHoldNoteScore(
+      const PlayerNumber& pn, const HoldNoteScore hold_note_score, int i);
 
   std::string* GetNameMutable();
   const std::string* GetNameMutable() const {
@@ -93,17 +105,12 @@ struct HighScore {
         const_cast<HighScore*>(this)->GetNameMutable());
   }
 
-  void Unset();
-
   bool operator<(const HighScore& other) const;
-  bool operator>(const HighScore& other) const;
-  bool operator<=(const HighScore& other) const;
   bool operator>=(const HighScore& other) const;
   bool operator==(const HighScore& other) const;
-  bool operator!=(const HighScore& other) const;
 
   XNode* CreateNode() const;
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
 
   std::string GetDisplayName() const;
 
@@ -111,7 +118,7 @@ struct HighScore {
   void PushSelf(lua_State* L);
 
  private:
-  HiddenPtr<HighScoreImpl> m_Impl;
+  HiddenPtr<HighScoreImpl> impl_;
 };
 
 /** @brief The list of high scores */
@@ -122,60 +129,60 @@ struct HighScoreList {
    *
    * This used to call Init(), but it's better to be explicit here. */
   HighScoreList()
-      : vHighScores(),
-        HighGrade(Grade_NoData),
-        iNumTimesPlayed(0),
-        dtLastPlayed() {}
+      : high_scores_(),
+        high_grade_(Grade_NoData),
+        num_times_played_(0),
+        last_played_() {}
 
   void Init();
 
-  int GetNumTimesPlayed() const { return iNumTimesPlayed; }
+  int GetNumTimesPlayed() const { return num_times_played_; }
   DateTime GetLastPlayed() const {
     ASSERT(
-        iNumTimesPlayed >
+        num_times_played_ >
         0);  // don't call this unless the song has been played
-    return dtLastPlayed;
+    return last_played_;
   }
   const HighScore& GetTopScore() const;
 
-  void AddHighScore(HighScore hs, int& iIndexOut, bool bIsMachine);
-  void IncrementPlayCount(DateTime dtLastPlayed);
+  void AddHighScore(HighScore hs, int& index_out, bool is_machine);
+  void IncrementPlayCount(DateTime last_played);
   void RemoveAllButOneOfEachName();
-  void ClampSize(bool bIsMachine);
+  void ClampSize(bool is_machine);
 
   void MergeFromOtherHSL(HighScoreList& other, bool is_machine);
 
   XNode* CreateNode() const;
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
 
-  std::vector<HighScore> vHighScores;
-  Grade HighGrade;
+  std::vector<HighScore> high_scores_;
+  Grade high_grade_;
 
   // Lua
   void PushSelf(lua_State* L);
 
  private:
-  int iNumTimesPlayed;
-  DateTime dtLastPlayed;  // meaningless if iNumTimesPlayed == 0
+  int num_times_played_;
+  DateTime last_played_;  // meaningless if iNumTimesPlayed == 0
 };
 
 /** @brief the picture taken of the high score. */
 struct Screenshot {
   /** @brief the filename of the screen shot. There is no directory part. */
-  std::string sFileName;
+  std::string file_name_;
   /** @brief The MD5 hash of the screen shot file above. */
-  std::string sMD5;
+  std::string md5_;
   /** @brief The actual high score in question. */
-  HighScore highScore;
+  HighScore high_score_;
 
   XNode* CreateNode() const;
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
   bool operator<(const Screenshot& rhs) const {
-    return highScore.GetDateTime() < rhs.highScore.GetDateTime();
+    return high_score_.GetDateTime() < rhs.high_score_.GetDateTime();
   }
 
   bool operator==(const Screenshot& rhs) const {
-    return sFileName == rhs.sFileName;
+    return file_name_ == rhs.file_name_;
   }
 };
 

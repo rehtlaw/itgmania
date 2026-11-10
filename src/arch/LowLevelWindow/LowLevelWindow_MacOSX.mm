@@ -31,24 +31,22 @@ static RageMutex g_ResizeLock("Window resize lock.");
 class AutoreleasePool {
   AutoreleasePool(const AutoreleasePool&);
   AutoreleasePool& operator=(const AutoreleasePool&);
-  NSAutoreleasePool* m_Pool;
+  NSAutoreleasePool* pool_;
 
  public:
-  AutoreleasePool() { m_Pool = [[NSAutoreleasePool alloc] init]; }
-  ~AutoreleasePool() { [m_Pool release]; }
+  AutoreleasePool() { pool_ = [[NSAutoreleasePool alloc] init]; }
+  ~AutoreleasePool() { [pool_ release]; }
 };
-
-#define POOL AutoreleasePool SM_UNIQUE_NAME(pool)
 
 // Window delegate class
 @interface SMWindowDelegate : NSObject {
  @public
-  NSWindow* m_Window;
+  NSWindow* window_;
 }
-- (void)windowDidBecomeKey:(NSNotification*)aNotification;
-- (void)windowDidResignKey:(NSNotification*)aNotification;
-- (void)windowWillClose:(NSNotification*)aNotification;
-- (void)windowDidResize:(NSNotification*)aNotification;
+- (void)windowDidBecomeKey:(NSNotification*)notification;
+- (void)windowDidResignKey:(NSNotification*)notification;
+- (void)windowWillClose:(NSNotification*)notification;
+- (void)windowDidResize:(NSNotification*)notification;
 // XXX maybe use whichever screen contains the window? Hard for me to test though.
 //- (void) windowDidChangeScreen:(NSNotification *)aNotification;
 
@@ -60,20 +58,20 @@ class AutoreleasePool {
 
 @implementation SMWindowDelegate
 
-- (void)windowDidBecomeKey:(NSNotification*)aNotification {
+- (void)windowDidBecomeKey:(NSNotification*)notification {
   HOOKS->SetHasFocus(true);
 }
 
-- (void)windowDidResignKey:(NSNotification*)aNotification {
+- (void)windowDidResignKey:(NSNotification*)notification {
   HOOKS->SetHasFocus(false);
 }
 
-- (void)windowWillClose:(NSNotification*)aNotification {
+- (void)windowWillClose:(NSNotification*)notification {
   ArchHooks::SetUserQuit();
 }
 
-- (void)windowDidResize:(NSNotification*)aNotification {
-  id window = [aNotification object];
+- (void)windowDidResize:(NSNotification*)notification {
+  id window = [notification object];
   NSSize size = [NSWindow contentRectForFrameRect:[window frame] styleMask:g_iStyleMask].size;
 
   LockMut(g_ResizeLock);
@@ -84,44 +82,44 @@ class AutoreleasePool {
 
 - (void)setupWindow {
   NSRect rect = NSMakeRect(0, 0, 0, 0);
-  m_Window = [[NSWindow alloc] initWithContentRect:rect
-                                         styleMask:g_iStyleMask
-                                           backing:NSBackingStoreBuffered
-                                             defer:YES];
+  window_ = [[NSWindow alloc] initWithContentRect:rect
+                                        styleMask:g_iStyleMask
+                                          backing:NSBackingStoreBuffered
+                                            defer:YES];
 
-  [m_Window setExcludedFromWindowsMenu:YES];
-  [m_Window setReleasedWhenClosed:NO];
-  [m_Window setDelegate:static_cast<id<NSWindowDelegate> >(self)];
+  [window_ setExcludedFromWindowsMenu:YES];
+  [window_ setReleasedWhenClosed:NO];
+  [window_ setDelegate:static_cast<id<NSWindowDelegate> >(self)];
 }
 
 - (void)closeWindow {
-  [m_Window setDelegate:nil];
-  [m_Window close];
-  [m_Window release];
+  [window_ setDelegate:nil];
+  [window_ close];
+  [window_ release];
 }
 
 - (void)setParams:(NSValue*)params {
   const VideoModeParams& p = *(const VideoModeParams*)[params pointerValue];
-  NSRect contentRect = {{0, 0}, {static_cast<CGFloat>(p.width), static_cast<CGFloat>(p.height)}};
+  NSRect content_rect = {{0, 0}, {static_cast<CGFloat>(p.width_), static_cast<CGFloat>(p.height_)}};
 
-  [m_Window setContentSize:contentRect.size];
-  [m_Window setTitle:[NSString stringWithUTF8String:p.sWindowTitle.c_str()]];
-  [m_Window center];
-  [m_Window makeKeyAndOrderFront:nil];
+  [window_ setContentSize:content_rect.size];
+  [window_ setTitle:[NSString stringWithUTF8String:p.window_title_.c_str()]];
+  [window_ center];
+  [window_ makeKeyAndOrderFront:nil];
 }
 @end
 
 enum GLContextType { WINDOWED, FULL_SCREEN, PIXEL_BUFFER };
 
 static NSOpenGLContext* CreateOGLContext(
-    GLContextType type, int iColorSize, int iAlphaSize, int iDepthSize, NSOpenGLContext* share,
-    bool& bShared) {
+    GLContextType type, int color_size, int alpha_size, int depth_size, NSOpenGLContext* share,
+    bool& shared) {
   NSOpenGLPixelFormatAttribute attrs[] = {
       NSOpenGLPFANoRecovery,  // so we can share with the full screen context
       NSOpenGLPFAAccelerated, NSOpenGLPFAMinimumPolicy, NSOpenGLPFAColorSize,
-      NSOpenGLPixelFormatAttribute(iColorSize), NSOpenGLPFAAlphaSize,
-      NSOpenGLPixelFormatAttribute(iAlphaSize), NSOpenGLPFADepthSize,
-      NSOpenGLPixelFormatAttribute(iDepthSize),
+      NSOpenGLPixelFormatAttribute(color_size), NSOpenGLPFAAlphaSize,
+      NSOpenGLPixelFormatAttribute(alpha_size), NSOpenGLPFADepthSize,
+      NSOpenGLPixelFormatAttribute(depth_size),
       /*
                       NSOpenGLPFAMultisample,
                       NSOpenGLPFASampleBuffers, (NSOpenGLPixelFormatAttribute)1,
@@ -153,100 +151,101 @@ static NSOpenGLContext* CreateOGLContext(
       break;
   }
 
-  NSOpenGLPixelFormat* pixelFormat = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
+  NSOpenGLPixelFormat* pixel_format = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
 
-  if (!pixelFormat) {
+  if (!pixel_format) {
     return nil;
   }
 
-  NSOpenGLContext* context = [[NSOpenGLContext alloc] initWithFormat:pixelFormat
+  NSOpenGLContext* context = [[NSOpenGLContext alloc] initWithFormat:pixel_format
                                                         shareContext:share];
 
-  bShared = share && context;
+  shared = share && context;
   if (!context) {
-    context = [[NSOpenGLContext alloc] initWithFormat:pixelFormat shareContext:nil];
+    context = [[NSOpenGLContext alloc] initWithFormat:pixel_format shareContext:nil];
   }
 
-  [pixelFormat release];
+  [pixel_format release];
 
   return context;
 }
 
 class RenderTarget_MacOSX : public RenderTarget {
  public:
-  RenderTarget_MacOSX(id shareContext);
+  RenderTarget_MacOSX(id share_context);
   ~RenderTarget_MacOSX();
-  void Create(const RenderTargetParam& param, int& iTextureWidthOut, int& iTextureHeightOut);
-  uintptr_t GetTexture() const { return static_cast<uintptr_t>(m_iTexHandle); }
+  void Create(const RenderTargetParam& param, int& texture_width_out, int& texture_height_out);
+  uintptr_t GetTexture() const { return static_cast<uintptr_t>(tex_handle_); }
   void StartRenderingTo();
   void FinishRenderingTo();
 
  private:
-  NSOpenGLContext *m_ShareContext, *m_OldContext, *m_PBufferContext;
-  GLuint m_iTexHandle;
-  int m_iWidth, m_iHeight;
+  NSOpenGLContext *share_context_, *old_context_, *p_buffer_context_;
+  GLuint tex_handle_;
+  int width_, height_;
 };
 
-RenderTarget_MacOSX::RenderTarget_MacOSX(id shareContext) {
-  m_ShareContext = shareContext;
-  m_OldContext = nil;
-  m_PBufferContext = nil;
-  m_iTexHandle = 0;
-  m_iWidth = 0;
-  m_iHeight = 0;
+RenderTarget_MacOSX::RenderTarget_MacOSX(id share_context) {
+  share_context_ = share_context;
+  old_context_ = nil;
+  p_buffer_context_ = nil;
+  tex_handle_ = 0;
+  width_ = 0;
+  height_ = 0;
 }
 
 RenderTarget_MacOSX::~RenderTarget_MacOSX() {
-  POOL;
-  [m_PBufferContext release];
-  if (m_iTexHandle) {
-    glDeleteTextures(1, &m_iTexHandle);
+  AutoreleasePool pool;
+  [p_buffer_context_ release];
+  if (tex_handle_) {
+    glDeleteTextures(1, &tex_handle_);
   }
 }
 
 void RenderTarget_MacOSX::Create(
-    const RenderTargetParam& param, int& iTextureWidthOut, int& iTextureHeightOut) {
-  POOL;
-  m_iWidth = param.iWidth;
-  m_iHeight = param.iHeight;
+    const RenderTargetParam& param, int& texture_width_out, int& texture_height_out) {
+  AutoreleasePool pool;
+  width_ = param.width_;
+  height_ = param.height_;
 
   // PBuffer needs to be a power of 2.
-  int iTextureWidth = power_of_two(param.iWidth);
-  int iTextureHeight = power_of_two(param.iHeight);
+  int texture_width = power_of_two(param.width_);
+  int texture_height = power_of_two(param.height_);
 
   // Create the PBuffer.
-  unsigned long format = param.bWithAlpha ? GL_RGBA : GL_RGB;
-  NSOpenGLPixelBuffer* PBuffer = [[NSOpenGLPixelBuffer alloc] initWithTextureTarget:GL_TEXTURE_2D
-                                                              textureInternalFormat:format
-                                                              textureMaxMipMapLevel:0  // No idea.
-                                                                         pixelsWide:iTextureWidth
-                                                                         pixelsHigh:iTextureHeight];
-  DEBUG_ASSERT(PBuffer);
+  unsigned long format = param.with_alpha_ ? GL_RGBA : GL_RGB;
+  NSOpenGLPixelBuffer* p_buffer =
+      [[NSOpenGLPixelBuffer alloc] initWithTextureTarget:GL_TEXTURE_2D
+                                   textureInternalFormat:format
+                                   textureMaxMipMapLevel:0  // No idea.
+                                              pixelsWide:texture_width
+                                              pixelsHigh:texture_height];
+  DEBUG_ASSERT(p_buffer);
 
   // Create an OGL context.
-  bool bShared = false;
-  m_PBufferContext = CreateOGLContext(
-      PIXEL_BUFFER, 24, param.bWithAlpha ? 8 : 0, param.bWithDepthBuffer ? 16 : 0, m_ShareContext,
-      bShared);
-  DEBUG_ASSERT(m_PBufferContext);
-  DEBUG_ASSERT(bShared);
-  [m_PBufferContext setPixelBuffer:PBuffer
-                       cubeMapFace:0
-                       mipMapLevel:0
-              currentVirtualScreen:[m_ShareContext currentVirtualScreen]];
-  [PBuffer release];  // XXX: Hopefully this is retained by the PBufferContext.
+  bool shared = false;
+  p_buffer_context_ = CreateOGLContext(
+      PIXEL_BUFFER, 24, param.with_alpha_ ? 8 : 0, param.with_depth_buffer_ ? 16 : 0,
+      share_context_, shared);
+  DEBUG_ASSERT(p_buffer_context_);
+  DEBUG_ASSERT(shared);
+  [p_buffer_context_ setPixelBuffer:p_buffer
+                        cubeMapFace:0
+                        mipMapLevel:0
+               currentVirtualScreen:[share_context_ currentVirtualScreen]];
+  [p_buffer release];  // XXX: Hopefully this is retained by the PBufferContext.
 
-  glGenTextures(1, &m_iTexHandle);
-  glBindTexture(GL_TEXTURE_2D, m_iTexHandle);
+  glGenTextures(1, &tex_handle_);
+  glBindTexture(GL_TEXTURE_2D, tex_handle_);
 
   while (glGetError() != GL_NO_ERROR);
 
-  iTextureWidthOut = iTextureWidth;
-  iTextureHeightOut = iTextureHeight;
+  texture_width_out = texture_width;
+  texture_height_out = texture_height;
 
   glTexImage2D(
-      GL_TEXTURE_2D, 0, param.bWithAlpha ? GL_RGBA8 : GL_RGB8, iTextureWidth, iTextureHeight, 0,
-      param.bWithAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, nil);
+      GL_TEXTURE_2D, 0, param.with_alpha_ ? GL_RGBA8 : GL_RGB8, texture_width, texture_height, 0,
+      param.with_alpha_ ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, nil);
   GLenum error = glGetError();
   ASSERT_M(error == GL_NO_ERROR, RageDisplay_Legacy_Helpers::GLToString(error));
 
@@ -257,38 +256,38 @@ void RenderTarget_MacOSX::Create(
 }
 
 void RenderTarget_MacOSX::StartRenderingTo() {
-  DEBUG_ASSERT(!m_OldContext);
-  m_OldContext = [NSOpenGLContext currentContext];
-  [m_PBufferContext makeCurrentContext];
-  glViewport(0, 0, m_iWidth, m_iHeight);
+  DEBUG_ASSERT(!old_context_);
+  old_context_ = [NSOpenGLContext currentContext];
+  [p_buffer_context_ makeCurrentContext];
+  glViewport(0, 0, width_, height_);
 }
 
 void RenderTarget_MacOSX::FinishRenderingTo() {
-  DEBUG_ASSERT(m_OldContext);
-  glBindTexture(GL_TEXTURE_2D, m_iTexHandle);
+  DEBUG_ASSERT(old_context_);
+  glBindTexture(GL_TEXTURE_2D, tex_handle_);
 
   while (glGetError() != GL_NO_ERROR);
 
-  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, m_iWidth, m_iHeight);
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width_, height_);
 
   GLenum error = glGetError();
   ASSERT_M(error == GL_NO_ERROR, RageDisplay_Legacy_Helpers::GLToString(error));
 
   glBindTexture(GL_TEXTURE_2D, 0);
 
-  [m_OldContext makeCurrentContext];
-  m_OldContext = nil;
+  [old_context_ makeCurrentContext];
+  old_context_ = nil;
 }
 
 LowLevelWindow_MacOSX::LowLevelWindow_MacOSX()
-    : m_Context(nil), m_BGContext(nil), m_CurrentDisplayMode(nil), m_DisplayID(0) {
-  POOL;
-  m_WindowDelegate = [[SMWindowDelegate alloc] init];
-  [m_WindowDelegate performSelectorOnMainThread:@selector(setupWindow)
+    : context_(nil), current_display_mode_(nil), display_id_(0) {
+  AutoreleasePool pool;
+  window_delegate_ = [[SMWindowDelegate alloc] init];
+  [window_delegate_ performSelectorOnMainThread:@selector(setupWindow)
                                      withObject:nil
                                   waitUntilDone:YES];
 
-  m_CurrentParams.windowed = true;  // We are essentially windowed to begin with.
+  current_params_.windowed_ = true;  // We are essentially windowed to begin with.
   SetActualParamsFromMode(CGDisplayCurrentMode(kCGDirectMainDisplay));
   dispatch_sync(dispatch_get_main_queue(), ^{
     HOOKS->SetHasFocus([NSApp isActive]);
@@ -297,183 +296,163 @@ LowLevelWindow_MacOSX::LowLevelWindow_MacOSX()
 }
 
 LowLevelWindow_MacOSX::~LowLevelWindow_MacOSX() {
-  POOL;
+  AutoreleasePool pool;
   ShutDownFullScreen();
 
-  [m_Context clearDrawable];
-  [m_Context release];
-  [m_BGContext clearDrawable];
-  [m_BGContext release];
-  [m_WindowDelegate performSelectorOnMainThread:@selector(closeWindow)
+  [context_ clearDrawable];
+  [context_ release];
+  [window_delegate_ performSelectorOnMainThread:@selector(closeWindow)
                                      withObject:nil
                                   waitUntilDone:YES];
-  [m_WindowDelegate release];
+  [window_delegate_ release];
 }
 
 void* LowLevelWindow_MacOSX::GetProcAddress(std::string s) {
   // dlsym returns NULL if symbol not found
-  static void* glHandle = nullptr;
-  if (!glHandle) {
-    glHandle =
+  static void* gl_handle = nullptr;
+  if (!gl_handle) {
+    gl_handle =
         dlopen("/System/Library/Frameworks/OpenGL.framework/Versions/Current/OpenGL", RTLD_LAZY);
   }
-  return dlsym(glHandle, s.c_str());
+  return dlsym(gl_handle, s.c_str());
 }
 
-std::string LowLevelWindow_MacOSX::TryVideoMode(const VideoModeParams& p, bool& newDeviceOut) {
+std::string LowLevelWindow_MacOSX::TryVideoMode(const VideoModeParams& p, bool& new_device_out) {
   // Always set these params.
-  m_CurrentParams.bSmoothLines = p.bSmoothLines;
-  m_CurrentParams.bTrilinearFiltering = p.bTrilinearFiltering;
-  m_CurrentParams.bAnisotropicFiltering = p.bAnisotropicFiltering;
-  m_CurrentParams.interlaced = p.interlaced;
-  m_CurrentParams.PAL = p.PAL;
-  m_CurrentParams.fDisplayAspectRatio = p.fDisplayAspectRatio;
+  current_params_.smooth_lines_ = p.smooth_lines_;
+  current_params_.trilinear_filtering_ = p.trilinear_filtering_;
+  current_params_.anisotropic_filtering_ = p.anisotropic_filtering_;
+  current_params_.interlaced_ = p.interlaced_;
+  current_params_.pal_ = p.pal_;
+  current_params_.display_aspect_ratio_ = p.display_aspect_ratio_;
 
-#define X(x) p.x != m_CurrentParams.x
-  const bool bRebuildContext = X(bpp) || X(windowed) || !m_Context;
-  const bool bChangeMode = X(width) || X(height) || X(rate) || bRebuildContext;
-  const bool bChangeVsync = X(vsync) || bRebuildContext;
+#define X(x) p.x != current_params_.x
+  const bool rebuild_context = X(bpp_) || X(windowed_) || !context_;
+  const bool change_mode = X(width_) || X(height_) || X(rate_) || rebuild_context;
+  const bool change_vsync = X(vsync_) || rebuild_context;
 #undef X
 
-  if (!bChangeMode && !bChangeVsync) {
+  if (!change_mode && !change_vsync) {
     return std::string();
   }
 
-  POOL;
-  newDeviceOut = false;
+  AutoreleasePool pool;
+  new_device_out = false;
 
-  ASSERT(p.bpp == 16 || p.bpp == 32);
+  ASSERT(p.bpp_ == 16 || p.bpp_ == 32);
 
   // If we don't have focus, we cannot be full screen.
-  if (p.windowed || !HOOKS->AppHasFocus()) {
-    if (bRebuildContext) {
-      bool bShared;
-      NSOpenGLContext* newContext = CreateOGLContext(
-          WINDOWED, p.bpp == 16 ? 16 : 24, p.bpp == 16 ? 1 : 8, 16, m_Context, bShared);
+  if (p.windowed_ || !HOOKS->AppHasFocus()) {
+    if (rebuild_context) {
+      bool shared;
+      NSOpenGLContext* new_context = CreateOGLContext(
+          WINDOWED, p.bpp_ == 16 ? 16 : 24, p.bpp_ == 16 ? 1 : 8, 16, context_, shared);
 
-      if (!newContext) {
+      if (!new_context) {
         return "Failed to create OGL context.";
       }
       ShutDownFullScreen();
-      [m_Context release];
-      m_Context = newContext;
-      newDeviceOut = !bShared;
-      m_CurrentParams.bpp = p.bpp;
-      [m_BGContext release];
-      m_BGContext = nil;
-      m_BGContext = CreateOGLContext(
-          WINDOWED, p.bpp == 16 ? 16 : 24, p.bpp == 16 ? 1 : 8, 16, m_Context, bShared);
-
-      if (m_BGContext && !bShared) {
-        [m_BGContext release];
-        m_BGContext = nil;
-      }
+      [context_ release];
+      context_ = new_context;
+      new_device_out = !shared;
+      current_params_.bpp_ = p.bpp_;
     }
 
-    [m_WindowDelegate performSelectorOnMainThread:@selector(setParams:)
+    [window_delegate_ performSelectorOnMainThread:@selector(setParams:)
                                        withObject:[NSValue valueWithPointer:&p]
                                     waitUntilDone:YES];
     dispatch_sync(dispatch_get_main_queue(), ^{
-      [m_Context setView:[((SMWindowDelegate*)m_WindowDelegate)->m_Window contentView]];
-      [m_Context update];
+      [context_ setView:[((SMWindowDelegate*)window_delegate_)->window_ contentView]];
+      [context_ update];
     });
-    [m_Context makeCurrentContext];
-    m_CurrentParams.windowed = true;
+    [context_ makeCurrentContext];
+    current_params_.windowed_ = true;
     SetActualParamsFromMode(CGDisplayCurrentMode(kCGDirectMainDisplay));
 
-    if (bChangeVsync) {
-      GLint swap = p.vsync ? 1 : 0;
-      CGLSetParameter([m_Context CGLContextObj], kCGLCPSwapInterval, &swap);
-      m_CurrentParams.vsync = p.vsync;
+    if (change_vsync) {
+      GLint swap = p.vsync_ ? 1 : 0;
+      CGLSetParameter([context_ CGLContextObj], kCGLCPSwapInterval, &swap);
+      current_params_.vsync_ = p.vsync_;
     }
 
     return std::string();
   }
-  if (bChangeMode) {
+  if (change_mode) {
     int result = ChangeDisplayMode(p);
 
     if (result) {
       return ssprintf(
-          "Failed to switch to full screen:%d x %d @ %d. Error %d.", p.width, p.height, p.rate,
+          "Failed to switch to full screen:%d x %d @ %d. Error %d.", p.width_, p.height_, p.rate_,
           result);
     }
   }
 
-  if (bRebuildContext) {
-    bool bShared;
-    NSOpenGLContext* newContext = CreateOGLContext(
-        FULL_SCREEN, p.bpp == 16 ? 16 : 24, p.bpp == 16 ? 1 : 8, 16, m_Context, bShared);
+  if (rebuild_context) {
+    bool shared;
+    NSOpenGLContext* new_context = CreateOGLContext(
+        FULL_SCREEN, p.bpp_ == 16 ? 16 : 24, p.bpp_ == 16 ? 1 : 8, 16, context_, shared);
 
-    if (!newContext) {
+    if (!new_context) {
       return "Failed to create full screen OGL context.";
     }
-    [m_Context clearDrawable];
-    [m_Context release];
-    m_Context = newContext;
-    newDeviceOut = !bShared;
-    m_CurrentParams.bpp = p.bpp;
-    [m_BGContext release];
-    m_BGContext = CreateOGLContext(
-        FULL_SCREEN, p.bpp == 16 ? 16 : 24, p.bpp == 16 ? 1 : 8, 16, m_Context, bShared);
-
-    if (m_BGContext && !bShared) {
-      [m_BGContext release];
-      m_BGContext = nil;
-    }
+    [context_ clearDrawable];
+    [context_ release];
+    context_ = new_context;
+    new_device_out = !shared;
+    current_params_.bpp_ = p.bpp_;
   }
   dispatch_sync(dispatch_get_main_queue(), ^{
-    [m_Context setFullScreen];
-    [m_Context update];
+    [context_ setFullScreen];
+    [context_ update];
   });
-  [m_Context makeCurrentContext];
+  [context_ makeCurrentContext];
 
-  if (bChangeVsync) {
-    GLint swap = p.vsync ? 1 : 0;
-    CGLSetParameter([m_Context CGLContextObj], kCGLCPSwapInterval, &swap);
-    m_CurrentParams.vsync = p.vsync;
+  if (change_vsync) {
+    GLint swap = p.vsync_ ? 1 : 0;
+    CGLSetParameter([context_ CGLContextObj], kCGLCPSwapInterval, &swap);
+    current_params_.vsync_ = p.vsync_;
   }
 
   return std::string();
 }
 
 void LowLevelWindow_MacOSX::ShutDownFullScreen() {
-  if (m_CurrentParams.windowed) {
+  if (current_params_.windowed_) {
     return;
   }
-  ASSERT(m_CurrentDisplayMode);
+  ASSERT(current_display_mode_);
 
   // Clear the front and back framebuffers before switching out of FullScreen mode.
   // (This is not strictly necessary, but avoids an untidy flash of garbage.)
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
-  [m_Context flushBuffer];
+  [context_ flushBuffer];
   glClear(GL_COLOR_BUFFER_BIT);
-  [m_Context flushBuffer];
+  [context_ flushBuffer];
 
   [NSOpenGLContext clearCurrentContext];
-  [m_Context clearDrawable];
-  [m_BGContext clearDrawable];
+  [context_ clearDrawable];
 
-  CGDisplayErr err = CGDisplaySwitchToMode(kCGDirectMainDisplay, m_CurrentDisplayMode);
+  CGDisplayErr err = CGDisplaySwitchToMode(kCGDirectMainDisplay, current_display_mode_);
 
   ASSERT(err == kCGErrorSuccess);
   CGDisplayShowCursor(kCGDirectMainDisplay);
-  err = CGDisplayRelease(m_DisplayID);
+  err = CGDisplayRelease(display_id_);
   ASSERT(err == kCGErrorSuccess);
-  SetActualParamsFromMode(m_CurrentDisplayMode);
+  SetActualParamsFromMode(current_display_mode_);
   // We don't own this so we cannot release it.
-  m_CurrentDisplayMode = nil;
-  m_CurrentParams.windowed = true;
+  current_display_mode_ = nil;
+  current_params_.windowed_ = true;
 }
 
 int LowLevelWindow_MacOSX::ChangeDisplayMode(const VideoModeParams& p) {
   CFDictionaryRef mode = nil;
-  CFDictionaryRef newMode;
+  CFDictionaryRef new_mode;
   CGDisplayErr err;
 
-  if (!m_CurrentDisplayMode) {
-    m_DisplayID = CGMainDisplayID();
-    if ((err = CGDisplayCapture(m_DisplayID)) != kCGErrorSuccess) {
+  if (!current_display_mode_) {
+    display_id_ = CGMainDisplayID();
+    if ((err = CGDisplayCapture(display_id_)) != kCGErrorSuccess) {
       return err;
     }
     // Only hide the first time we go to full screen.
@@ -481,48 +460,49 @@ int LowLevelWindow_MacOSX::ChangeDisplayMode(const VideoModeParams& p) {
     mode = CGDisplayCurrentMode(kCGDirectMainDisplay);
   }
 
-  if (p.rate == REFRESH_DEFAULT) {
-    newMode = CGDisplayBestModeForParameters(kCGDirectMainDisplay, p.bpp, p.width, p.height, nil);
+  if (p.rate_ == REFRESH_DEFAULT) {
+    new_mode =
+        CGDisplayBestModeForParameters(kCGDirectMainDisplay, p.bpp_, p.width_, p.height_, nil);
   } else {
-    newMode = CGDisplayBestModeForParametersAndRefreshRate(
-        kCGDirectMainDisplay, p.bpp, p.width, p.height, p.rate, nil);
+    new_mode = CGDisplayBestModeForParametersAndRefreshRate(
+        kCGDirectMainDisplay, p.bpp_, p.width_, p.height_, p.rate_, nil);
   }
 
-  err = CGDisplaySwitchToMode(kCGDirectMainDisplay, newMode);
+  err = CGDisplaySwitchToMode(kCGDirectMainDisplay, new_mode);
 
   if (err != kCGErrorSuccess) {
     return err;  // We don't own mode, don't release it.
   }
 
-  if (!m_CurrentDisplayMode) {
-    m_CurrentDisplayMode = mode;
+  if (!current_display_mode_) {
+    current_display_mode_ = mode;
   }
-  m_CurrentParams.windowed = false;
-  SetActualParamsFromMode(newMode);
+  current_params_.windowed_ = false;
+  SetActualParamsFromMode(new_mode);
 
   return 0;
 }
 
 // http://lukassen.wordpress.com/2010/01/18/taming-snow-leopard-cgdisplaybitsperpixel-deprication/
-static size_t GetDisplayBitsPerPixel(CGDirectDisplayID displayId) {
-  CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayId);
+static size_t GetDisplayBitsPerPixel(CGDirectDisplayID display_id) {
+  CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display_id);
   size_t depth = 0;
 
-  CFStringRef pixEnc = CGDisplayModeCopyPixelEncoding(mode);
-  if (CFStringCompare(pixEnc, CFSTR(IO32BitDirectPixels), kCFCompareCaseInsensitive) ==
+  CFStringRef pix_enc = CGDisplayModeCopyPixelEncoding(mode);
+  if (CFStringCompare(pix_enc, CFSTR(IO32BitDirectPixels), kCFCompareCaseInsensitive) ==
       kCFCompareEqualTo) {
     depth = 32;
   } else if (
-      CFStringCompare(pixEnc, CFSTR(IO16BitDirectPixels), kCFCompareCaseInsensitive) ==
+      CFStringCompare(pix_enc, CFSTR(IO16BitDirectPixels), kCFCompareCaseInsensitive) ==
       kCFCompareEqualTo) {
     depth = 16;
   } else if (
-      CFStringCompare(pixEnc, CFSTR(IO8BitIndexedPixels), kCFCompareCaseInsensitive) ==
+      CFStringCompare(pix_enc, CFSTR(IO8BitIndexedPixels), kCFCompareCaseInsensitive) ==
       kCFCompareEqualTo) {
     depth = 8;
   }
 
-  CFRelease(pixEnc);
+  CFRelease(pix_enc);
   CGDisplayModeRelease(mode);
 
   return depth;
@@ -536,25 +516,25 @@ void LowLevelWindow_MacOSX::SetActualParamsFromMode(CFDictionaryRef mode) {
   if (!ret || rate == 0) {
     rate = 60;
   }
-  m_CurrentParams.rate = rate;
+  current_params_.rate_ = rate;
 
-  if (!m_CurrentParams.windowed) {
+  if (!current_params_.windowed_) {
     GLint swap;
-    m_CurrentParams.width = CGDisplayPixelsWide(kCGDirectMainDisplay);
-    m_CurrentParams.height = CGDisplayPixelsHigh(kCGDirectMainDisplay);
+    current_params_.width_ = CGDisplayPixelsWide(kCGDirectMainDisplay);
+    current_params_.height_ = CGDisplayPixelsHigh(kCGDirectMainDisplay);
     CGLGetParameter(CGLGetCurrentContext(), kCGLCPSwapInterval, &swap);
-    m_CurrentParams.vsync = swap != 0;
+    current_params_.vsync_ = swap != 0;
   } else {
     __block NSSize size;
     dispatch_sync(dispatch_get_main_queue(), ^{
-      size = [[((SMWindowDelegate*)m_WindowDelegate)->m_Window contentView] frame].size;
+      size = [[((SMWindowDelegate*)window_delegate_)->window_ contentView] frame].size;
     });
 
-    m_CurrentParams.width = int(size.width);
-    m_CurrentParams.height = int(size.height);
+    current_params_.width_ = int(size.width);
+    current_params_.height_ = int(size.height);
   }
 
-  m_CurrentParams.bpp = GetDisplayBitsPerPixel(kCGDirectMainDisplay);
+  current_params_.bpp_ = GetDisplayBitsPerPixel(kCGDirectMainDisplay);
 }
 
 static int GetIntValue(CFTypeRef r) {
@@ -595,15 +575,15 @@ void LowLevelWindow_MacOSX::GetDisplaySpecs(DisplaySpecs& specs) const {
   const CFIndex count = CFArrayGetCount(modes);
 
   std::set<DisplayMode> available;
-  CFDictionaryRef currentModeDict = CGDisplayCurrentMode(kCGDirectMainDisplay);
-  DisplayMode current = ConvertDisplayMode(currentModeDict);
+  CFDictionaryRef current_mode_dict = CGDisplayCurrentMode(kCGDirectMainDisplay);
+  DisplayMode current = ConvertDisplayMode(current_mode_dict);
 
   for (CFIndex i = 0; i < count; ++i) {
     CFDictionaryRef dict = (CFDictionaryRef)CFArrayGetValueAtIndex(modes, i);
     CFTypeRef safe = CFDictionaryGetValue(dict, kCGDisplayModeIsSafeForHardware);
     DisplayMode mode = ConvertDisplayMode(dict);
 
-    if (!mode.width || !mode.height) {
+    if (!mode.width_ || !mode.height_) {
       continue;
     }
     if (safe && !GetBoolValue(safe)) {
@@ -612,7 +592,7 @@ void LowLevelWindow_MacOSX::GetDisplaySpecs(DisplaySpecs& specs) const {
     available.insert(mode);
   }
   // Do not release modes! We don't own them here.
-  RectI bounds(0, 0, current.width, current.height);
+  RectI bounds(0, 0, current.width_, current.height_);
   DisplaySpec s("", "Fullscreen", available, current, bounds);
   specs.insert(s);
 }
@@ -628,30 +608,21 @@ void LowLevelWindow_MacOSX::Update() {
     return;
   }
   g_bResized = false;
-  if (m_CurrentParams.width == g_iWidth && m_CurrentParams.height == g_iHeight) {
+  if (current_params_.width_ == g_iWidth && current_params_.height_ == g_iHeight) {
     return;
   }
-  m_CurrentParams.width = g_iWidth;
-  m_CurrentParams.height = g_iHeight;
+  current_params_.width_ = g_iWidth;
+  current_params_.height_ = g_iHeight;
   lock.Unlock();  // Unlock before calling ResolutionChanged().
   dispatch_sync(dispatch_get_main_queue(), ^{
-    [m_Context update];
+    [context_ update];
   });
 
   DISPLAY->ResolutionChanged();
 }
 
 RenderTarget* LowLevelWindow_MacOSX::CreateRenderTarget() {
-  return new RenderTarget_MacOSX(m_Context);
-}
-
-void LowLevelWindow_MacOSX::BeginConcurrentRendering() {
-  if (m_CurrentParams.windowed) {
-    [m_BGContext setView:[((SMWindowDelegate*)m_WindowDelegate)->m_Window contentView]];
-  } else {
-    [m_BGContext setFullScreen];
-  }
-  [m_BGContext makeCurrentContext];
+  return new RenderTarget_MacOSX(context_);
 }
 
 /*

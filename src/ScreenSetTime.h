@@ -23,7 +23,7 @@ class ScreenSetTime : public ScreenWithMenuElements {
  public:
   virtual void Init();
 
-  virtual void Update(float fDelta);
+  virtual void Update(float delta);
   virtual bool Input(const InputEventPlus& input);
 
   virtual bool MenuUp(const InputEventPlus& input);
@@ -35,16 +35,15 @@ class ScreenSetTime : public ScreenWithMenuElements {
   virtual bool MenuBack(const InputEventPlus& input);
 
  private:
-  SetTimeSelection m_Selection;
-  time_t m_TimeOffset;
-  void ChangeSelection(int iDirection);
-  void ChangeValue(int iDirection);
+  SetTimeSelection selection_;
+  time_t time_offset_;
+  void ChangeSelection(int direction);
+  void ChangeValue(int direction);
 
-  RageSound m_soundChangeValue;
-  RageSound m_soundChangeSelection;
-  BitmapText m_textTitle[NUM_SetTimeSelection];
-  BitmapText m_textValue[NUM_SetTimeSelection];
-  BitmapText m_textDayOfWeek;
+  RageSound sound_change_value_;
+  RageSound sound_change_selection_;
+  BitmapText text_title_[NUM_SetTimeSelection];
+  BitmapText text_value_[NUM_SetTimeSelection];
 };
 
 #endif

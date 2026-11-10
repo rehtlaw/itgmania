@@ -36,7 +36,7 @@ static const char* g_szKeys[NUM_KeyboardRow][KEYS_PER_ROW] = {
      ""},
 };
 
-std::string ScreenTextEntry::s_sLastAnswer = "";
+std::string ScreenTextEntry::last_answer_ = "";
 
 // Settings:
 namespace {
@@ -60,70 +60,70 @@ LuaReference g_FormatAnswerForDisplayFunc;
 };  // namespace
 
 void ScreenTextEntry::SetTextEntrySettings(
-    std::string sQuestion, std::string sInitialAnswer, int iMaxInputLength,
-    bool (*Validate)(const std::string& sAnswer, std::string& sErrorOut),
-    void (*OnOK)(const std::string& sAnswer), void (*OnCancel)(),
-    bool bPassword,
-    bool (*ValidateAppend)(
-        const std::string& sAnswerBeforeChar, std::string& sAppend),
-    std::string (*FormatAnswerForDisplay)(const std::string& sAnswer)) {
-  g_sQuestion = sQuestion;
-  g_sInitialAnswer = sInitialAnswer;
-  g_iMaxInputLength = iMaxInputLength;
-  g_pValidate = Validate;
-  g_pOnOK = OnOK;
-  g_pOnCancel = OnCancel;
-  g_pValidateAppend = ValidateAppend;
-  g_pFormatAnswerForDisplay = FormatAnswerForDisplay;
+    std::string question, std::string initial_answer, int max_input_length,
+    bool (*validate)(const std::string& answer, std::string& error_out),
+    void (*on_ok)(const std::string& answer), void (*on_cancel)(),
+    bool password,
+    bool (*validate_append)(
+        const std::string& answer_before_char, std::string& append),
+    std::string (*format_answer_for_display)(const std::string& answer)) {
+  g_sQuestion = question;
+  g_sInitialAnswer = initial_answer;
+  g_iMaxInputLength = max_input_length;
+  g_pValidate = validate;
+  g_pOnOK = on_ok;
+  g_pOnCancel = on_cancel;
+  g_pValidateAppend = validate_append;
+  g_pFormatAnswerForDisplay = format_answer_for_display;
 }
 
 void ScreenTextEntry::TextEntry(
-    ScreenMessage smSendOnPop, std::string sQuestion,
-    std::string sInitialAnswer, int iMaxInputLength,
-    bool (*Validate)(const std::string& sAnswer, std::string& sErrorOut),
-    void (*OnOK)(const std::string& sAnswer), void (*OnCancel)(),
-    bool bPassword,
-    bool (*ValidateAppend)(
-        const std::string& sAnswerBeforeChar, std::string& sAppend),
-    std::string (*FormatAnswerForDisplay)(const std::string& sAnswer)) {
-  g_sQuestion = sQuestion;
-  g_sInitialAnswer = sInitialAnswer;
-  g_iMaxInputLength = iMaxInputLength;
-  g_pValidate = Validate;
-  g_pOnOK = OnOK;
-  g_pOnCancel = OnCancel;
-  g_bPassword = bPassword;
-  g_pValidateAppend = ValidateAppend;
-  g_pFormatAnswerForDisplay = FormatAnswerForDisplay;
+    ScreenMessage send_on_pop, std::string question, std::string initial_answer,
+    int max_input_length,
+    bool (*validate)(const std::string& answer, std::string& error_out),
+    void (*on_ok)(const std::string& answer), void (*on_cancel)(),
+    bool password,
+    bool (*validate_append)(
+        const std::string& answer_before_char, std::string& append),
+    std::string (*format_answer_for_display)(const std::string& answer)) {
+  g_sQuestion = question;
+  g_sInitialAnswer = initial_answer;
+  g_iMaxInputLength = max_input_length;
+  g_pValidate = validate;
+  g_pOnOK = on_ok;
+  g_pOnCancel = on_cancel;
+  g_bPassword = password;
+  g_pValidateAppend = validate_append;
+  g_pFormatAnswerForDisplay = format_answer_for_display;
 
-  SCREENMAN->AddNewScreenToTop("ScreenTextEntry", smSendOnPop);
+  SCREENMAN->AddNewScreenToTop("ScreenTextEntry", send_on_pop);
 }
 
 static LocalizedString INVALID_FLOAT(
     "ScreenTextEntry", "\"%s\" is an invalid floating point value.");
 bool ScreenTextEntry::FloatValidate(
-    const std::string& sAnswer, std::string& sErrorOut) {
+    const std::string& answer, std::string& error_out) {
   float f;
-  if (StringToFloat(sAnswer, f)) {
+  if (StringToFloat(answer, f)) {
     return true;
   }
-  sErrorOut = ssprintf(INVALID_FLOAT.GetValue().c_str(), sAnswer.c_str());
+  error_out = ssprintf(INVALID_FLOAT.GetValue().c_str(), answer.c_str());
   return false;
 }
 
 static LocalizedString INVALID_INT(
     "ScreenTextEntry", "\"%s\" is an invalid integer value.");
 bool ScreenTextEntry::IntValidate(
-    const std::string& sAnswer, std::string& sErrorOut) {
+    const std::string& answer, std::string& error_out) {
   int f;
-  if (sAnswer >> f) {
+  if (answer >> f) {
     return true;
   }
-  sErrorOut = ssprintf(INVALID_INT.GetValue().c_str(), sAnswer.c_str());
+  error_out = ssprintf(INVALID_INT.GetValue().c_str(), answer.c_str());
   return false;
 }
 
-bool ScreenTextEntry::s_bCancelledLast = false;
+bool ScreenTextEntry::cancelled_last_ = false;
 
 /* Handle UTF-8. Right now, we need to at least be able to backspace a whole
  * UTF-8 character. Better would be to operate in wchar_t.
@@ -136,31 +136,31 @@ REGISTER_SCREEN_CLASS(ScreenTextEntryVisual);
 void ScreenTextEntry::Init() {
   ScreenWithMenuElements::Init();
 
-  m_textQuestion.LoadFromFont(THEME->GetPathF(m_sName, "question"));
-  m_textQuestion.SetName("Question");
-  LOAD_ALL_COMMANDS(m_textQuestion);
-  this->AddChild(&m_textQuestion);
+  text_question_.LoadFromFont(THEME->GetPathF(name_, "question"));
+  text_question_.SetName("Question");
+  LOAD_ALL_COMMANDS(text_question_);
+  this->AddChild(&text_question_);
 
-  m_textAnswer.LoadFromFont(THEME->GetPathF(m_sName, "answer"));
-  m_textAnswer.SetName("Answer");
-  LOAD_ALL_COMMANDS(m_textAnswer);
-  this->AddChild(&m_textAnswer);
+  text_answer_.LoadFromFont(THEME->GetPathF(name_, "answer"));
+  text_answer_.SetName("Answer");
+  LOAD_ALL_COMMANDS(text_answer_);
+  this->AddChild(&text_answer_);
 
-  m_bShowAnswerCaret = false;
+  show_answer_caret_ = false;
   // m_iCaretLocation = 0;
 
-  m_sndType.Load(THEME->GetPathS(m_sName, "type"), true);
-  m_sndBackspace.Load(THEME->GetPathS(m_sName, "backspace"), true);
+  snd_type_.Load(THEME->GetPathS(name_, "type"), true);
+  snd_backspace_.Load(THEME->GetPathS(name_, "backspace"), true);
 }
 
 void ScreenTextEntry::BeginScreen() {
-  m_sAnswer = RStringToWstring(g_sInitialAnswer);
+  answer_ = RStringToWstring(g_sInitialAnswer);
 
   ScreenWithMenuElements::BeginScreen();
 
-  m_textQuestion.SetText(g_sQuestion);
-  SET_XY(m_textQuestion);
-  SET_XY(m_textAnswer);
+  text_question_.SetText(g_sQuestion);
+  SET_XY(text_question_);
+  SET_XY(text_answer_);
 
   UpdateAnswerText();
 }
@@ -170,12 +170,12 @@ static LocalizedString ANSWER_BLANK("ScreenTextEntry", "AnswerBlank");
 void ScreenTextEntry::UpdateAnswerText() {
   std::string s;
   if (g_bPassword) {
-    s = std::string(m_sAnswer.size(), '*');
+    s = std::string(answer_.size(), '*');
   } else {
-    s = WStringToRString(m_sAnswer);
+    s = WStringToRString(answer_);
   }
 
-  bool bAnswerFull = (int)s.length() >= g_iMaxInputLength;
+  bool answer_full = (int)s.length() >= g_iMaxInputLength;
 
   if (g_pFormatAnswerForDisplay) {
     s = g_pFormatAnswerForDisplay(s);
@@ -183,133 +183,133 @@ void ScreenTextEntry::UpdateAnswerText() {
 
   // Handle caret drawing
   // m_iCaretLocation = s.length()
-  if (m_bShowAnswerCaret && !bAnswerFull) {
+  if (show_answer_caret_ && !answer_full) {
     s += ANSWER_CARET;  // was '_'
   } else {
     s += ANSWER_BLANK;  // was "  "
   }
 
   FontCharAliases::ReplaceMarkers(s);
-  m_textAnswer.SetText(s);
+  text_answer_.SetText(s);
 }
 
-void ScreenTextEntry::Update(float fDelta) {
-  ScreenWithMenuElements::Update(fDelta);
+void ScreenTextEntry::Update(float delta) {
+  ScreenWithMenuElements::Update(delta);
 
-  if (m_timerToggleCursor.Ago() > 0.25f) {
-    m_timerToggleCursor.Touch();
-    m_bShowAnswerCaret = !m_bShowAnswerCaret;
+  if (timer_toggle_cursor_.Ago() > 0.25f) {
+    timer_toggle_cursor_.Touch();
+    show_answer_caret_ = !show_answer_caret_;
     UpdateAnswerText();
   }
 }
 
 bool ScreenTextEntry::Input(const InputEventPlus& input) {
-  static bool bLCtrl = false, bRCtrl = false;
+  static bool l_ctrl = false, r_ctrl = false;
   if (IsTransitioning()) {
     return false;
   }
 
   // bLCtrl and bRCtl are whether their respective Ctrl keys are held
   // We update them here.
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL)) {
-    switch (input.type) {
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL)) {
+    switch (input.type_) {
       case IET_FIRST_PRESS:
-        bLCtrl = true;
+        l_ctrl = true;
         break;
       case IET_RELEASE:
-        bLCtrl = false;
+        l_ctrl = false;
         break;
       default:
         break;
     }
   }
 
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL)) {
-    switch (input.type) {
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL)) {
+    switch (input.type_) {
       case IET_FIRST_PRESS:
-        bRCtrl = true;
+        r_ctrl = true;
         break;
       case IET_RELEASE:
-        bRCtrl = false;
+        r_ctrl = false;
         break;
       default:
         break;
     }
   }
 
-  bool bHandled = false;
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_BACK)) {
-    switch (input.type) {
+  bool handled = false;
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_BACK)) {
+    switch (input.type_) {
       case IET_FIRST_PRESS:
       case IET_REPEAT:
         BackspaceInAnswer();
-        bHandled = true;
+        handled = true;
       default:
         break;
     }
-  } else if (input.type == IET_FIRST_PRESS) {
-    wchar_t c = INPUTMAN->DeviceInputToChar(input.DeviceI, true);
+  } else if (input.type_ == IET_FIRST_PRESS) {
+    wchar_t c = INPUTMAN->DeviceInputToChar(input.device_i_, true);
     // Detect Ctrl+V
-    if ((c == L'v' || c == L'V') && (bLCtrl || bRCtrl)) {
+    if ((c == L'v' || c == L'V') && (l_ctrl || r_ctrl)) {
       TryAppendToAnswer(HOOKS->GetClipboard());
 
       TextEnteredDirectly();  // XXX: This doesn't seem appropriate but there's
                               // no TextPasted()
-      bHandled = true;
+      handled = true;
     } else if (c >= L' ') {
       // todo: handle caps lock -aj
       TryAppendToAnswer(WStringToRString(std::wstring() + c));
 
       TextEnteredDirectly();
-      bHandled = true;
+      handled = true;
     }
   }
 
-  return ScreenWithMenuElements::Input(input) || bHandled;
+  return ScreenWithMenuElements::Input(input) || handled;
 }
 
 void ScreenTextEntry::TryAppendToAnswer(std::string s) {
   {
-    std::wstring sNewAnswer = m_sAnswer + RStringToWstring(s);
-    if ((int)sNewAnswer.length() > g_iMaxInputLength) {
+    std::wstring new_answer = answer_ + RStringToWstring(s);
+    if ((int)new_answer.length() > g_iMaxInputLength) {
       SCREENMAN->PlayInvalidSound();
       return;
     }
   }
 
-  if (g_pValidateAppend && !g_pValidateAppend(WStringToRString(m_sAnswer), s)) {
+  if (g_pValidateAppend && !g_pValidateAppend(WStringToRString(answer_), s)) {
     SCREENMAN->PlayInvalidSound();
     return;
   }
 
-  std::wstring sNewAnswer = m_sAnswer + RStringToWstring(s);
-  m_sAnswer = sNewAnswer;
-  m_sndType.Play(true);
+  std::wstring new_answer = answer_ + RStringToWstring(s);
+  answer_ = new_answer;
+  snd_type_.Play(true);
   UpdateAnswerText();
 }
 
 void ScreenTextEntry::BackspaceInAnswer() {
-  if (m_sAnswer.empty()) {
+  if (answer_.empty()) {
     SCREENMAN->PlayInvalidSound();
     return;
   }
-  m_sAnswer.erase(m_sAnswer.end() - 1);
-  m_sndBackspace.Play(true);
+  answer_.erase(answer_.end() - 1);
+  snd_backspace_.Play(true);
   UpdateAnswerText();
 }
 
 bool ScreenTextEntry::MenuStart(const InputEventPlus& input) {
   // HACK: Only allow the screen to end on the Enter key.-aj
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_ENTER) &&
-      input.type == IET_FIRST_PRESS) {
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_ENTER) &&
+      input.type_ == IET_FIRST_PRESS) {
     End(false);
     return true;
   }
   return false;
 }
 
-void ScreenTextEntry::End(bool bCancelled) {
-  if (bCancelled) {
+void ScreenTextEntry::End(bool cancelled) {
+  if (cancelled) {
     if (g_pOnCancel) {
       g_pOnCancel();
     }
@@ -317,18 +317,18 @@ void ScreenTextEntry::End(bool bCancelled) {
     Cancel(SM_GoToNextScreen);
     // TweenOffScreen();
   } else {
-    std::string sAnswer = WStringToRString(m_sAnswer);
-    std::string sError;
+    std::string answer = WStringToRString(answer_);
+    std::string error;
     if (g_pValidate != nullptr) {
-      bool bValidAnswer = g_pValidate(sAnswer, sError);
-      if (!bValidAnswer) {
-        ScreenPrompt::Prompt(SM_None, sError);
+      bool valid_answer = g_pValidate(answer, error);
+      if (!valid_answer) {
+        ScreenPrompt::Prompt(SM_None, error);
         return;  // don't end this screen.
       }
     }
 
     if (g_pOnOK) {
-      std::string ret = WStringToRString(m_sAnswer);
+      std::string ret = WStringToRString(answer_);
       FontCharAliases::ReplaceMarkers(ret);
       g_pOnOK(ret);
     }
@@ -337,12 +337,12 @@ void ScreenTextEntry::End(bool bCancelled) {
     SCREENMAN->PlayStartSound();
   }
 
-  s_bCancelledLast = bCancelled;
-  s_sLastAnswer = bCancelled ? std::string("") : WStringToRString(m_sAnswer);
+  cancelled_last_ = cancelled;
+  last_answer_ = cancelled ? std::string("") : WStringToRString(answer_);
 }
 
 bool ScreenTextEntry::MenuBack(const InputEventPlus& input) {
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     return false;
   }
   End(true);
@@ -360,42 +360,42 @@ void ScreenTextEntry::TextEntrySettings::FromStack(lua_State* L) {
 
   // Get ScreenMessage
   lua_getfield(L, iTab, "SendOnPop");
-  const char* pStr = lua_tostring(L, -1);
-  if (pStr == nullptr) {
-    smSendOnPop = SM_None;
+  const char* str = lua_tostring(L, -1);
+  if (str == nullptr) {
+    send_on_pop_ = SM_None;
   } else {
-    smSendOnPop = ScreenMessageHelpers::ToScreenMessage(pStr);
+    send_on_pop_ = ScreenMessageHelpers::ToScreenMessage(str);
   }
   lua_settop(L, iTab);
 
   // Get Question
   lua_getfield(L, iTab, "Question");
-  pStr = lua_tostring(L, -1);
-  if (pStr == nullptr) {
+  str = lua_tostring(L, -1);
+  if (str == nullptr) {
     LuaHelpers::ReportScriptError(
         "ScreenTextEntry \"Question\" entry is not a string.");
-    pStr = "";
+    str = "";
   }
-  sQuestion = pStr;
+  question_ = str;
   lua_settop(L, iTab);
 
   // Get Initial Answer
   lua_getfield(L, iTab, "InitialAnswer");
-  pStr = lua_tostring(L, -1);
-  if (pStr == nullptr) {
-    pStr = "";
+  str = lua_tostring(L, -1);
+  if (str == nullptr) {
+    str = "";
   }
-  sInitialAnswer = pStr;
+  initial_answer_ = str;
   lua_settop(L, iTab);
 
   // Get Max Input Length
   lua_getfield(L, iTab, "MaxInputLength");
-  iMaxInputLength = lua_tointeger(L, -1);
+  max_input_length_ = lua_tointeger(L, -1);
   lua_settop(L, iTab);
 
   // Get Password
   lua_getfield(L, iTab, "Password");
-  bPassword = !!lua_toboolean(L, -1);
+  password_ = !!lua_toboolean(L, -1);
   lua_settop(L, iTab);
 
 #define SET_FUNCTION_MEMBER(memname)                            \
@@ -408,17 +408,16 @@ void ScreenTextEntry::TextEntrySettings::FromStack(lua_State* L) {
   }                                                             \
   lua_settop(L, iTab);
 
-  SET_FUNCTION_MEMBER(Validate);
-  SET_FUNCTION_MEMBER(OnOK);
-  SET_FUNCTION_MEMBER(OnCancel);
-  SET_FUNCTION_MEMBER(ValidateAppend);
-  SET_FUNCTION_MEMBER(FormatAnswerForDisplay);
+  SET_FUNCTION_MEMBER(validate_);
+  SET_FUNCTION_MEMBER(on_ok_);
+  SET_FUNCTION_MEMBER(on_cancel_);
+  SET_FUNCTION_MEMBER(validate_append_);
+  SET_FUNCTION_MEMBER(format_answer_for_display_);
 #undef SET_FUNCTION_MEMBER
 }
 
 // Lua bridges
-static bool ValidateFromLua(
-    const std::string& sAnswer, std::string& sErrorOut) {
+static bool ValidateFromLua(const std::string& answer, std::string& error_out) {
   if (g_ValidateFunc.IsNil() || !g_ValidateFunc.IsSet()) {
     return true;
   }
@@ -427,10 +426,10 @@ static bool ValidateFromLua(
   g_ValidateFunc.PushSelf(L);
 
   // Argument 1 (answer):
-  lua_pushstring(L, sAnswer.c_str());
+  lua_pushstring(L, answer.c_str());
 
   // Argument 2 (error out):
-  lua_pushstring(L, sErrorOut.c_str());
+  lua_pushstring(L, error_out.c_str());
 
   bool valid = false;
 
@@ -440,10 +439,10 @@ static bool ValidateFromLua(
       LuaHelpers::ReportScriptError(
           "Lua error: ScreenTextEntry Validate did not return 'bool, string'.");
     } else {
-      std::string ErrorFromLua;
-      LuaHelpers::Pop(L, ErrorFromLua);
-      if (!ErrorFromLua.empty()) {
-        sErrorOut = ErrorFromLua;
+      std::string error_from_lua;
+      LuaHelpers::Pop(L, error_from_lua);
+      if (!error_from_lua.empty()) {
+        error_out = error_from_lua;
       }
       LuaHelpers::Pop(L, valid);
     }
@@ -453,7 +452,7 @@ static bool ValidateFromLua(
   return valid;
 }
 
-static void OnOKFromLua(const std::string& sAnswer) {
+static void OnOKFromLua(const std::string& answer) {
   if (g_OnOKFunc.IsNil() || !g_OnOKFunc.IsSet()) {
     return;
   }
@@ -461,7 +460,7 @@ static void OnOKFromLua(const std::string& sAnswer) {
 
   g_OnOKFunc.PushSelf(L);
   // Argument 1 (answer):
-  lua_pushstring(L, sAnswer.c_str());
+  lua_pushstring(L, answer.c_str());
   std::string error = "Lua error in ScreenTextEntry OnOK: ";
   LuaHelpers::RunScriptOnStack(L, error, 1, 0, true);
 
@@ -482,7 +481,7 @@ static void OnCancelFromLua() {
 }
 
 static bool ValidateAppendFromLua(
-    const std::string& sAnswerBeforeChar, std::string& sAppend) {
+    const std::string& answer_before_char, std::string& s_append) {
   if (g_ValidateAppendFunc.IsNil() || !g_ValidateAppendFunc.IsSet()) {
     return true;
   }
@@ -491,10 +490,10 @@ static bool ValidateAppendFromLua(
   g_ValidateAppendFunc.PushSelf(L);
 
   // Argument 1 (AnswerBeforeChar):
-  lua_pushstring(L, sAnswerBeforeChar.c_str());
+  lua_pushstring(L, answer_before_char.c_str());
 
   // Argument 2 (Append):
-  lua_pushstring(L, sAppend.c_str());
+  lua_pushstring(L, s_append.c_str());
 
   bool append = false;
 
@@ -512,16 +511,16 @@ static bool ValidateAppendFromLua(
   return append;
 }
 
-static std::string FormatAnswerForDisplayFromLua(const std::string& sAnswer) {
+static std::string FormatAnswerForDisplayFromLua(const std::string& s_answer) {
   if (g_FormatAnswerForDisplayFunc.IsNil() ||
       !g_FormatAnswerForDisplayFunc.IsSet()) {
-    return sAnswer;
+    return s_answer;
   }
   Lua* L = LUA->Get();
 
   g_FormatAnswerForDisplayFunc.PushSelf(L);
   // Argument 1 (Answer):
-  lua_pushstring(L, sAnswer.c_str());
+  lua_pushstring(L, s_answer.c_str());
 
   std::string answer;
   std::string error = "Lua error in ScreenTextEntry FormatAnswerForDisplay: ";
@@ -540,19 +539,19 @@ static std::string FormatAnswerForDisplayFromLua(const std::string& sAnswer) {
 
 void ScreenTextEntry::LoadFromTextEntrySettings(
     const TextEntrySettings& settings) {
-  g_ValidateFunc = settings.Validate;
-  g_OnOKFunc = settings.OnOK;
-  g_OnCancelFunc = settings.OnCancel;
-  g_ValidateAppendFunc = settings.ValidateAppend;
-  g_FormatAnswerForDisplayFunc = settings.FormatAnswerForDisplay;
+  g_ValidateFunc = settings.validate_;
+  g_OnOKFunc = settings.on_ok_;
+  g_OnCancelFunc = settings.on_cancel_;
+  g_ValidateAppendFunc = settings.validate_append_;
+  g_FormatAnswerForDisplayFunc = settings.format_answer_for_display_;
 
   // set functions
   SetTextEntrySettings(
-      settings.sQuestion, settings.sInitialAnswer, settings.iMaxInputLength,
+      settings.question_, settings.initial_answer_, settings.max_input_length_,
       ValidateFromLua,  // Validate
       OnOKFromLua,      // OnOK
       OnCancelFromLua,  // OnCancel
-      settings.bPassword,
+      settings.password_,
       ValidateAppendFromLua,         // ValidateAppend
       FormatAnswerForDisplayFromLua  // FormatAnswerForDisplay
   );
@@ -578,63 +577,63 @@ LUA_REGISTER_DERIVED_CLASS(ScreenTextEntry, ScreenWithMenuElements)
 
 // begin ScreenTextEntryVisual
 void ScreenTextEntryVisual::Init() {
-  ROW_START_X.Load(m_sName, "RowStartX");
-  ROW_START_Y.Load(m_sName, "RowStartY");
-  ROW_END_X.Load(m_sName, "RowEndX");
-  ROW_END_Y.Load(m_sName, "RowEndY");
+  ROW_START_X.Load(name_, "RowStartX");
+  ROW_START_Y.Load(name_, "RowStartY");
+  ROW_END_X.Load(name_, "RowEndX");
+  ROW_END_Y.Load(name_, "RowEndY");
 
   ScreenTextEntry::Init();
 
-  m_sprCursor.Load(THEME->GetPathG(m_sName, "cursor"));
-  m_sprCursor->SetName("Cursor");
-  LOAD_ALL_COMMANDS(m_sprCursor);
-  this->AddChild(m_sprCursor);
+  spr_cursor_.Load(THEME->GetPathG(name_, "cursor"));
+  spr_cursor_->SetName("Cursor");
+  LOAD_ALL_COMMANDS(spr_cursor_);
+  this->AddChild(spr_cursor_);
 
   // Init keyboard
   {
     BitmapText text;
-    text.LoadFromFont(THEME->GetPathF(m_sName, "keyboard"));
+    text.LoadFromFont(THEME->GetPathF(name_, "keyboard"));
     text.SetName("Keys");
-    ActorUtil::LoadAllCommands(text, m_sName);
+    ActorUtil::LoadAllCommands(text, name_);
     text.PlayCommand("Init");
 
     FOREACH_KeyboardRow(r) {
       for (int x = 0; x < KEYS_PER_ROW; ++x) {
-        BitmapText*& pbt = m_ptextKeys[r][x];
+        BitmapText*& pbt = text_keys_[r][x];
         pbt = text.Copy();
         this->AddChild(pbt);
 
         std::string s = g_szKeys[r][x];
         if (!s.empty() && r == KEYBOARD_ROW_SPECIAL) {
-          s = THEME->GetString(m_sName, s);
+          s = THEME->GetString(name_, s);
         }
         pbt->SetText(s);
       }
     }
   }
 
-  m_sndChange.Load(THEME->GetPathS(m_sName, "change"), true);
+  snd_change_.Load(THEME->GetPathS(name_, "change"), true);
 }
 
 ScreenTextEntryVisual::~ScreenTextEntryVisual() {
   FOREACH_KeyboardRow(r) for (int x = 0; x < KEYS_PER_ROW; ++x)
-      RageUtil::SafeDelete(m_ptextKeys[r][x]);
+      RageUtil::SafeDelete(text_keys_[r][x]);
 }
 
 void ScreenTextEntryVisual::BeginScreen() {
   ScreenTextEntry::BeginScreen();
 
-  m_iFocusX = 0;
-  m_iFocusY = (KeyboardRow)0;
+  focus_x_ = 0;
+  focus_y_ = (KeyboardRow)0;
 
   FOREACH_KeyboardRow(r) {
     for (int x = 0; x < KEYS_PER_ROW; ++x) {
-      BitmapText& bt = *m_ptextKeys[r][x];
-      float fX =
+      BitmapText& bt = *text_keys_[r][x];
+      float f_x =
           std::round(SCALE(x, 0, KEYS_PER_ROW - 1, ROW_START_X, ROW_END_X));
-      float fY =
+      float y =
           std::round(SCALE(r, 0, NUM_KeyboardRow - 1, ROW_START_Y, ROW_END_Y));
-      bt.SetXY(fX, fY);
+      bt.SetXY(f_x, y);
     }
   }
 
@@ -642,85 +641,85 @@ void ScreenTextEntryVisual::BeginScreen() {
 }
 
 void ScreenTextEntryVisual::PositionCursor() {
-  BitmapText& bt = *m_ptextKeys[m_iFocusY][m_iFocusX];
-  m_sprCursor->SetXY(bt.GetX(), bt.GetY());
-  m_sprCursor->PlayCommand(
-      m_iFocusY == KEYBOARD_ROW_SPECIAL ? "SpecialKey" : "RegularKey");
+  BitmapText& bt = *text_keys_[focus_y_][focus_x_];
+  spr_cursor_->SetXY(bt.GetX(), bt.GetY());
+  spr_cursor_->PlayCommand(
+      focus_y_ == KEYBOARD_ROW_SPECIAL ? "SpecialKey" : "RegularKey");
 }
 
 void ScreenTextEntryVisual::TextEnteredDirectly() {
   // If the user enters text with a keyboard, jump to DONE, so enter ends the
   // screen.
-  m_iFocusY = KEYBOARD_ROW_SPECIAL;
-  m_iFocusX = DONE;
+  focus_y_ = KEYBOARD_ROW_SPECIAL;
+  focus_x_ = DONE;
 
   PositionCursor();
 }
 
-void ScreenTextEntryVisual::MoveX(int iDir) {
-  std::string sKey;
+void ScreenTextEntryVisual::MoveX(int dir) {
+  std::string key;
   do {
-    m_iFocusX += iDir;
-    wrap(m_iFocusX, KEYS_PER_ROW);
+    focus_x_ += dir;
+    wrap(focus_x_, KEYS_PER_ROW);
 
-    sKey = g_szKeys[m_iFocusY][m_iFocusX];
-  } while (sKey == "");
+    key = g_szKeys[focus_y_][focus_x_];
+  } while (key == "");
 
-  m_sndChange.Play(true);
+  snd_change_.Play(true);
   PositionCursor();
 }
 
-void ScreenTextEntryVisual::MoveY(int iDir) {
-  std::string sKey;
+void ScreenTextEntryVisual::MoveY(int dir) {
+  std::string key;
   do {
-    m_iFocusY = enum_add2(m_iFocusY, +iDir);
-    wrap(*ConvertValue<int>(&m_iFocusY), NUM_KeyboardRow);
+    focus_y_ = enum_add2(focus_y_, +dir);
+    wrap(*ConvertValue<int>(&focus_y_), NUM_KeyboardRow);
 
     // HACK: Round to nearest option so that we always stop
     // on KEYBOARD_ROW_SPECIAL.
-    if (m_iFocusY == KEYBOARD_ROW_SPECIAL) {
+    if (focus_y_ == KEYBOARD_ROW_SPECIAL) {
       for (int i = 0; true; i++) {
-        sKey = g_szKeys[m_iFocusY][m_iFocusX];
-        if (sKey != "") {
+        key = g_szKeys[focus_y_][focus_x_];
+        if (key != "") {
           break;
         }
 
         // UGLY: Probe one space to the left before looking to the right
-        m_iFocusX += (i == 0) ? -1 : +1;
-        wrap(m_iFocusX, KEYS_PER_ROW);
+        focus_x_ += (i == 0) ? -1 : +1;
+        wrap(focus_x_, KEYS_PER_ROW);
       }
     }
 
-    sKey = g_szKeys[m_iFocusY][m_iFocusX];
-  } while (sKey == "");
+    key = g_szKeys[focus_y_][focus_x_];
+  } while (key == "");
 
-  m_sndChange.Play(true);
+  snd_change_.Play(true);
   PositionCursor();
 }
 
 bool ScreenTextEntryVisual::MenuLeft(const InputEventPlus& input) {
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     return false;
   }
   MoveX(-1);
   return true;
 }
 bool ScreenTextEntryVisual::MenuRight(const InputEventPlus& input) {
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     return false;
   }
   MoveX(+1);
   return true;
 }
 bool ScreenTextEntryVisual::MenuUp(const InputEventPlus& input) {
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     return false;
   }
   MoveY(-1);
   return true;
 }
 bool ScreenTextEntryVisual::MenuDown(const InputEventPlus& input) {
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     return false;
   }
   MoveY(+1);
@@ -728,11 +727,11 @@ bool ScreenTextEntryVisual::MenuDown(const InputEventPlus& input) {
 }
 
 bool ScreenTextEntryVisual::MenuStart(const InputEventPlus& input) {
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     return false;
   }
-  if (m_iFocusY == KEYBOARD_ROW_SPECIAL) {
-    switch (m_iFocusX) {
+  if (focus_y_ == KEYBOARD_ROW_SPECIAL) {
+    switch (focus_x_) {
       case SPACEBAR:
         TryAppendToAnswer(" ");
         break;
@@ -749,7 +748,7 @@ bool ScreenTextEntryVisual::MenuStart(const InputEventPlus& input) {
         return false;
     }
   } else {
-    TryAppendToAnswer(g_szKeys[m_iFocusY][m_iFocusX]);
+    TryAppendToAnswer(g_szKeys[focus_y_][focus_x_]);
   }
   return true;
 }

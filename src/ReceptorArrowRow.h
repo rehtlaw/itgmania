@@ -14,27 +14,27 @@ class ReceptorArrowRow : public ActorFrame {
  public:
   ReceptorArrowRow();
   virtual ~ReceptorArrowRow();
-  virtual void Update(float fDeltaTime);
+  virtual void Update(float delta_time);
   virtual void DrawPrimitives();
 
-  void Load(const PlayerState* pPlayerState, float fYReverseOffset);
+  void Load(const PlayerState* player_state, float y_reverse_offset);
   void SetColumnRenderers(std::vector<NoteColumnRenderer>& renderers);
 
-  void Step(int iCol, TapNoteScore score);
-  void SetPressed(int iCol);
-  void SetNoteUpcoming(int iCol, bool b);
+  void Step(int col, TapNoteScore score);
+  void SetPressed(int col);
+  void SetNoteUpcoming(int col, bool b);
 
-  void SetFadeToFailPercent(float fFadeToFailPercent) {
-    m_fFadeToFailPercent = fFadeToFailPercent;
+  void SetFadeToFailPercent(float fade_to_fail_percent) {
+    fade_to_fail_percent_ = fade_to_fail_percent;
   }
 
  protected:
-  const PlayerState* m_pPlayerState;
-  float m_fYReverseOffsetPixels;
-  float m_fFadeToFailPercent;
+  const PlayerState* player_state_;
+  float y_reverse_offset_pixels_;
+  float fade_to_fail_percent_;
 
-  const std::vector<NoteColumnRenderer>* m_renderers;
-  std::vector<ReceptorArrow*> m_ReceptorArrow;
+  const std::vector<NoteColumnRenderer>* renderers_;
+  std::vector<ReceptorArrow*> receptor_arrow_;
 };
 
 #endif

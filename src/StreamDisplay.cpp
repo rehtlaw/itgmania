@@ -20,139 +20,139 @@ static const char* StreamTypeNames[] = {
 XToString(StreamType);
 
 StreamDisplay::StreamDisplay() {
-  m_fPercent = 0;
-  m_fTrailingPercent = 0;
-  m_fVelocity = 0;
-  m_fPassingAlpha = 0;
-  m_fHotAlpha = 0;
-  m_bAlwaysBounce = false;
+  percent_ = 0;
+  trailing_percent_ = 0;
+  velocity_ = 0;
+  passing_alpha_ = 0;
+  hot_alpha_ = 0;
+  always_bounce_ = false;
 
-  m_bDeleteChildren = true;
+  delete_children_ = true;
 }
 
 void StreamDisplay::Load(
     const std::string& /* unreferenced: _sMetricsGroup  */) {
   // XXX: actually load from the metrics group passed in -aj
-  std::string sMetricsGroup = "StreamDisplay";
+  std::string metrics_group = "StreamDisplay";
 
-  m_transformPill.SetFromReference(
-      THEME->GetMetricR(sMetricsGroup, "PillTransformFunction"));
-  VELOCITY_MULTIPLIER.Load(sMetricsGroup, "VelocityMultiplier");
-  VELOCITY_MIN.Load(sMetricsGroup, "VelocityMin");
-  VELOCITY_MAX.Load(sMetricsGroup, "VelocityMax");
-  SPRING_MULTIPLIER.Load(sMetricsGroup, "SpringMultiplier");
-  VISCOSITY_MULTIPLIER.Load(sMetricsGroup, "ViscosityMultiplier");
+  transform_pill_.SetFromReference(
+      THEME->GetMetricR(metrics_group, "PillTransformFunction"));
+  VELOCITY_MULTIPLIER.Load(metrics_group, "VelocityMultiplier");
+  VELOCITY_MIN.Load(metrics_group, "VelocityMin");
+  VELOCITY_MAX.Load(metrics_group, "VelocityMax");
+  SPRING_MULTIPLIER.Load(metrics_group, "SpringMultiplier");
+  VISCOSITY_MULTIPLIER.Load(metrics_group, "ViscosityMultiplier");
 
-  float fTextureCoordScaleX =
-      THEME->GetMetricF(sMetricsGroup, "TextureCoordScaleX");
-  int iNumPills =
-      static_cast<int>(THEME->GetMetricF(sMetricsGroup, "NumPills"));
-  m_bAlwaysBounce = THEME->GetMetricB(sMetricsGroup, "AlwaysBounceNormalBar");
+  float texture_coord_scale_x =
+      THEME->GetMetricF(metrics_group, "TextureCoordScaleX");
+  int num_pills =
+      static_cast<int>(THEME->GetMetricF(metrics_group, "NumPills"));
+  always_bounce_ = THEME->GetMetricB(metrics_group, "AlwaysBounceNormalBar");
 
   FOREACH_ENUM(StreamType, st) {
-    ASSERT(m_vpSprPill[st].empty());
+    ASSERT(spr_pill_[st].empty());
 
-    for (int i = 0; i < iNumPills; i++) {
-      Sprite* pSpr = new Sprite;
+    for (int i = 0; i < num_pills; i++) {
+      Sprite* spr = new Sprite;
 
-      pSpr->Load(THEME->GetPathG(sMetricsGroup, StreamTypeToString(st)));
-      m_vpSprPill[st].push_back(pSpr);
+      spr->Load(THEME->GetPathG(metrics_group, StreamTypeToString(st)));
+      spr_pill_[st].push_back(spr);
 
-      m_transformPill.TransformItemDirect(*pSpr, -1, i, iNumPills);
-      float f = 1 / fTextureCoordScaleX;
-      pSpr->SetCustomTextureRect(RectF(f * i, 0, f * (i + 1), 1));
+      transform_pill_.TransformItemDirect(*spr, -1, i, num_pills);
+      float f = 1 / texture_coord_scale_x;
+      spr->SetCustomTextureRect(RectF(f * i, 0, f * (i + 1), 1));
 
-      this->AddChild(pSpr);
+      this->AddChild(spr);
     }
   }
 }
 
-void StreamDisplay::Update(float fDeltaSecs) {
-  ActorFrame::Update(fDeltaSecs);
+void StreamDisplay::Update(float delta_secs) {
+  ActorFrame::Update(delta_secs);
 
   // HACK:  Tweaking these values is very difficult.  Update the
   // "physics" many times so that the spring motion appears faster
   for (int i = 0; i < 10; i++) {
-    const float fDelta = m_fPercent - m_fTrailingPercent;
+    const float delta = percent_ - trailing_percent_;
 
     // Don't apply spring and viscous forces if we're full or empty.
     // Just move straight to either full or empty.
-    if (m_fPercent <= 0 || m_fPercent >= 1) {
-      if (std::abs(fDelta) < 0.00001f) {
-        m_fVelocity = 0;  // prevent div/0
+    if (percent_ <= 0 || percent_ >= 1) {
+      if (std::abs(delta) < 0.00001f) {
+        velocity_ = 0;  // prevent div/0
       } else {
-        m_fVelocity = (fDelta / std::abs(fDelta)) * VELOCITY_MULTIPLIER;
+        velocity_ = (delta / std::abs(delta)) * VELOCITY_MULTIPLIER;
       }
     } else {
-      const float fSpringForce = fDelta * SPRING_MULTIPLIER;
-      m_fVelocity += fSpringForce * fDeltaSecs;
+      const float spring_force = delta * SPRING_MULTIPLIER;
+      velocity_ += spring_force * delta_secs;
 
-      const float fViscousForce = -m_fVelocity * VISCOSITY_MULTIPLIER;
-      if (!m_bAlwaysBounce) {
-        m_fVelocity += fViscousForce * fDeltaSecs;
+      const float viscous_force = -velocity_ * VISCOSITY_MULTIPLIER;
+      if (!always_bounce_) {
+        velocity_ += viscous_force * delta_secs;
       }
     }
 
-    rage_clamp(m_fVelocity, VELOCITY_MIN, VELOCITY_MAX);
+    rage_clamp(velocity_, VELOCITY_MIN, VELOCITY_MAX);
 
-    m_fTrailingPercent += m_fVelocity * fDeltaSecs;
+    trailing_percent_ += velocity_ * delta_secs;
   }
 
   // Don't clamp life percentage a little outside the visible range so
   // that the clamp doesn't dampen the "jiggle" of the meter.
-  rage_clamp(m_fTrailingPercent, -0.1f, 1.1f);
+  rage_clamp(trailing_percent_, -0.1f, 1.1f);
 
   // set crop of pills
-  const float fPillWidthPercent = 1.0f / m_vpSprPill[0].size();
+  const float pill_width_percent = 1.0f / spr_pill_[0].size();
   FOREACH_ENUM(StreamType, st) {
-    for (int i = 0; i < (int)m_vpSprPill[st].size(); i++) {
-      Sprite* pSpr = m_vpSprPill[st][i];
-      float fPercentFilledThisPill = SCALE(
-          m_fTrailingPercent, fPillWidthPercent * i,
-          fPillWidthPercent * (i + 1), 0.0f, 1.0f);
-      rage_clamp(fPercentFilledThisPill, 0.0f, 1.0f);
+    for (int i = 0; i < (int)spr_pill_[st].size(); i++) {
+      Sprite* spr = spr_pill_[st][i];
+      float percent_filled_this_pill = SCALE(
+          trailing_percent_, pill_width_percent * i,
+          pill_width_percent * (i + 1), 0.0f, 1.0f);
+      rage_clamp(percent_filled_this_pill, 0.0f, 1.0f);
 
       // XXX scale by current song speed
 
-      pSpr->SetCropRight(1.0f - fPercentFilledThisPill);
-      pSpr->SetTexCoordVelocity(-1, 0);
+      spr->SetCropRight(1.0f - percent_filled_this_pill);
+      spr->SetTexCoordVelocity(-1, 0);
 
       // Optimization: Don't draw pills that are covered up
       switch (st) {
         DEFAULT_FAIL(st);
         case StreamType_Normal:
-          pSpr->SetVisible(m_fPassingAlpha < 1 || m_fHotAlpha < 1);
-          pSpr->SetDiffuseAlpha(1);
+          spr->SetVisible(passing_alpha_ < 1 || hot_alpha_ < 1);
+          spr->SetDiffuseAlpha(1);
           break;
         case StreamType_Passing:
-          pSpr->SetDiffuseAlpha(m_fPassingAlpha);
-          pSpr->SetVisible(m_fHotAlpha < 1);
+          spr->SetDiffuseAlpha(passing_alpha_);
+          spr->SetVisible(hot_alpha_ < 1);
           break;
         case StreamType_Hot:
-          pSpr->SetDiffuseAlpha(m_fHotAlpha);
+          spr->SetDiffuseAlpha(hot_alpha_);
           break;
       }
     }
   }
 }
 
-void StreamDisplay::SetPercent(float fPercent) {
+void StreamDisplay::SetPercent(float percent) {
 #ifdef DEBUG
-  float fLifeMultiplier = THEME->GetMetricF("LifeMeterBar", "LifeMultiplier");
+  float life_multiplier = THEME->GetMetricF("LifeMeterBar", "LifeMultiplier");
 #endif
-  DEBUG_ASSERT(fPercent >= 0.0f && fPercent <= 1.0f * fLifeMultiplier);
-  if (std::isnan(fPercent)) {
+  DEBUG_ASSERT(percent >= 0.0f && percent <= 1.0f * life_multiplier);
+  if (std::isnan(percent)) {
     DEBUG_ASSERT_M(0, "fPercent is NaN");
-    fPercent = 1;
+    percent = 1;
   }
-  if (!std::isfinite(fPercent)) {
+  if (!std::isfinite(percent)) {
     DEBUG_ASSERT_M(0, "fPercent is infinite");
-    fPercent = 1;
+    percent = 1;
   }
 
-  float fDeltaPercent = fPercent - m_fPercent;
-  m_fVelocity += fDeltaPercent;
-  m_fPercent = fPercent;
+  float delta_percent = percent - percent_;
+  velocity_ += delta_percent;
+  percent_ = percent;
 }
 
 /*

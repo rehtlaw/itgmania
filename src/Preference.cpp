@@ -12,18 +12,18 @@
 
 static SubscriptionManager<IPreference> m_Subscribers;
 
-IPreference::IPreference(const std::string& sName, PreferenceType type)
-    : m_sName(sName),
-      m_bDoNotWrite(type == PreferenceType::Deprecated),
-      m_bImmutable(type == PreferenceType::Immutable) {
+IPreference::IPreference(const std::string& name, PreferenceType type)
+    : name_(name),
+      do_not_write_(type == PreferenceType::Deprecated),
+      immutable_(type == PreferenceType::Immutable) {
   m_Subscribers.Subscribe(this);
 }
 
 IPreference::~IPreference() { m_Subscribers.Unsubscribe(this); }
 
-IPreference* IPreference::GetPreferenceByName(const std::string& sName) {
-  for (IPreference* p : *m_Subscribers.m_pSubscribers) {
-    if (!CompareNoCase(p->GetName(), sName)) {
+IPreference* IPreference::GetPreferenceByName(const std::string& name) {
+  for (IPreference* p : *m_Subscribers.subscribers_) {
+    if (!CompareNoCase(p->GetName(), name)) {
       return p;
     }
   }
@@ -32,30 +32,30 @@ IPreference* IPreference::GetPreferenceByName(const std::string& sName) {
 }
 
 void IPreference::LoadAllDefaults() {
-  for (IPreference* p : *m_Subscribers.m_pSubscribers) {
+  for (IPreference* p : *m_Subscribers.subscribers_) {
     p->LoadDefault();
   }
 }
 
-void IPreference::ReadAllPrefsFromNode(const XNode* pNode, bool bIsStatic) {
-  ASSERT(pNode != nullptr);
-  for (IPreference* p : *m_Subscribers.m_pSubscribers) {
-    p->ReadFrom(pNode, bIsStatic);
+void IPreference::ReadAllPrefsFromNode(const XNode* node, bool is_static) {
+  ASSERT(node != nullptr);
+  for (IPreference* p : *m_Subscribers.subscribers_) {
+    p->ReadFrom(node, is_static);
   }
 }
 
-void IPreference::SavePrefsToNode(XNode* pNode) {
-  for (IPreference* p : *m_Subscribers.m_pSubscribers) {
-    p->WriteTo(pNode);
+void IPreference::SavePrefsToNode(XNode* node) {
+  for (IPreference* p : *m_Subscribers.subscribers_) {
+    p->WriteTo(node);
   }
 }
 
-void IPreference::ReadAllDefaultsFromNode(const XNode* pNode) {
-  if (pNode == nullptr) {
+void IPreference::ReadAllDefaultsFromNode(const XNode* node) {
+  if (node == nullptr) {
     return;
   }
-  for (IPreference* p : *m_Subscribers.m_pSubscribers) {
-    p->ReadDefaultFrom(pNode);
+  for (IPreference* p : *m_Subscribers.subscribers_) {
+    p->ReadDefaultFrom(node);
   }
 }
 
@@ -63,7 +63,7 @@ void IPreference::PushValue(lua_State* L) const {
   if (LOG) {
     LOG->Trace(
         "The preference value \"%s\" is of a type not supported by Lua",
-        m_sName.c_str());
+        name_.c_str());
   }
 
   lua_pushnil(L);
@@ -73,42 +73,42 @@ void IPreference::SetFromStack(lua_State* L) {
   if (LOG) {
     LOG->Trace(
         "The preference value \"%s\" is of a type not supported by Lua",
-        m_sName.c_str());
+        name_.c_str());
   }
 
   lua_pop(L, 1);
 }
 
-void IPreference::ReadFrom(const XNode* pNode, bool bIsStatic) {
-  std::string sVal;
-  if (pNode->GetAttrValue(m_sName, sVal)) {
-    FromString(sVal);
-    if (bIsStatic) {
-      m_bDoNotWrite = true;
+void IPreference::ReadFrom(const XNode* node, bool is_static) {
+  std::string val;
+  if (node->GetAttrValue(name_, val)) {
+    FromString(val);
+    if (is_static) {
+      do_not_write_ = true;
     }
   }
 }
 
-void IPreference::WriteTo(XNode* pNode) const {
-  if (m_bDoNotWrite) {
+void IPreference::WriteTo(XNode* node) const {
+  if (do_not_write_) {
     return;
   }
 
-  pNode->AppendAttr(m_sName, ToString());
+  node->AppendAttr(name_, ToString());
 }
 
 /* Load our value from the node, and make it the new default. */
-void IPreference::ReadDefaultFrom(const XNode* pNode) {
-  std::string sVal;
-  if (!pNode->GetAttrValue(m_sName, sVal)) {
+void IPreference::ReadDefaultFrom(const XNode* node) {
+  std::string val;
+  if (!node->GetAttrValue(name_, val)) {
     return;
   }
-  SetDefaultFromString(sVal);
+  SetDefaultFromString(val);
 }
 
-void BroadcastPreferenceChanged(const std::string& sPreferenceName) {
+void BroadcastPreferenceChanged(const std::string& preference_name) {
   if (MESSAGEMAN) {
-    MESSAGEMAN->Broadcast(sPreferenceName + "Changed");
+    MESSAGEMAN->Broadcast(preference_name + "Changed");
   }
 }
 

@@ -1,5 +1,13 @@
 name: Clang Format Checker
-on: [push, pull_request]
+on:
+  push:
+    branches:
+      - beta
+      - release
+  pull_request:
+    branches:
+      - beta
+      - release
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -9,7 +17,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Install clang-format 21

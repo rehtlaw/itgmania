@@ -16,15 +16,15 @@ class InputHandler_NSEvent : public InputHandler {
   InputHandler_NSEvent();
   ~InputHandler_NSEvent();
 
-  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& vDevicesOut);
+  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& devices_out);
 
  protected:
   void HandleEvent(EVENT_TYPE e);
   void InitKeyCodeMap();
 
  private:
-  DeviceButton m_NSKeyCodeMap[0x100];
-  unsigned m_ResponderID;
+  DeviceButton ns_key_code_map_[0x100];
+  unsigned responder_id_;
 };
 
 #endif /* InputHandler_NSEvent_hpp */

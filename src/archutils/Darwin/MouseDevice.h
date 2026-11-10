@@ -9,35 +9,35 @@
 #include "RageTimer.h"
 
 struct Mouse {
-  InputDevice id;
-  IOHIDElementCookie x_axis, y_axis, z_axis;
-  int x_min, x_max;
-  int y_min, y_max;
-  int z_min, z_max;
+  InputDevice id_;
+  IOHIDElementCookie x_axis_, y_axis_, z_axis_;
+  int x_min_, x_max_;
+  int y_min_, y_max_;
+  int z_min_, z_max_;
 
   Mouse();
 };
 
 class MouseDevice : public HIDDevice {
  private:
-  std::unordered_map<IOHIDElementCookie, DeviceButton> m_Mapping;
-  Mouse m_Mouse;
+  std::unordered_map<IOHIDElementCookie, DeviceButton> mapping_;
+  Mouse mouse_;
 
  protected:
-  bool AddLogicalDevice(int usagePage, int usage);
+  bool AddLogicalDevice(int usage_page, int usage);
   void AddElement(
-      int usagePage, int usage, IOHIDElementCookie cookie,
+      int usage_page, int usage, IOHIDElementCookie cookie,
       const CFDictionaryRef properties);
   void Open();
 
   // just in case -aj
-  Mouse GetMouse() { return m_Mouse; }
+  Mouse GetMouse() { return mouse_; }
 
  public:
   void GetButtonPresses(
-      std::vector<DeviceInput>& vPresses, IOHIDElementCookie cookie, int value,
+      std::vector<DeviceInput>& presses, IOHIDElementCookie cookie, int value,
       const RageTimer& now) const;
-  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& vDevices) const;
+  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& devices) const;
 };
 
 #endif

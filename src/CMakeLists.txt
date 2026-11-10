@@ -1,3 +1,7 @@
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS ON)
+
 if(MSVC)
   # Add the mapconv program of the past to allow for debugging information.
   include("CMakeProject-mapconv.cmake")
@@ -46,10 +50,28 @@ list(APPEND SMDATA_ALL_FILES_HPP
             ${SMDATA_OS_HPP}
             ${SMDATA_FILE_TYPES_HPP})
 
-if(NOT APPLE)
-  list(APPEND SMDATA_ALL_FILES_SRC "Main.cpp")
-  source_group("" FILES "Main.cpp")
+if(APPLE)
+  set(SM_ENTRYPOINT_SRC "archutils/Darwin/SMMain.mm")
+  set(SM_EXECUTABLE_OPTIONS MACOSX_BUNDLE)
+elseif(WIN32)
+  set(SM_ENTRYPOINT_SRC "Main.cpp" "archutils/Win32/arch_setup.cpp")
+  set(SM_EXECUTABLE_OPTIONS "")
+else()
+  set(SM_ENTRYPOINT_SRC "Main.cpp")
+  set(SM_EXECUTABLE_OPTIONS "")
 endif()
+source_group("Entry Point" FILES ${SM_ENTRYPOINT_SRC})
+
+function(sm_copy_runtime_libraries target)
+  if(WIN32)
+    add_custom_command(TARGET "${target}" POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+              ${SM_FFMPEG_WIN32_DLL_FILES}
+              "$<TARGET_FILE_DIR:${target}>"
+      COMMENT "Copying FFmpeg runtime DLLs"
+      VERBATIM)
+  endif()
+endfunction()
 
 if(MSVC OR APPLE)
   set(SM_NAME_RELEASE "ITGmania")
@@ -63,19 +85,15 @@ else()
   set(SM_NAME_RELWITHDEBINFO "itgmania-release-symbols")
 endif()
 
-if(APPLE)
-  add_executable("${SM_EXE_NAME}"
-                 MACOSX_BUNDLE
-                 ${SMDATA_ALL_FILES_SRC}
-                 ${SMDATA_ALL_FILES_HPP})
-else()
-  add_executable("${SM_EXE_NAME}" ${SMDATA_ALL_FILES_SRC}
-                 ${SMDATA_ALL_FILES_HPP})
-endif()
+add_library(itgmania_core OBJECT
+            ${SMDATA_ALL_FILES_SRC}
+            ${SMDATA_ALL_FILES_HPP})
 
-set_property(TARGET "${SM_EXE_NAME}" PROPERTY CXX_STANDARD 17)
-set_property(TARGET "${SM_EXE_NAME}" PROPERTY CXX_STANDARD_REQUIRED ON)
-set_property(TARGET "${SM_EXE_NAME}" PROPERTY CXX_EXTENSIONS ON)
+add_executable("${SM_EXE_NAME}" ${SM_EXECUTABLE_OPTIONS}
+               ${SM_ENTRYPOINT_SRC}
+               ${SM_WINDOWS_RESOURCE_SRC})
+
+target_link_libraries("${SM_EXE_NAME}" PRIVATE itgmania_core)
 
 set_target_properties("${SM_EXE_NAME}"
                       PROPERTIES OUTPUT_NAME "${SM_NAME_RELEASE}"
@@ -84,17 +102,11 @@ set_target_properties("${SM_EXE_NAME}"
                                  MINSIZEREL_OUTPUT_NAME "${SM_NAME_MINSIZEREL}"
                                  RELWITHDEBINFO_OUTPUT_NAME "${SM_NAME_RELWITHDEBINFO}")
 
-if(WITH_LTO)
-  include(CheckIPOSupported)
-  check_ipo_supported()
-  set_property(TARGET "${SM_EXE_NAME}" PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
-endif()
-
 if(WITH_PORTABLE_TOMCRYPT)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE LTC_NO_ASM)
+  target_compile_definitions(itgmania_core PUBLIC LTC_NO_ASM)
 endif()
 if(WITH_NO_ROLC_TOMCRYPT)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE LTC_NO_ROLC)
+  target_compile_definitions(itgmania_core PUBLIC LTC_NO_ROLC)
 endif()
 
 if(CMAKE_GENERATOR STREQUAL "Xcode")
@@ -102,10 +114,10 @@ if(CMAKE_GENERATOR STREQUAL "Xcode")
 endif()
 
 # Compilation flags per project here.
-target_compile_definitions("${SM_EXE_NAME}" PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_compile_definitions("${SM_EXE_NAME}" PRIVATE $<$<CONFIG:Release>:RELEASE>)
-target_compile_definitions("${SM_EXE_NAME}" PRIVATE $<$<CONFIG:MinSizeRel>:MINSIZEREL>)
-target_compile_definitions("${SM_EXE_NAME}" PRIVATE
+target_compile_definitions(itgmania_core PUBLIC $<$<CONFIG:Debug>:DEBUG>)
+target_compile_definitions(itgmania_core PUBLIC $<$<CONFIG:Release>:RELEASE>)
+target_compile_definitions(itgmania_core PUBLIC $<$<CONFIG:MinSizeRel>:MINSIZEREL>)
+target_compile_definitions(itgmania_core PUBLIC
                            $<$<CONFIG:RelWithDebInfo>:RELWITHDEBINFO>)
 
 # For Apple Clang, CMAKE_<LANG>_COMPILER_ID will be set to AppleClang instead of Clang.
@@ -113,7 +125,7 @@ if (POLICY CMP0025)
   cmake_policy(SET CMP0025 NEW)
 endif()
 
-target_compile_options("${SM_EXE_NAME}" PRIVATE
+target_compile_options(itgmania_core PUBLIC
   $<$<CXX_COMPILER_ID:GNU>:
   -Wall -Wextra -Wno-unused -Wno-unused-parameter -Wno-unknown-pragmas -Werror=type-limits>
   $<$<CXX_COMPILER_ID:Clang>:
@@ -124,17 +136,17 @@ target_compile_options("${SM_EXE_NAME}" PRIVATE
     /W4 /wd4100 /wd4189 /wd4201 /wd4244 /wd4267 /wd4702>
 )
 
-set(SM_COMPILE_FLAGS "")
+set(SM_EXTRA_COMPILE_OPTIONS "")
 
 if(WITH_SSE2)
   if(MSVC)
     if(SM_WIN32_ARCH MATCHES "x86")
-      set(SM_COMPILE_FLAGS "${SM_COMPILE_FLAGS} /arch:SSE2")
+      list(APPEND SM_EXTRA_COMPILE_OPTIONS /arch:SSE2)
     endif()
   elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86")
-    set(SM_COMPILE_FLAGS "${SM_COMPILE_FLAGS} -msse2")
+    list(APPEND SM_EXTRA_COMPILE_OPTIONS -msse2)
   elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-    set(SM_COMPILE_FLAGS "${SM_COMPILE_FLAGS} -mtune=cortex-a72")
+    list(APPEND SM_EXTRA_COMPILE_OPTIONS -mtune=cortex-a72)
   else()
     message("Unrecognized host processor type")
   endif()
@@ -142,11 +154,10 @@ endif()
 
 if(MSVC)
   # TODO: Find a way to do this cleanly for non MSVC users.
-  set(SM_COMPILE_FLAGS "${SM_COMPILE_FLAGS} /MP /permissive- /utf-8")
+  list(APPEND SM_EXTRA_COMPILE_OPTIONS /MP /permissive- /utf-8)
 endif()
 
-set_target_properties("${SM_EXE_NAME}"
-                      PROPERTIES COMPILE_FLAGS "${SM_COMPILE_FLAGS}")
+target_compile_options(itgmania_core PUBLIC ${SM_EXTRA_COMPILE_OPTIONS})
 
 set_target_properties("${SM_EXE_NAME}"
                       PROPERTIES OUTPUT_NAME_DEBUG "${SM_NAME_DEBUG}"
@@ -154,13 +165,25 @@ set_target_properties("${SM_EXE_NAME}"
                                  OUTPUT_NAME_RELWITHDEBINFO "${SM_NAME_RELWITHDEBINFO}")
 
 if(WIN32)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE WINDOWS)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE _WINDOWS) # TODO: Remove this potential duplicate.
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE _CRT_SECURE_NO_WARNINGS)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE _WINSOCK_DEPRECATED_NO_WARNINGS)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE NOMINMAX)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE WIN32_LEAN_AND_MEAN)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE VC_EXTRALEAN)
+  target_compile_definitions(itgmania_core PUBLIC WINDOWS)
+  target_compile_definitions(itgmania_core PUBLIC _WINDOWS) # TODO: Remove this potential duplicate.
+  target_compile_definitions(itgmania_core PUBLIC _CRT_SECURE_NO_WARNINGS)
+  target_compile_definitions(itgmania_core PUBLIC _WINSOCK_DEPRECATED_NO_WARNINGS)
+  target_compile_definitions(itgmania_core PUBLIC NOMINMAX)
+  target_compile_definitions(itgmania_core PUBLIC WIN32_LEAN_AND_MEAN)
+  target_compile_definitions(itgmania_core PUBLIC VC_EXTRALEAN)
+
+  target_link_directories(itgmania_core PUBLIC
+    "${SM_EXTERN_DIR}/ffmpeg-w32/${SM_WIN32_ARCH}")
+  target_link_options(itgmania_core PUBLIC
+    "/LIBPATH:\"$(WindowsSdkDir)Lib\\um\\${SM_WIN32_ARCH}\""
+    "/ERRORREPORT:SEND"
+    "/SAFESEH:NO"
+    "/NOLOGO"
+    "/NODEFAULTLIB:wininet.lib"
+    "/NODEFAULTLIB:msimg32.lib"
+    "/NODEFAULTLIB:libci.lib"
+    "$<$<CONFIG:Debug>:/NODEFAULTLIB:msvcrt.lib>")
 
   set_target_properties("${SM_EXE_NAME}"
                         PROPERTIES RUNTIME_OUTPUT_DIRECTORY
@@ -185,19 +208,18 @@ if(WIN32)
       COMMENT "Generating file to allow for easier stack traces.")
   endif()
 elseif(APPLE)
-  # TODO should we set CRASH_HANDLER and other things like LINUX does below? Why is that logic specfic to LINUX?
   # Use generic Unix backtrace for all Apple architectures
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE BACKTRACE_METHOD_GENERIC_UNIX)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE BACKTRACE_METHOD_TEXT="generic unix backtrace")
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE BACKTRACE_LOOKUP_METHOD_TEXT="dladdr")
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE BACKTRACE_LOOKUP_METHOD_DLADDR)
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE MACOSX)
+  target_compile_definitions(itgmania_core PUBLIC BACKTRACE_METHOD_GENERIC_UNIX)
+  target_compile_definitions(itgmania_core PUBLIC BACKTRACE_METHOD_TEXT="generic unix backtrace")
+  target_compile_definitions(itgmania_core PUBLIC BACKTRACE_LOOKUP_METHOD_TEXT="dladdr")
+  target_compile_definitions(itgmania_core PUBLIC BACKTRACE_LOOKUP_METHOD_DLADDR)
+  target_compile_definitions(itgmania_core PUBLIC MACOSX)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE CPU_X86_64)
+    target_compile_definitions(itgmania_core PUBLIC CPU_X86_64)
   elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86" OR CMAKE_SYSTEM_PROCESSOR MATCHES "i686")
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE CPU_X86)
+    target_compile_definitions(itgmania_core PUBLIC CPU_X86)
   elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64" OR CMAKE_SYSTEM_PROCESSOR MATCHES "arm64")
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE CPU_AARCH64)
+    target_compile_definitions(itgmania_core PUBLIC CPU_AARCH64)
   endif()
   set_target_properties(
     "${SM_EXE_NAME}"
@@ -225,32 +247,89 @@ elseif(APPLE)
     "${SM_ROOT_DIR}/Data"
     "${SM_ROOT_DIR}/NoteSkins"
     "${SM_ROOT_DIR}/Scripts"
-    "${SM_ROOT_DIR}/Songs"
     "${SM_ROOT_DIR}/Themes"
   )
 
-  target_sources("${SM_EXE_NAME}" PUBLIC ${APPLE_BUNDLE_RESOURCES})
-  set_source_files_properties(${APPLE_BUNDLE_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  target_compile_definitions(itgmania_core PUBLIC _XOPEN_SOURCE)
 
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE _XOPEN_SOURCE)
+  if(NOT WITH_MACOS_PORTABLE_APP)
+    set(_SM_BUNDLE_RESOURCES_DIR "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources")
 
-  if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(SM_APP_RELEASE_NAME "${SM_NAME_DEBUG}")
-  elseif(CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
-    set(SM_APP_RELEASE_NAME "${SM_NAME_MINSIZEREL}")
-  elseif(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-    set(SM_APP_RELEASE_NAME "${SM_NAME_RELWITHDEBINFO}")
+    # Xcode understands bundle resource directories directly. Other generators
+    # (for example Unix Makefiles) end up emitting non-recursive copy commands.
+    if(CMAKE_GENERATOR STREQUAL "Xcode")
+      target_sources("${SM_EXE_NAME}" PUBLIC ${APPLE_BUNDLE_RESOURCES})
+      set_source_files_properties(${APPLE_BUNDLE_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    else()
+      # Enumerate resource files at configure time for ninja dependency tracking.
+      # CONFIGURE_DEPENDS causes cmake to re-run when files are added or removed,
+      # keeping the dependency list current so new files are picked up automatically.
+      set(_SM_ALL_RESOURCE_FILES "")
+      foreach(RESOURCE_DIR IN LISTS APPLE_BUNDLE_RESOURCES)
+        file(GLOB_RECURSE _dir_files CONFIGURE_DEPENDS "${RESOURCE_DIR}/*")
+        list(APPEND _SM_ALL_RESOURCE_FILES ${_dir_files})
+      endforeach()
+
+      set(_SM_COPY_CMDS
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_SM_BUNDLE_RESOURCES_DIR}")
+      foreach(RESOURCE_DIR IN LISTS APPLE_BUNDLE_RESOURCES)
+        get_filename_component(RESOURCE_NAME "${RESOURCE_DIR}" NAME)
+        list(APPEND _SM_COPY_CMDS
+          COMMAND ${CMAKE_COMMAND} -E remove_directory
+            "${_SM_BUNDLE_RESOURCES_DIR}/${RESOURCE_NAME}"
+          COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${RESOURCE_DIR}"
+            "${_SM_BUNDLE_RESOURCES_DIR}/${RESOURCE_NAME}")
+      endforeach()
+
+      # This target ensures we only copy files when they're out of date compared
+      # to the stamp file.
+      set(_SM_RESOURCES_STAMP "${CMAKE_CURRENT_BINARY_DIR}/resources-synced.stamp")
+      add_custom_command(
+        OUTPUT "${_SM_RESOURCES_STAMP}"
+        ${_SM_COPY_CMDS}
+        COMMAND ${CMAKE_COMMAND} -E touch "${_SM_RESOURCES_STAMP}"
+        DEPENDS ${_SM_ALL_RESOURCE_FILES}
+        COMMENT "Syncing changed resources to bundle"
+      )
+      add_custom_target(sync-resources ALL DEPENDS "${_SM_RESOURCES_STAMP}")
+      add_dependencies("${SM_EXE_NAME}" sync-resources)
+    endif()
+
+    # Always wipe and recreate an empty Songs folder so stale songs from a prior
+    # WITH_CLUB_FANTASTIC build don't persist in the bundle.
+    add_custom_command(TARGET "${SM_EXE_NAME}" POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${_SM_BUNDLE_RESOURCES_DIR}"
+      COMMAND ${CMAKE_COMMAND} -E remove_directory "${_SM_BUNDLE_RESOURCES_DIR}/Songs"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${_SM_BUNDLE_RESOURCES_DIR}/Songs"
+      COMMAND ${CMAKE_COMMAND} -E copy "${SM_XCODE_DIR}/logo.icns" "${_SM_BUNDLE_RESOURCES_DIR}/")
   else()
-    set(SM_APP_RELEASE_NAME "${SM_NAME_RELEASE}")
-  endif()
+    message(STATUS "WITH_MACOS_PORTABLE_APP is ON: creating empty .app Resources directories and bundling only the icon")
 
-  # Add the ability to copy the resource file.
-  add_custom_command(TARGET "${SM_EXE_NAME}" POST_BUILD
-                     COMMAND ${CMAKE_COMMAND} -E make_directory
-                             "$<TARGET_FILE_DIR:ITGmania>/../Resources"
-                     COMMAND ${CMAKE_COMMAND} -E copy
-                             "${SM_XCODE_DIR}/logo.icns"
-                             "$<TARGET_FILE_DIR:ITGmania>/../Resources/")
+    add_custom_command(TARGET "${SM_EXE_NAME}" POST_BUILD
+           COMMAND ${CMAKE_COMMAND} -E make_directory
+             "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources")
+
+    foreach(RESOURCE_DIR IN LISTS APPLE_BUNDLE_RESOURCES)
+      get_filename_component(RESOURCE_NAME "${RESOURCE_DIR}" NAME)
+      add_custom_command(TARGET "${SM_EXE_NAME}" POST_BUILD
+                 COMMAND ${CMAKE_COMMAND} -E remove_directory
+               "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources/${RESOURCE_NAME}"
+             COMMAND ${CMAKE_COMMAND} -E make_directory
+               "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources/${RESOURCE_NAME}")
+    endforeach()
+
+    add_custom_command(TARGET "${SM_EXE_NAME}" POST_BUILD
+                       COMMAND ${CMAKE_COMMAND} -E remove_directory
+                               "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources/Songs"
+                       COMMAND ${CMAKE_COMMAND} -E make_directory
+                               "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources/Songs")
+
+    add_custom_command(TARGET "${SM_EXE_NAME}" POST_BUILD
+           COMMAND ${CMAKE_COMMAND} -E copy
+             "${SM_XCODE_DIR}/logo.icns"
+             "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources/")
+  endif()
 else() # Linux
   set_target_properties("${SM_EXE_NAME}"
                         PROPERTIES RUNTIME_OUTPUT_DIRECTORY
@@ -265,81 +344,75 @@ else() # Linux
                                    "${SM_ROOT_DIR}")
 
   if(${WITH_CRASH_HANDLER})
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE CRASH_HANDLER)
     if(LINUX)
       # used only in the ArchHooks_Unix.cpp file
       if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86" OR CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
-        target_compile_definitions("${SM_EXE_NAME}" PRIVATE BACKTRACE_METHOD_X86_LINUX)
-        target_compile_definitions("${SM_EXE_NAME}" PRIVATE
+        target_compile_definitions(itgmania_core PUBLIC BACKTRACE_METHOD_X86_LINUX)
+        target_compile_definitions(itgmania_core PUBLIC
                                    BACKTRACE_METHOD_TEXT="x86 custom backtrace")
       elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-        target_compile_definitions("${SM_EXE_NAME}" PRIVATE BACKTRACE_METHOD_GENERIC_UNIX)
-        target_compile_definitions("${SM_EXE_NAME}" PRIVATE
+        target_compile_definitions(itgmania_core PUBLIC BACKTRACE_METHOD_GENERIC_UNIX)
+        target_compile_definitions(itgmania_core PUBLIC
                                    BACKTRACE_METHOD_TEXT="generic unix backtrace")
       else()
-        target_compile_definitions("${SM_EXE_NAME}" PRIVATE
+        target_compile_definitions(itgmania_core PUBLIC
                                    BACKTRACE_METHOD_TEXT="no backtrace")
       endif()
-      target_compile_definitions("${SM_EXE_NAME}" PRIVATE
+      target_compile_definitions(itgmania_core PUBLIC
                                  BACKTRACE_LOOKUP_METHOD_TEXT="dladdr")
-      target_compile_definitions("${SM_EXE_NAME}" PRIVATE
+      target_compile_definitions(itgmania_core PUBLIC
                                  BACKTRACE_LOOKUP_METHOD_DLADDR)
     endif()
   endif()
   if(${HAS_PTHREAD})
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE HAVE_LIBPTHREAD)
+    target_compile_definitions(itgmania_core PUBLIC HAVE_LIBPTHREAD)
 
     message("Host processor is ${CMAKE_SYSTEM_PROCESSOR}")
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
       message("Host processor is 64bit X86")
-      target_compile_definitions("${SM_EXE_NAME}" PRIVATE CPU_X86_64)
+      target_compile_definitions(itgmania_core PUBLIC CPU_X86_64)
     elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86"
            OR CMAKE_SYSTEM_PROCESSOR MATCHES "i686")
       message("Host processor is 32bit X86")
-      target_compile_definitions("${SM_EXE_NAME}" PRIVATE CPU_X86)
+      target_compile_definitions(itgmania_core PUBLIC CPU_X86)
     elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
       message("Host processor is 64bit ARM")
-      target_compile_definitions("${SM_EXE_NAME}" PRIVATE CPU_AARCH64)
+      target_compile_definitions(itgmania_core PUBLIC CPU_AARCH64)
     else()
       message("Unrecognized host processor type")
     endif()
   endif()
-  if(${HAS_XRANDR})
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE HAVE_XRANDR)
-  endif()
-  if(${HAS_LIBXTST})
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE HAVE_LIBXTST)
-  endif()
   if(${HAS_XINERAMA})
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE HAVE_XINERAMA)
+    target_compile_definitions(itgmania_core PUBLIC HAVE_XINERAMA)
   endif()
 
   if(BSD)
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE BSD)
+    target_compile_definitions(itgmania_core PUBLIC BSD)
   endif()
 
   if(GTK3_FOUND)
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE HAVE_GTK)
+    target_compile_definitions(itgmania_core PUBLIC HAVE_GTK)
   endif()
 
-  target_compile_definitions("${SM_EXE_NAME}" PRIVATE UNIX)
+  target_compile_definitions(itgmania_core PUBLIC UNIX)
   if("${CMAKE_SYSTEM}" MATCHES "Linux")
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE LINUX)
+    target_compile_definitions(itgmania_core PUBLIC LINUX)
   endif()
 endif()
 
+set_property(TARGET itgmania_core PROPERTY FOLDER "Internal Libraries")
 set_property(TARGET "${SM_EXE_NAME}" PROPERTY FOLDER "Internal Libraries")
 
-list(APPEND SMDATA_LINK_LIB "lua-5.1" "miniz")
+list(APPEND SMDATA_LINK_LIB "lua-5.1" "miniz" "aubio")
 
 list(APPEND SMDATA_LINK_LIB "mad"
                             "pcre"
                             "glew"
                             "tomcrypt"
                             "tommath"
-                            "libjpeg-turbo"
+                            "stb_image"
+                            "stb_image_write"
                             "zlib"
-                            "png"
                             "jsoncpp"
                             "vorbisfile"
                             "vorbis"
@@ -360,19 +433,8 @@ if(WIN32)
               "setupapi.lib"
               "hid.lib")
 
-  sm_add_link_flag("${SM_EXE_NAME}" "/LIBPATH:\"${SM_EXTERN_DIR}/ffmpeg-w32/${SM_WIN32_ARCH}\"")
-  sm_add_link_flag("${SM_EXE_NAME}"
-                   "/LIBPATH:\"$(WindowsSdkDir)Lib\\um\\${SM_WIN32_ARCH}\"")
-  sm_add_link_flag("${SM_EXE_NAME}" "/ERRORREPORT:SEND")
   sm_add_link_flag("${SM_EXE_NAME}" "/MAPINFO:EXPORTS")
-  sm_add_link_flag("${SM_EXE_NAME}" "/SAFESEH:NO")
-  sm_add_link_flag("${SM_EXE_NAME}" "/NOLOGO")
   sm_add_link_flag("${SM_EXE_NAME}" "/MAP")
-  sm_add_link_flag("${SM_EXE_NAME}" "/NODEFAULTLIB:wininet.lib")
-  sm_add_link_flag("${SM_EXE_NAME}" "/NODEFAULTLIB:msimg32.lib")
-  sm_add_link_flag("${SM_EXE_NAME}" "/NODEFAULTLIB:libci.lib")
-  set_target_properties("${SM_EXE_NAME}"
-                        PROPERTIES LINK_FLAGS_DEBUG "/NODEFAULTLIB:msvcrt.lib")
   set_target_properties("${SM_EXE_NAME}"
                         PROPERTIES LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS")
   set_target_properties("${SM_EXE_NAME}"
@@ -392,7 +454,6 @@ elseif(APPLE)
               ${MAC_FRAME_COREAUDIO}
               ${MAC_FRAME_CORESERVICES}
               ${MAC_FRAME_SYSTEM}
-              "${ICONV_LIBRARIES}"
               "${SM_FFMPEG_LIB}/libavformat.a"
               "${SM_FFMPEG_LIB}/libavcodec.a"
               "${SM_FFMPEG_LIB}/libswscale.a"
@@ -412,10 +473,6 @@ else() # Unix / Linux TODO: Remember to find and locate the zip archive files.
                               ${CMAKE_DL_LIBS}
                               "${OPENGL_LIBRARY}")
 
-  if(GTK3_FOUND)
-    list(APPEND SMDATA_LINK_LIB "${GTK3_LIBRARIES}")
-  endif()
-
   list(APPEND SMDATA_LINK_LIB "${CMAKE_THREAD_LIBS_INIT}")
 
   if(HAS_ALSA)
@@ -426,22 +483,13 @@ else() # Unix / Linux TODO: Remember to find and locate the zip archive files.
     list(APPEND SMDATA_LINK_LIB ${JACK_LIBRARIES})
   endif()
 
-  if(HAS_OSS)
-    # No mention of OSS libraries.
-    target_compile_definitions("${SM_EXE_NAME}" PRIVATE "HAVE_OSS_VERSION=1")
-  endif()
-
   if(HAS_PULSE)
     list(APPEND SMDATA_LINK_LIB ${PULSEAUDIO_LIBRARY})
   endif()
 
-  if(X11_FOUND)
-    list(APPEND SMDATA_LINK_LIB ${X11_LIBRARIES})
-  endif()
+  list(APPEND SMDATA_LINK_LIB ${X11_LIBRARIES})
 
-  if(LIBXTST_FOUND)
-    list(APPEND SMDATA_LINK_LIB ${LIBXTST_LIBRARY})
-  endif()
+  list(APPEND SMDATA_LINK_LIB ${DBUS_LIBRARIES})
 
   list(APPEND SMDATA_LINK_LIB ${LIBUSB_LIBRARY})
 
@@ -450,7 +498,7 @@ else() # Unix / Linux TODO: Remember to find and locate the zip archive files.
   list(REMOVE_DUPLICATES SMDATA_LINK_LIB)
 endif()
 
-target_link_libraries("${SM_EXE_NAME}" ${SMDATA_LINK_LIB})
+target_link_libraries(itgmania_core PUBLIC ${SMDATA_LINK_LIB})
 
 list(APPEND SM_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
             "${SM_GENERATED_SRC_DIR}")
@@ -458,24 +506,26 @@ list(APPEND SM_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
 if(APPLE)
   list(APPEND SM_INCLUDE_DIRS "archutils/Unix")
 
-  add_dependencies("${SM_EXE_NAME}" "ffmpeg")
+  add_dependencies(itgmania_core ffmpeg)
   list(APPEND SM_INCLUDE_DIRS "${SM_FFMPEG_INCLUDE}")
 else()
   if(MSVC)
     list(APPEND SM_INCLUDE_DIRS "${SM_EXTERN_DIR}/ffmpeg-w32/include")
   else()
-    add_dependencies("${SM_EXE_NAME}" "ffmpeg")
+    add_dependencies(itgmania_core ffmpeg)
     list(APPEND SM_INCLUDE_DIRS "${SM_FFMPEG_INCLUDE}")
 
-    if(X11_FOUND)
-      list(APPEND SM_INCLUDE_DIRS "${X11_INCLUDE_DIR}")
-    endif()
+    list(APPEND SM_INCLUDE_DIRS "${X11_INCLUDE_DIR}")
+
+    list(APPEND SM_INCLUDE_DIRS "${DBUS_INCLUDE_DIRS}")
 
     list(APPEND SM_INCLUDE_DIRS "${LIBUSB_INCLUDE_DIR}")
   endif()
 endif()
 
-target_include_directories("${SM_EXE_NAME}" PUBLIC ${SM_INCLUDE_DIRS})
+target_include_directories(itgmania_core PUBLIC ${SM_INCLUDE_DIRS})
+
+sm_copy_runtime_libraries("${SM_EXE_NAME}")
 
 if(WIN32)
   set(SM_INSTALL_DESTINATION ".")
@@ -488,22 +538,16 @@ endif()
 if(WIN32)
   set(SM_FULL_INSTALLATION_PATH_LIST "${SM_INSTALL_DESTINATION}" "Program")
   list(JOIN SM_FULL_INSTALLATION_PATH_LIST "/" SM_FULL_INSTALLATION_PATH)
-  # Hardcoding the values for now since the foreach loop is not working as
-  # intended.
   install(TARGETS "${SM_EXE_NAME}" DESTINATION "${SM_FULL_INSTALLATION_PATH}")
   if(WITH_FULL_RELEASE OR WITH_TEXTURE_GENERATOR)
     install(FILES "${SM_PROGRAM_DIR}/Texture Font Generator.exe"
             DESTINATION "${SM_FULL_INSTALLATION_PATH}")
   endif()
-  install(FILES "${SM_PROGRAM_DIR}/avcodec-59.dll"
-          DESTINATION "${SM_FULL_INSTALLATION_PATH}")
-  install(FILES "${SM_PROGRAM_DIR}/avformat-59.dll"
-          DESTINATION "${SM_FULL_INSTALLATION_PATH}")
-  install(FILES "${SM_PROGRAM_DIR}/avutil-57.dll"
-          DESTINATION "${SM_FULL_INSTALLATION_PATH}")
+  foreach(_ffmpeg_dll IN LISTS SM_FFMPEG_WIN32_DLLS)
+    install(FILES "${SM_PROGRAM_DIR}/${_ffmpeg_dll}"
+            DESTINATION "${SM_FULL_INSTALLATION_PATH}")
+  endforeach()
   install(FILES "${SM_PROGRAM_DIR}/parallel_lights_io.dll"
-          DESTINATION "${SM_FULL_INSTALLATION_PATH}")
-  install(FILES "${SM_PROGRAM_DIR}/swscale-6.dll"
           DESTINATION "${SM_FULL_INSTALLATION_PATH}")
   install(FILES "${SM_PROGRAM_DIR}/ITGmania.vdi"
           DESTINATION "${SM_FULL_INSTALLATION_PATH}")
@@ -546,8 +590,42 @@ if(WITH_CLUB_FANTASTIC)
   FetchContent_MakeAvailable(ClubFantastic)
   FetchContent_GetProperties(ClubFantastic SOURCE_DIR CLUB_FANTASTIC_DIR)
 
-  install(DIRECTORY "${CLUB_FANTASTIC_DIR}/Club Fantastic Season 1"
-          DESTINATION "${SM_INSTALL_DESTINATION}/Songs")
-  install(DIRECTORY "${CLUB_FANTASTIC_DIR}/Club Fantastic Season 2"
-          DESTINATION "${SM_INSTALL_DESTINATION}/Songs")
+  if(APPLE)
+    # Bundle songs inside the .app so the DMG is self-contained
+    install(DIRECTORY "${CLUB_FANTASTIC_DIR}/Club Fantastic Season 1"
+            DESTINATION "${SM_EXE_NAME}.app/Contents/Resources/Songs")
+    install(DIRECTORY "${CLUB_FANTASTIC_DIR}/Club Fantastic Season 2"
+            DESTINATION "${SM_EXE_NAME}.app/Contents/Resources/Songs")
+
+    # Also copy into the live bundle produced by builds
+    add_custom_command(TARGET "${SM_EXE_NAME}" POST_BUILD
+                       COMMAND ${CMAKE_COMMAND} -E copy_directory
+                               "${CLUB_FANTASTIC_DIR}/Club Fantastic Season 1"
+                               "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources/Songs/Club Fantastic Season 1"
+                       COMMAND ${CMAKE_COMMAND} -E copy_directory
+                               "${CLUB_FANTASTIC_DIR}/Club Fantastic Season 2"
+                               "$<TARGET_FILE_DIR:${SM_EXE_NAME}>/../Resources/Songs/Club Fantastic Season 2")
+  else()
+    install(DIRECTORY "${CLUB_FANTASTIC_DIR}/Club Fantastic Season 1"
+            DESTINATION "${SM_INSTALL_DESTINATION}/Songs")
+    install(DIRECTORY "${CLUB_FANTASTIC_DIR}/Club Fantastic Season 2"
+            DESTINATION "${SM_INSTALL_DESTINATION}/Songs")
+  endif()
 endif()
+
+add_executable(itgmania_unit_tests
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_main.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_msd.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ragefile.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_song_cache_binary.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_timing_data.cpp")
+
+target_link_libraries(itgmania_unit_tests
+  PRIVATE itgmania_core GTest::gtest)
+
+sm_copy_runtime_libraries(itgmania_unit_tests)
+
+add_custom_target(run-tests
+  COMMAND $<TARGET_FILE:itgmania_unit_tests>
+  DEPENDS itgmania_unit_tests
+  USES_TERMINAL)

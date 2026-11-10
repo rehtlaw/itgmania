@@ -19,15 +19,14 @@ http://en.wikipedia.org/wiki/INI_file
 
 IniFile::IniFile() : XNode("IniFile") {}
 
-bool IniFile::ReadFile(const std::string& sPath) {
-  m_sPath = sPath;
-  CHECKPOINT_M(ssprintf("Reading '%s'", m_sPath.c_str()));
+bool IniFile::ReadFile(const std::string& path) {
+  path_ = path;
+  CHECKPOINT_M(ssprintf("Reading '%s'", path_.c_str()));
 
   RageFile f;
-  if (!f.Open(m_sPath)) {
-    LOG->Trace(
-        "Reading '%s' failed: %s", m_sPath.c_str(), f.GetError().c_str());
-    m_sError = f.GetError();
+  if (!f.Open(path_)) {
+    LOG->Trace("Reading '%s' failed: %s", path_.c_str(), f.GetError().c_str());
+    error_ = f.GetError();
     return 0;
   }
 
@@ -45,10 +44,10 @@ bool IniFile::ReadFile(RageFileBasic& f) {
       std::string s;
       switch (f.GetLine(s)) {
         case -1:
-          m_sError = f.GetError();
+          error_ = f.GetError();
           LOG->Warn(
-              "Error reading line in file '%s': %s", m_sPath.c_str(),
-              m_sError.c_str());
+              "Error reading line in file '%s': %s", path_.c_str(),
+              error_.c_str());
           return false;
         case 0:
           return true;  // eof
@@ -94,9 +93,9 @@ bool IniFile::ReadFile(RageFileBasic& f) {
           break;
         }
         // New value.
-        size_t iEqualIndex = line.find("=");
-        if (iEqualIndex != std::string::npos) {
-          std::string valuename = Left(line, (int)iEqualIndex);
+        size_t equal_index = line.find("=");
+        if (equal_index != std::string::npos) {
+          std::string valuename = Left(line, (int)equal_index);
           std::string value = Right(line, line.size() - valuename.size() - 1);
           Trim(valuename);
           if (!valuename.empty()) {
@@ -104,7 +103,7 @@ bool IniFile::ReadFile(RageFileBasic& f) {
           }
         } else {
           LOG->Warn(
-              "No '=' found in line of file '%s': %s", m_sPath.c_str(),
+              "No '=' found in line of file '%s': %s", path_.c_str(),
               line.c_str());
         }
 
@@ -113,81 +112,63 @@ bool IniFile::ReadFile(RageFileBasic& f) {
   }
 }
 
-bool IniFile::WriteFile(const std::string& sPath) const {
+bool IniFile::WriteFile(const std::string& path) const {
   RageFile f;
-  if (!f.Open(sPath, RageFile::WRITE)) {
-    LOG->Warn("Writing '%s' failed: %s", sPath.c_str(), f.GetError().c_str());
-    m_sError = f.GetError();
+  if (!f.Open(path, RageFile::WRITE)) {
+    LOG->Warn("Writing '%s' failed: %s", path.c_str(), f.GetError().c_str());
+    error_ = f.GetError();
     return false;
   }
 
-  bool bSuccess = IniFile::WriteFile(f);
-  int iFlush = f.Flush();
-  bSuccess &= (iFlush != -1);
-  return bSuccess;
+  bool success = IniFile::WriteFile(f);
+  int flush = f.Flush();
+  success &= (flush != -1);
+  return success;
 }
 
 bool IniFile::WriteFile(RageFileBasic& f) const {
-  FOREACH_CONST_Child(this, pKey) {
-    if (f.PutLine(ssprintf("[%s]", pKey->GetName().c_str())) == -1) {
-      m_sError = f.GetError();
+  FOREACH_CONST_Child(this, key) {
+    if (f.PutLine(ssprintf("[%s]", key->GetName().c_str())) == -1) {
+      error_ = f.GetError();
       LOG->Warn(
-          "Error when writing key to file '%s': %s", m_sPath.c_str(),
-          m_sError.c_str());
+          "Error when writing key to file '%s': %s", path_.c_str(),
+          error_.c_str());
       return false;
     }
 
-    FOREACH_CONST_Attr(pKey, pAttr) {
-      const std::string& sName = pAttr->first;
-      const std::string& sValue = pAttr->second->GetValue<std::string>();
+    FOREACH_CONST_Attr(key, attr) {
+      const std::string& name = attr->first;
+      const std::string& value = attr->second->GetValue<std::string>();
 
       // TODO: Are there escape rules for these?
       // take a cue from how multi-line Lua functions are parsed
-      DEBUG_ASSERT(sName.find('\n') == sName.npos);
-      DEBUG_ASSERT(sName.find('=') == sName.npos);
+      DEBUG_ASSERT(name.find('\n') == name.npos);
+      DEBUG_ASSERT(name.find('=') == name.npos);
 
-      if (f.PutLine(ssprintf("%s=%s", sName.c_str(), sValue.c_str())) == -1) {
-        m_sError = f.GetError();
-        LOG->Warn("Error when writing attribute: %s", m_sError.c_str());
+      if (f.PutLine(ssprintf("%s=%s", name.c_str(), value.c_str())) == -1) {
+        error_ = f.GetError();
+        LOG->Warn("Error when writing attribute: %s", error_.c_str());
         return false;
       }
     }
 
     if (f.PutLine("") == -1) {
-      m_sError = f.GetError();
-      LOG->Warn("Error when writing newline: %s", m_sError.c_str());
+      error_ = f.GetError();
+      LOG->Warn("Error when writing newline: %s", error_.c_str());
       return false;
     }
   }
   return true;
 }
 
-bool IniFile::DeleteValue(
-    const std::string& keyname, const std::string& valuename) {
-  XNode* pNode = GetChild(keyname);
-  if (pNode == nullptr) {
-    LOG->Warn(
-        "Key '%s' not found when attempting to delete a value.",
-        keyname.c_str());
-    return false;
-  }
-  bool result = pNode->RemoveAttr(valuename);
-  if (!result) {
-    LOG->Warn(
-        "Value '%s' not found in key '%s'.", valuename.c_str(),
-        keyname.c_str());
-  }
-  return result;
-}
-
 bool IniFile::DeleteKey(const std::string& keyname) {
-  XNode* pNode = GetChild(keyname);
-  if (pNode == nullptr) {
+  XNode* node = GetChild(keyname);
+  if (node == nullptr) {
     LOG->Warn(
         "Key '%s' not found when attempting to delete a key.", keyname.c_str());
     return false;
   }
-  bool result = RemoveChild(pNode);
+  bool result = RemoveChild(node);
   if (!result) {
     LOG->Warn("Error removing key '%s'.", keyname.c_str());
   }
@@ -200,14 +181,14 @@ bool IniFile::RenameKey(const std::string& from, const std::string& to) {
     return false;
   }
 
-  XNode* pNode = GetChild(from);
-  if (pNode == nullptr) {
+  XNode* node = GetChild(from);
+  if (node == nullptr) {
     LOG->Warn("Key '%s' not found.", from.c_str());
     return false;
   }
 
-  pNode->SetName(to);
-  RenameChildInByName(pNode);
+  node->SetName(to);
+  RenameChildInByName(node);
 
   return true;
 }

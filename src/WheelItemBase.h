@@ -12,15 +12,16 @@
 struct WheelItemBaseData;
 /** @brief The different types of Wheel Items. */
 enum WheelItemDataType {
-  WheelItemDataType_Generic,  /**< A generic item on the Wheel. */
-  WheelItemDataType_Section,  /**< A general section on the Wheel. */
-  WheelItemDataType_Song,     /**< A Song on the Wheel. */
-  WheelItemDataType_Roulette, /**< The roulette section on the Wheel. */
-  WheelItemDataType_Random,   /**< The random section on the Wheel. */
-  WheelItemDataType_Portal,   /**< The portal section on the Wheel. */
-  WheelItemDataType_Course,   /**< A Course on the Wheel. */
-  WheelItemDataType_Sort,     /**< A generic sorting item on the Wheel. */
-  WheelItemDataType_Custom,   /**< A custom item on the Wheel. */
+  WheelItemDataType_Generic,       /**< A generic item on the Wheel. */
+  WheelItemDataType_Section,       /**< A general section on the Wheel. */
+  WheelItemDataType_ParentSection, /**< A parent section on the Wheel. */
+  WheelItemDataType_Song,          /**< A Song on the Wheel. */
+  WheelItemDataType_Roulette,      /**< The roulette section on the Wheel. */
+  WheelItemDataType_Random,        /**< The random section on the Wheel. */
+  WheelItemDataType_Portal,        /**< The portal section on the Wheel. */
+  WheelItemDataType_Course,        /**< A Course on the Wheel. */
+  WheelItemDataType_Sort,          /**< A generic sorting item on the Wheel. */
+  WheelItemDataType_Custom,        /**< A custom item on the Wheel. */
   NUM_WheelItemDataType,
   WheelItemDataType_Invalid
 };
@@ -28,54 +29,51 @@ LuaDeclareType(WheelItemDataType);
 
 struct WheelItemBaseData {
   WheelItemBaseData() {}
-  WheelItemBaseData(WheelItemDataType type, std::string sText, RageColor color);
+  WheelItemBaseData(WheelItemDataType type, std::string text, RageColor color);
   virtual ~WheelItemBaseData() {}
-  WheelItemDataType m_Type;
-  std::string m_sText;
-  RageColor m_color;  // either text color or section background color
+  WheelItemDataType type_;
+  std::string text_;
+  RageColor color_;  // either text color or section background color
 };
 /** @brief An item on the wheel. */
 class WheelItemBase : public ActorFrame {
  public:
-  WheelItemBase(std::string sType);
+  WheelItemBase(std::string type);
   WheelItemBase(const WheelItemBase& cpy);
   virtual void DrawPrimitives();
   virtual WheelItemBase* Copy() const { return new WheelItemBase(*this); }
 
-  void Load(std::string sType);
+  void Load(std::string type);
   void DrawGrayBar(Actor& bar);
-  void SetExpanded(bool bExpanded) { m_bExpanded = bExpanded; }
 
   virtual void LoadFromWheelItemData(
-      const WheelItemBaseData* pWID, int iIndex, bool bHasFocus,
-      int iDrawIndex);
+      const WheelItemBaseData* wid, int index, int draw_index);
 
-  RageColor m_colorLocked;
+  RageColor color_locked_;
 
   const std::string GetText() {
-    ASSERT(m_pData != nullptr);
-    return m_pData->m_sText;
+    ASSERT(data_ != nullptr);
+    return data_->text_;
   }
   const RageColor GetColor() {
-    ASSERT(m_pData != nullptr);
-    return m_pData->m_color;
+    ASSERT(data_ != nullptr);
+    return data_->color_;
   }
   WheelItemDataType GetType() {
-    ASSERT(m_pData != nullptr);
-    return m_pData->m_Type;
+    ASSERT(data_ != nullptr);
+    return data_->type_;
   }
-  bool IsLoaded() { return m_pData != nullptr; }
+  bool IsLoaded() { return data_ != nullptr; }
 
   // Lua
   void PushSelf(lua_State* L);
 
  protected:
-  void SetGrayBar(Actor* pBar) { m_pGrayBar = pBar; }
+  void SetGrayBar(Actor* bar) { gray_bar_ = bar; }
 
-  const WheelItemBaseData* m_pData;
-  bool m_bExpanded;  // if TYPE_SECTION whether this section is expanded
+  const WheelItemBaseData* data_;
 
-  Actor* m_pGrayBar;
+  Actor* gray_bar_;
 };
 
 #endif

@@ -13,14 +13,14 @@ class RageSoundReader_Resample_Good;
 
 class RageSoundReader_PitchChange : public RageSoundReader_Filter {
  public:
-  RageSoundReader_PitchChange(RageSoundReader* pSource);
+  RageSoundReader_PitchChange(RageSoundReader* source);
   RageSoundReader_PitchChange(const RageSoundReader_PitchChange& cpy);
 
-  virtual int Read(float* pBuf, int iFrames);
-  virtual bool SetProperty(const std::string& sProperty, float fValue);
+  virtual int Read(float* buf, int frames);
+  virtual bool SetProperty(const std::string& property, float value);
 
-  void SetSpeedRatio(float fRatio) { m_fSpeedRatio = fRatio; }
-  void SetPitchRatio(float fRatio) { m_fPitchRatio = fRatio; }
+  void SetSpeedRatio(float ratio) { speed_ratio_ = ratio; }
+  void SetPitchRatio(float ratio) { pitch_ratio_ = ratio; }
 
   virtual RageSoundReader_PitchChange* Copy() const {
     return new RageSoundReader_PitchChange(*this);
@@ -28,14 +28,13 @@ class RageSoundReader_PitchChange : public RageSoundReader_Filter {
 
  private:
   RageSoundReader_SpeedChange*
-      m_pSpeedChange;  // freed by RageSoundReader_Filter
-  RageSoundReader_Resample_Good*
-      m_pResample;  // freed by RageSoundReader_Filter
+      speed_change_;                         // freed by RageSoundReader_Filter
+  RageSoundReader_Resample_Good* resample_;  // freed by RageSoundReader_Filter
 
-  float m_fSpeedRatio;
-  float m_fPitchRatio;
-  float m_fLastSetSpeedRatio;
-  float m_fLastSetPitchRatio;
+  float speed_ratio_;
+  float pitch_ratio_;
+  float last_set_speed_ratio_;
+  float last_set_pitch_ratio_;
   // Swallow up warnings. If they must be used, define them.
   RageSoundReader_PitchChange& operator=(
       const RageSoundReader_PitchChange& rhs);

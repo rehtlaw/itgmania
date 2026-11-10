@@ -49,12 +49,12 @@ class SongManager {
    * @param onlyAdditions only load songs added after the last
    *        invocation of this function
    */
-  void InitSongsFromDisk(LoadingWindow* ld, bool onlyAdditions);
+  void InitSongsFromDisk(LoadingWindow* ld, bool only_additions);
   void FreeSongs();
   void UnlistSong(Song* song);
   void Cleanup();
 
-  void Invalidate(const Song* pStaleSong);
+  void Invalidate(const Song* stale_song);
 
   void RegenerateNonFixedCourses();
   void SetPreferences();
@@ -62,13 +62,13 @@ class SongManager {
   void LoadEnabledSongsFromPref();
 
   void LoadStepEditsFromProfileDir(
-      const std::string& sProfileDir, ProfileSlot slot);
+      const std::string& profile_dir, ProfileSlot slot);
   void LoadCourseEditsFromProfileDir(
-      const std::string& sProfileDir, ProfileSlot slot);
+      const std::string& profile_dir, ProfileSlot slot);
   int GetNumStepsLoadedFromProfile();
   void FreeAllLoadedFromProfile(ProfileSlot slot = ProfileSlot_Invalid);
 
-  void LoadGroupSymLinks(std::string sDir, std::string sGroupFolder);
+  void LoadGroupSymLinks(std::string dir, std::string group_folder);
 
   /**
    * @brief Initialize all courses from disk
@@ -76,12 +76,12 @@ class SongManager {
    * @param onlyAdditions only load courses added after the last
    *        invocation of this function
    */
-  void InitCoursesFromDisk(LoadingWindow* ld, bool onlyAdditions);
+  void InitCoursesFromDisk(LoadingWindow* ld, bool only_additions);
   void InitAutogenCourses();
   void InitRandomAttacks();
   void FreeCourses();
-  void AddCourse(Course* pCourse);     // transfers ownership of pCourse
-  void DeleteCourse(Course* pCourse);  // transfers ownership of pCourse
+  void AddCourse(Course* course);     // transfers ownership of pCourse
+  void DeleteCourse(Course* course);  // transfers ownership of pCourse
   /** @brief Remove all of the auto generated courses. */
   void DeleteAutogenCourses();
   void InvalidateCachedTrails();
@@ -93,39 +93,39 @@ class SongManager {
    * @param onlyAdditions only load songs and courses added after the
    *        last invocation of this function
    */
-  void InitAll(LoadingWindow* ld, bool onlyAdditions);
-  void Reload(bool bAllowFastLoad, LoadingWindow* ld = nullptr);
+  void InitAll(LoadingWindow* ld, bool only_additions);
+  void Reload(bool allow_fast_load, LoadingWindow* ld = nullptr);
   void LoadAdditions(LoadingWindow* ld = nullptr);
   void PreloadSongImages();
 
   bool IsGroupNeverCached(const std::string& group) const;
 
-  std::string GetSongGroupBannerPath(std::string sSongGroup) const;
-  // std::string GetSongGroupBackgroundPath( std::string sSongGroup ) const;
-  void GetSongGroupNames(std::vector<std::string>& AddTo) const;
-  bool DoesSongGroupExist(std::string sSongGroup) const;
-  bool HasPackIni(const std::string& sSongGroup) const;
-  RageColor GetSongGroupColor(const std::string& sSongGroupName) const;
-  RageColor GetSongColor(const Song* pSong) const;
+  std::string GetSongGroupBannerPath(std::string song_group) const;
+  std::string GetSeriesBannerPath(std::string series_name) const;
+  void GetSongGroupNames(std::vector<std::string>& add_to) const;
+  bool DoesSongGroupExist(std::string song_group) const;
+  RageColor GetSongGroupColor(const std::string& song_group_name) const;
+  RageColor GetSongColor(const Song* song) const;
 
-  std::string GetCourseGroupBannerPath(const std::string& sCourseGroup) const;
+  std::string GetCourseGroupBannerPath(const std::string& course_group) const;
   // std::string GetCourseGroupBackgroundPath( const std::string &sCourseGroup )
   // const;
-  void GetCourseGroupNames(std::vector<std::string>& AddTo) const;
-  bool DoesCourseGroupExist(const std::string& sCourseGroup) const;
-  RageColor GetCourseGroupColor(const std::string& sCourseGroupName) const;
-  RageColor GetCourseColor(const Course* pCourse) const;
+  void GetCourseGroupNames(std::vector<std::string>& add_to) const;
+  bool DoesCourseGroupExist(const std::string& course_group) const;
+  RageColor GetCourseGroupColor(const std::string& course_group_name) const;
+  RageColor GetCourseColor(const Course* course) const;
 
   void ResetGroupColors();
 
-  static std::string ShortenGroupName(std::string sLongGroupName);
+  static std::string ShortenGroupName(std::string long_group_name);
+  static std::string ShortenSeriesName(std::string long_series_name);
 
   // Lookup
   /**
    * @brief Retrieve all of the songs that belong to a particular group.
    * @param sGroupName the name of the group.
    * @return the songs that belong in the group. */
-  const std::vector<Song*>& GetSongs(const std::string& sGroupName) const;
+  const std::vector<Song*>& GetSongs(const std::string& group_name) const;
   /**
    * @brief Retrieve all of the songs in the game.
    * @return all of the songs. */
@@ -136,50 +136,34 @@ class SongManager {
    * Popularity is determined specifically by the number of times
    * a song is chosen.
    * @return all of the popular songs. */
-  const std::vector<Song*>& GetPopularSongs() const { return m_pPopularSongs; }
-
-  /**
-   * @brief Retrieve all of the songs in a group that have at least one
-   * valid step for the current gametype.
-   * @param sGroupName the name of the group.
-   * @return the songs within the group that have at least one valid Step. */
-  const std::vector<Song*>& GetSongsOfCurrentGame(
-      const std::string& sGroupName) const;
-  /**
-   * @brief Retrieve all of the songs in the game that have at least one
-   * valid step for the current gametype.
-   * @return the songs within the game that have at least one valid Step. */
-  const std::vector<Song*>& GetAllSongsOfCurrentGame() const;
+  const std::vector<Song*>& GetPopularSongs() const { return popular_songs_; }
 
   std::map<int, std::vector<Song*>> GetMeterToSongsMap() const {
-    return m_mapSongsByDifficulty;
+    return map_songs_by_difficulty_;
   }
-  void GetPreferredSortSongs(std::vector<Song*>& AddTo) const;
+  void GetPreferredSortSongs(std::vector<Song*>& add_to) const;
   std::map<std::string, std::vector<Song*>> GetPreferredSortSongsMap() const {
-    return m_mapPreferredSectionToSongs;
+    return map_preferred_section_to_songs_;
   };
-  std::string SongToPreferredSortSectionName(const Song* pSong) const;
-  std::unordered_map<std::string, Group*> GetGroupGroupMap() const {
-    return m_mapNameToGroup;
+  std::string SongToPreferredSortSectionName(const Song* song) const;
+  struct Series {
+    std::string name_;
+    std::unordered_set<Group*> groups_;
+    std::string banner_path_;
   };
-  std::map<std::string, std::unordered_set<Group*>> GetSeriesGroupMap() const {
-    return m_mapSeriesToGroups;
-  };
-  Group* GetGroupFromName(const std::string& sGroupName) const;
-  Group* GetGroup(const Song* pSong) const;
-  std::vector<std::string> GetPreferredSortSectionNames() const;
-  std::vector<Song*> GetPreferredSortSongsBySectionName(
-      const std::string& sSectionName) const;
+  std::unordered_set<Group*> GetGroupsInSeries(
+      const std::string& series_name) const;
+  Group* GetGroupFromName(const std::string& group_name) const;
+  Group* GetGroup(const Song* song) const;
   void GetPreferredSortSongsBySectionName(
-      const std::string& sSectionName, std::vector<Song*>& AddTo) const;
-  std::vector<Song*> GetSongsByMeter(int iMeter) const;
+      const std::string& section_name, std::vector<Song*>& add_to) const;
   const std::vector<Course*>& GetPopularCourses(CourseType ct) const {
-    return m_pPopularCourses[ct];
+    return popular_courses_[ct];
   }
-  Song* FindSong(std::string sPath) const;
-  Song* FindSong(std::string sGroup, std::string sSong) const;
-  Course* FindCourse(std::string sPath) const;
-  Course* FindCourse(std::string sGroup, std::string sName) const;
+  Song* FindSong(std::string path) const;
+  Song* FindSong(std::string group, std::string song) const;
+  Course* FindCourse(std::string path) const;
+  Course* FindCourse(std::string group, std::string name) const;
   /**
    * @brief Retrieve the number of songs in the game.
    * @return the number of songs. */
@@ -197,39 +181,41 @@ class SongManager {
   Course* GetRandomCourse();
   // sm-ssc addition:
   std::string GetSongGroupByIndex(unsigned index) {
-    return m_sSongGroupNames[index];
+    return song_group_names_[index];
   }
-  int GetSongRank(Song* pSong);
+  int GetSongRank(Song* song);
 
   void GetStepsLoadedFromProfile(
-      std::vector<Steps*>& AddTo, ProfileSlot slot) const;
-  void DeleteSteps(Steps* pSteps);  // transfers ownership of pSteps
+      std::vector<Steps*>& add_to, ProfileSlot slot) const;
+  void DeleteSteps(Steps* steps);  // transfers ownership of pSteps
 
-  void GetAllCourses(std::vector<Course*>& AddTo, bool bIncludeAutogen) const;
+  void GetAllCourses(std::vector<Course*>& add_to, bool include_autogen) const;
   void GetCourses(
-      CourseType ct, std::vector<Course*>& AddTo, bool bIncludeAutogen) const;
+      CourseType ct, std::vector<Course*>& add_to, bool include_autogen) const;
   void GetCoursesInGroup(
-      std::vector<Course*>& AddTo, const std::string& sCourseGroup,
-      bool bIncludeAutogen) const;
+      std::vector<Course*>& add_to, const std::string& course_group,
+      bool include_autogen) const;
   void GetPreferredSortCourses(
-      CourseType ct, std::vector<Course*>& AddTo, bool bIncludeAutogen) const;
+      CourseType ct, std::vector<Course*>& add_to, bool include_autogen) const;
 
   void GetExtraStageInfo(
-      bool bExtra2, const Style* s, Song*& pSongOut, Steps*& pStepsOut);
-  Song* GetSongFromDir(std::string sDir) const;
+      bool extra2, const Style* s, Song*& song_out, Steps*& steps_out);
+  Song* GetSongFromDir(std::string dir) const;
   Course* GetCourseFromPath(
-      std::string sPath) const;  // path to .crs file, or path to song group dir
-  Course* GetCourseFromName(std::string sName) const;
+      std::string path) const;  // path to .crs file, or path to song group dir
+  Course* GetCourseFromName(std::string name) const;
 
   void UpdatePopular();
   void UpdateShuffled();  // re-shuffle songs and courses
   std::map<int, std::vector<Song*>> UpdateMeterSort(std::vector<Song*> songs);
-  void SetPreferredSongs(std::string sPreferredSongs, bool bIsAbsolute = false);
+  void SetPreferredSongs(std::string preferred_songs, bool is_absolute = false);
+  void SetPreferredSongsFromTable(
+      std::map<std::string, std::vector<Song*>> map_section_to_songs);
   void SetPreferredCourses(
-      std::string sPreferredCourses, bool bIsAbsolute = false);
+      std::string preferred_courses, bool is_absolute = false);
   void UpdatePreferredSort(
-      std::string sPreferredSongs = "PreferredSongs.txt",
-      std::string sPreferredCourses = "PreferredCourses.txt");
+      std::string preferred_songs = "PreferredSongs.txt",
+      std::string preferred_courses = "PreferredCourses.txt");
   void SortSongs();  // sort m_pSongs by CompareSongPointersByTitle
 
   void UpdateRankingCourses();  // courses shown on the ranking screen
@@ -246,50 +232,49 @@ class SongManager {
    * @param onlyAdditions only load songs added after the last
    *        invocation of this function
    */
-  void LoadSongDir(std::string sDir, LoadingWindow* ld, bool onlyAdditions);
+  void LoadSongDir(std::string dir, LoadingWindow* ld, bool only_additions);
   bool GetExtraStageInfoFromCourse(
-      bool bExtra2, std::string sPreferredGroup, Song*& pSongOut,
-      Steps*& pStepsOut, StepsType stype);
-  bool SanityCheckGroupDir(std::string sDir) const;
-  void AddGroup(std::string sDir, std::string sGroupDirName, Group* group);
+      bool extra2, std::string preferred_group, Song*& song_out,
+      Steps*& steps_out, StepsType stype);
+  bool SanityCheckGroupDir(std::string dir) const;
+  void AddGroup(std::string dir, std::string group_dir_name, Group* group);
   int GetNumEditsLoadedFromProfile(ProfileSlot slot) const;
 
   void AddSongToList(Song* new_song);
   /** @brief All of the songs that can be played. */
-  std::vector<Song*> m_pSongs;
+  std::vector<Song*> songs_;
 
-  std::map<std::string, Song*> m_SongsByDir;
-  std::set<std::string> m_GroupsToNeverCache;
+  std::map<std::string, Song*> songs_by_dir_;
+  std::set<std::string> groups_to_never_cache_;
 
   /** @brief Hold pointers to all the songs that have been deleted from disk but
    * must at least be kept temporarily alive for smooth audio transitions. */
-  std::vector<Song*> m_pDeletedSongs;
+  std::vector<Song*> deleted_songs_;
 
   /** @brief The most popular songs ranked by number of plays. */
-  std::vector<Song*> m_pPopularSongs;
-  std::vector<Song*> m_pShuffledSongs;  // used by GetRandomSong
+  std::vector<Song*> popular_songs_;
+  std::vector<Song*> shuffled_songs_;  // used by GetRandomSong
 
   /** @brief Meter numbers and the songs with Steps that are within.*/
-  std::map<int, std::vector<Song*>> m_mapSongsByDifficulty;
+  std::map<int, std::vector<Song*>> map_songs_by_difficulty_;
 
   struct PreferredSortSection {
-    std::string sName;
-    std::vector<Song*> vpSongs;
+    std::string name_;
+    std::vector<Song*> songs_;
   };
   /** @brief All preferred songs, keyed by section */
-  std::map<std::string, std::vector<Song*>> m_mapPreferredSectionToSongs;
-  std::vector<PreferredSortSection> m_vPreferredSongSort;
-  std::vector<std::string> m_sSongGroupNames;
+  std::map<std::string, std::vector<Song*>> map_preferred_section_to_songs_;
+  std::vector<PreferredSortSection> preferred_song_sort_;
+  std::vector<std::string> song_group_names_;
   std::vector<std::string>
-      m_sSongGroupBannerPaths;  // each song group may have a banner associated
-                                // with it
-  // vector<std::string>		m_sSongGroupBackgroundPaths; // each
-  // song group may have a background associated with it (very rarely)
+      song_group_banner_paths_;  // each song group may have a banner associated
+                                 // with it
 
   std::unordered_map<std::string, Group*>
-      m_mapNameToGroup;  // maps a group's name on disk (folder) to a Group
-                         // object
-  std::map<std::string, std::unordered_set<Group*>> m_mapSeriesToGroups;
+      map_name_to_group_;  // maps a group's name on disk (folder) to a Group
+                           // object
+  // maps a series name to Series object
+  std::map<std::string, Series> map_name_to_series_;
 
   struct Comp {
     bool operator()(const std::string& s, const std::string& t) const {
@@ -297,27 +282,27 @@ class SongManager {
     }
   };
   typedef std::vector<Song*> SongPointerVector;
-  std::map<std::string, SongPointerVector, Comp> m_mapSongGroupIndex;
+  std::map<std::string, SongPointerVector, Comp> map_song_group_index_;
 
-  std::vector<Course*> m_pCourses;
-  std::vector<Course*> m_pPopularCourses[NUM_CourseType];
-  std::vector<Course*> m_pShuffledCourses;  // used by GetRandomCourse
+  std::vector<Course*> courses_;
+  std::vector<Course*> popular_courses_[NUM_CourseType];
+  std::vector<Course*> shuffled_courses_;  // used by GetRandomCourse
   struct CourseGroupInfo {
-    std::string m_sBannerPath;
+    std::string banner_path_;
     // std::string m_sBackgroundPath;
   };
-  std::map<std::string, CourseGroupInfo> m_mapCourseGroupToInfo;
+  std::map<std::string, CourseGroupInfo> map_course_group_to_info_;
   typedef std::vector<Course*> CoursePointerVector;
-  std::vector<CoursePointerVector> m_vPreferredCourseSort;
+  std::vector<CoursePointerVector> preferred_course_sort_;
 
-  RageTexturePreloader m_TexturePreload;
+  RageTexturePreloader texture_preload_;
 
   ThemeMetric<int> NUM_SONG_GROUP_COLORS;
   ThemeMetric1D<RageColor> SONG_GROUP_COLOR;
   ThemeMetric<int> NUM_COURSE_GROUP_COLORS;
   ThemeMetric1D<RageColor> COURSE_GROUP_COLOR;
-  ThemeMetric<int> num_profile_song_group_colors;
-  ThemeMetric1D<RageColor> profile_song_group_colors;
+  ThemeMetric<int> NUM_PROFILE_SONG_GROUP_COLORS;
+  ThemeMetric1D<RageColor> PROFILE_SONG_GROUP_COLORS;
 };
 
 extern SongManager*

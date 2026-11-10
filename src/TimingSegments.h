@@ -54,21 +54,19 @@ struct TimingSegment {
   virtual TimingSegment* Copy() const = 0;
 
   virtual bool IsNotable() const = 0;
-  virtual void DebugPrint() const;
 
   // don't allow base TimingSegments to be instantiated directly
-  TimingSegment(int iRow = ROW_INVALID) : m_iStartRow(iRow) {}
-  TimingSegment(float fBeat) : m_iStartRow(ToNoteRow(fBeat)) {}
+  TimingSegment(int row = ROW_INVALID) : start_row_(row) {}
 
-  TimingSegment(const TimingSegment& other) : m_iStartRow(other.GetRow()) {}
+  TimingSegment(const TimingSegment& other) : start_row_(other.GetRow()) {}
 
   // for our purposes, two floats within this level of error are equal
-  static constexpr double EPSILON = 1e-6;
+  static constexpr double kEpsilon = 1e-6;
 
   // A helper for testing equality of two floats within a level of error
   // epsilon.
   bool AreEqual(float f1, float f2) const {
-    return std::abs(f1 - f2) < EPSILON;
+    return std::abs(f1 - f2) < kEpsilon;
   }
 
   virtual ~TimingSegment() {}
@@ -79,13 +77,12 @@ struct TimingSegment {
    * @param length Length in rows
    * @param newLength The new length in rows
    */
-  virtual void Scale(int start, int length, int newLength);
+  virtual void Scale(int start, int length, int new_length);
 
-  int GetRow() const { return m_iStartRow; }
-  void SetRow(int iRow) { m_iStartRow = iRow; }
+  int GetRow() const { return start_row_; }
+  void SetRow(int row) { start_row_ = row; }
 
-  float GetBeat() const { return NoteRowToBeat(m_iStartRow); }
-  void SetBeat(float fBeat) { SetRow(BeatToNoteRow(fBeat)); }
+  float GetBeat() const { return NoteRowToBeat(start_row_); }
 
   virtual std::string ToString(int /* dec */) const {
     return std::to_string(GetBeat());
@@ -103,13 +100,9 @@ struct TimingSegment {
     return GetRow() == other.GetRow();
   }
 
-  virtual bool operator!=(const TimingSegment& other) const {
-    return !this->operator==(other);
-  }
-
  private:
   /** @brief The row in which this segment activates. */
-  int m_iStartRow;
+  int start_row_;
 };
 
 /**
@@ -129,28 +122,23 @@ struct FakeSegment : public TimingSegment {
 
   TimingSegment* Copy() const { return new FakeSegment(*this); }
 
-  bool IsNotable() const { return m_iLengthRows > 0; }
-  void DebugPrint() const;
+  bool IsNotable() const { return length_rows_ > 0; }
 
-  FakeSegment() : TimingSegment(), m_iLengthRows(-1) {}
+  FakeSegment() : TimingSegment(), length_rows_(-1) {}
 
-  FakeSegment(int iStartRow, int iLengthRows)
-      : TimingSegment(iStartRow), m_iLengthRows(iLengthRows) {}
-
-  FakeSegment(int iStartRow, float fBeats)
-      : TimingSegment(iStartRow), m_iLengthRows(ToNoteRow(fBeats)) {}
+  FakeSegment(int start_row, float beats)
+      : TimingSegment(start_row), length_rows_(BeatToNoteRow(beats)) {}
 
   FakeSegment(const FakeSegment& other)
-      : TimingSegment(other.GetRow()), m_iLengthRows(other.GetLengthRows()) {}
+      : TimingSegment(other.GetRow()), length_rows_(other.GetLengthRows()) {}
 
-  int GetLengthRows() const { return m_iLengthRows; }
-  float GetLengthBeats() const { return ToBeat(m_iLengthRows); }
+  int GetLengthRows() const { return length_rows_; }
+  float GetLengthBeats() const { return NoteRowToBeat(length_rows_); }
   float GetLength() const { return GetLengthBeats(); }  // compatibility
 
-  void SetLength(int iRows) { m_iLengthRows = ToNoteRow(iRows); }
-  void SetLength(float fBeats) { m_iLengthRows = ToNoteRow(fBeats); }
+  void SetLength(float beats) { length_rows_ = BeatToNoteRow(beats); }
 
-  void Scale(int start, int length, int newLength);
+  void Scale(int start, int length, int new_length);
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const {
@@ -158,7 +146,7 @@ struct FakeSegment : public TimingSegment {
   }
 
   bool operator==(const FakeSegment& other) const {
-    if (m_iLengthRows != other.m_iLengthRows) {
+    if (length_rows_ != other.length_rows_) {
       return false;
     }
     return true;
@@ -174,7 +162,7 @@ struct FakeSegment : public TimingSegment {
 
  private:
   /** @brief The number of rows the FakeSegment is alive for. */
-  int m_iLengthRows;
+  int length_rows_;
 };
 
 /**
@@ -189,35 +177,30 @@ struct WarpSegment : public TimingSegment {
   SegmentEffectType GetEffectType() const { return SegmentEffectType_Range; }
   TimingSegment* Copy() const { return new WarpSegment(*this); }
 
-  bool IsNotable() const { return m_iLengthRows > 0; }
-  void DebugPrint() const;
+  bool IsNotable() const { return length_rows_ > 0; }
 
-  WarpSegment() : TimingSegment(), m_iLengthRows(0) {}
+  WarpSegment() : TimingSegment(), length_rows_(0) {}
 
   WarpSegment(const WarpSegment& other)
-      : TimingSegment(other.GetRow()), m_iLengthRows(other.GetLengthRows()) {}
+      : TimingSegment(other.GetRow()), length_rows_(other.GetLengthRows()) {}
 
-  WarpSegment(int iStartRow, int iLengthRows)
-      : TimingSegment(iStartRow), m_iLengthRows(iLengthRows) {}
+  WarpSegment(int start_row, float beats)
+      : TimingSegment(start_row), length_rows_(BeatToNoteRow(beats)) {}
 
-  WarpSegment(int iStartRow, float fBeats)
-      : TimingSegment(iStartRow), m_iLengthRows(ToNoteRow(fBeats)) {}
-
-  int GetLengthRows() const { return m_iLengthRows; }
-  float GetLengthBeats() const { return ToBeat(m_iLengthRows); }
+  int GetLengthRows() const { return length_rows_; }
+  float GetLengthBeats() const { return NoteRowToBeat(length_rows_); }
   float GetLength() const { return GetLengthBeats(); }  // compatibility
 
-  void SetLength(int iRows) { m_iLengthRows = ToNoteRow(iRows); }
-  void SetLength(float fBeats) { m_iLengthRows = ToNoteRow(fBeats); }
+  void SetLength(float beats) { length_rows_ = BeatToNoteRow(beats); }
 
-  void Scale(int start, int length, int newLength);
+  void Scale(int start, int length, int new_length);
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const {
     return std::vector<float>(1, GetLength());
   }
 
   bool operator==(const WarpSegment& other) const {
-    if (m_iLengthRows != other.m_iLengthRows) {
+    if (length_rows_ != other.length_rows_) {
       return false;
     }
     return true;
@@ -233,7 +216,7 @@ struct WarpSegment : public TimingSegment {
 
  private:
   /** @brief The number of rows the WarpSegment will warp past. */
-  int m_iLengthRows;
+  int length_rows_;
 };
 
 /**
@@ -247,7 +230,7 @@ struct WarpSegment : public TimingSegment {
 
 struct TickcountSegment : public TimingSegment {
   /** @brief The default amount of ticks per beat. */
-  static const unsigned DEFAULT_TICK_COUNT = 4;
+  static const unsigned kDefaultTickCount = 4;
 
   TimingSegmentType GetType() const { return SEGMENT_TICKCOUNT; }
   SegmentEffectType GetEffectType() const {
@@ -257,18 +240,16 @@ struct TickcountSegment : public TimingSegment {
   bool IsNotable() const {
     return true;
   }  // indefinite segments are always true
-  void DebugPrint() const;
 
   TimingSegment* Copy() const { return new TickcountSegment(*this); }
 
-  TickcountSegment(int iStartRow = ROW_INVALID, int iTicks = DEFAULT_TICK_COUNT)
-      : TimingSegment(iStartRow), m_iTicksPerBeat(iTicks) {}
+  TickcountSegment(int start_row = ROW_INVALID, int ticks = kDefaultTickCount)
+      : TimingSegment(start_row), ticks_per_beat_(ticks) {}
 
   TickcountSegment(const TickcountSegment& other)
-      : TimingSegment(other.GetRow()), m_iTicksPerBeat(other.GetTicks()) {}
+      : TimingSegment(other.GetRow()), ticks_per_beat_(other.GetTicks()) {}
 
-  int GetTicks() const { return m_iTicksPerBeat; }
-  void SetTicks(int iTicks) { m_iTicksPerBeat = iTicks; }
+  int GetTicks() const { return ticks_per_beat_; }
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const {
@@ -276,7 +257,7 @@ struct TickcountSegment : public TimingSegment {
   }
 
   bool operator==(const TickcountSegment& other) const {
-    if (m_iTicksPerBeat != other.m_iTicksPerBeat) {
+    if (ticks_per_beat_ != other.ticks_per_beat_) {
       return false;
     }
     return true;
@@ -292,7 +273,7 @@ struct TickcountSegment : public TimingSegment {
 
  private:
   /** @brief The amount of hold checkpoints counted per beat */
-  int m_iTicksPerBeat;
+  int ticks_per_beat_;
 };
 
 /**
@@ -310,32 +291,28 @@ struct ComboSegment : public TimingSegment {
   bool IsNotable() const {
     return true;
   }  // indefinite segments are always true
-  void DebugPrint() const;
 
   TimingSegment* Copy() const { return new ComboSegment(*this); }
 
-  ComboSegment(int iStartRow = ROW_INVALID, int iCombo = 1, int iMissCombo = 1)
-      : TimingSegment(iStartRow), m_iCombo(iCombo), m_iMissCombo(iMissCombo) {}
+  ComboSegment(int start_row = ROW_INVALID, int combo = 1, int miss_combo = 1)
+      : TimingSegment(start_row), combo_(combo), miss_combo_(miss_combo) {}
 
   ComboSegment(const ComboSegment& other)
       : TimingSegment(other.GetRow()),
-        m_iCombo(other.GetCombo()),
-        m_iMissCombo(other.GetMissCombo()) {}
+        combo_(other.GetCombo()),
+        miss_combo_(other.GetMissCombo()) {}
 
-  int GetCombo() const { return m_iCombo; }
-  int GetMissCombo() const { return m_iMissCombo; }
-
-  void SetCombo(int iCombo) { m_iCombo = iCombo; }
-  void SetMissCombo(int iCombo) { m_iMissCombo = iCombo; }
+  int GetCombo() const { return combo_; }
+  int GetMissCombo() const { return miss_combo_; }
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const;
 
   bool operator==(const ComboSegment& other) const {
-    if (m_iCombo != other.m_iCombo) {
+    if (combo_ != other.combo_) {
       return false;
     }
-    if (m_iMissCombo != other.m_iMissCombo) {
+    if (miss_combo_ != other.miss_combo_) {
       return false;
     }
     return true;
@@ -351,10 +328,10 @@ struct ComboSegment : public TimingSegment {
 
  private:
   /** @brief The amount the combo increases at this point. */
-  int m_iCombo;
+  int combo_;
 
   /** @brief The amount of miss combos given at this point. */
-  int m_iMissCombo;
+  int miss_combo_;
 };
 
 /**
@@ -372,19 +349,17 @@ struct LabelSegment : public TimingSegment {
   bool IsNotable() const {
     return true;
   }  // indefinite segments are always true
-  void DebugPrint() const;
 
   TimingSegment* Copy() const { return new LabelSegment(*this); }
 
   LabelSegment(
-      int iStartRow = ROW_INVALID, const std::string& sLabel = std::string())
-      : TimingSegment(iStartRow), m_sLabel(sLabel) {}
+      int start_row = ROW_INVALID, const std::string& label = std::string())
+      : TimingSegment(start_row), label_(label) {}
 
   LabelSegment(const LabelSegment& other)
-      : TimingSegment(other.GetRow()), m_sLabel(other.GetLabel()) {}
+      : TimingSegment(other.GetRow()), label_(other.GetLabel()) {}
 
-  const std::string& GetLabel() const { return m_sLabel; }
-  void SetLabel(const std::string& sLabel) { m_sLabel.assign(sLabel); }
+  const std::string& GetLabel() const { return label_; }
 
   std::string ToString(int dec) const;
   // Use the default definition for GetValues because the value for a
@@ -392,7 +367,7 @@ struct LabelSegment : public TimingSegment {
   // TimingData.cpp has a special case for labels to handle this.
 
   bool operator==(const LabelSegment& other) const {
-    if (m_sLabel != other.m_sLabel) {
+    if (label_ != other.label_) {
       return false;
     }
     return true;
@@ -408,7 +383,7 @@ struct LabelSegment : public TimingSegment {
 
  private:
   /** @brief The label/section name for this point. */
-  std::string m_sLabel;
+  std::string label_;
 };
 
 /**
@@ -423,24 +398,23 @@ struct BPMSegment : public TimingSegment {
   bool IsNotable() const {
     return true;
   }  // indefinite segments are always true
-  void DebugPrint() const;
 
   TimingSegment* Copy() const { return new BPMSegment(*this); }
 
   // note that this takes a BPM, not a BPS (compatibility)
-  BPMSegment(int iStartRow = ROW_INVALID, float fBPM = 0.0f)
-      : TimingSegment(iStartRow) {
-    SetBPM(fBPM);
+  BPMSegment(int start_row = ROW_INVALID, float bpm = 0.0f)
+      : TimingSegment(start_row) {
+    SetBPM(bpm);
   }
 
   BPMSegment(const BPMSegment& other)
-      : TimingSegment(other.GetRow()), m_fBPS(other.GetBPS()) {}
+      : TimingSegment(other.GetRow()), bps_(other.GetBPS()) {}
 
-  float GetBPS() const { return m_fBPS; }
-  float GetBPM() const { return m_fBPS * 60.0f; }
+  float GetBPS() const { return bps_; }
+  float GetBPM() const { return bps_ * 60.0f; }
 
-  void SetBPS(float fBPS) { m_fBPS = fBPS; }
-  void SetBPM(float fBPM) { m_fBPS = fBPM / 60.0f; }
+  void SetBPS(float bps) { bps_ = bps; }
+  void SetBPM(float bpm) { bps_ = bpm / 60.0f; }
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const {
@@ -448,7 +422,7 @@ struct BPMSegment : public TimingSegment {
   }
 
   bool operator==(const BPMSegment& other) const {
-    return AreEqual(m_fBPS, other.m_fBPS);
+    return AreEqual(bps_, other.bps_);
   }
 
   bool operator==(const TimingSegment& other) const {
@@ -461,7 +435,7 @@ struct BPMSegment : public TimingSegment {
 
  private:
   /** @brief The number of beats per second within this BPMSegment. */
-  float m_fBPS;
+  float bps_;
 };
 
 /**
@@ -480,29 +454,20 @@ struct TimeSignatureSegment : public TimingSegment {
   bool IsNotable() const {
     return true;
   }  // indefinite segments are always true
-  void DebugPrint() const;
 
   TimingSegment* Copy() const { return new TimeSignatureSegment(*this); }
 
-  TimeSignatureSegment(
-      int iStartRow = ROW_INVALID, int iNum = 4, int iDenom = 4)
-      : TimingSegment(iStartRow), m_iNumerator(iNum), m_iDenominator(iDenom) {}
+  TimeSignatureSegment(int start_row = ROW_INVALID, int num = 4, int denom = 4)
+      : TimingSegment(start_row), numerator_(num), denominator_(denom) {}
 
   TimeSignatureSegment(const TimeSignatureSegment& other)
       : TimingSegment(other.GetRow()),
-        m_iNumerator(other.GetNum()),
-        m_iDenominator(other.GetDen()) {}
+        numerator_(other.GetNum()),
+        denominator_(other.GetDen()) {}
 
-  int GetNum() const { return m_iNumerator; }
-  void SetNum(int num) { m_iNumerator = num; }
+  int GetNum() const { return numerator_; }
 
-  int GetDen() const { return m_iDenominator; }
-  void SetDen(int den) { m_iDenominator = den; }
-
-  void Set(int num, int den) {
-    m_iNumerator = num;
-    m_iDenominator = den;
-  }
+  int GetDen() const { return denominator_; }
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const;
@@ -520,14 +485,14 @@ struct TimeSignatureSegment : public TimingSegment {
    * @returns the number of note rows per measure.
    */
   int GetNoteRowsPerMeasure() const {
-    return BeatToNoteRow(1) * 4 * m_iNumerator / m_iDenominator;
+    return BeatToNoteRow(1) * 4 * numerator_ / denominator_;
   }
 
   bool operator==(const TimeSignatureSegment& other) const {
-    if (m_iNumerator != other.m_iNumerator) {
+    if (numerator_ != other.numerator_) {
       return false;
     }
-    if (m_iDenominator != other.m_iDenominator) {
+    if (denominator_ != other.denominator_) {
       return false;
     }
     return true;
@@ -542,7 +507,7 @@ struct TimeSignatureSegment : public TimingSegment {
   }
 
  private:
-  int m_iNumerator, m_iDenominator;
+  int numerator_, denominator_;
 };
 
 /**
@@ -564,7 +529,6 @@ struct SpeedSegment : public TimingSegment {
   bool IsNotable() const {
     return true;
   }  // indefinite segments are always true
-  void DebugPrint() const;
 
   TimingSegment* Copy() const { return new SpeedSegment(*this); }
 
@@ -572,41 +536,36 @@ struct SpeedSegment : public TimingSegment {
   enum BaseUnit { UNIT_BEATS, UNIT_SECONDS };
 
   SpeedSegment(
-      int iStartRow = ROW_INVALID, float fRatio = 1.0f, float fDelay = 0.0f,
+      int start_row = ROW_INVALID, float ratio = 1.0f, float delay = 0.0f,
       BaseUnit unit = UNIT_BEATS)
-      : TimingSegment(iStartRow),
-        m_fRatio(fRatio),
-        m_fDelay(fDelay),
-        m_Unit(unit) {}
+      : TimingSegment(start_row), ratio_(ratio), delay_(delay), unit_(unit) {}
 
   SpeedSegment(const SpeedSegment& other)
       : TimingSegment(other.GetRow()),
-        m_fRatio(other.GetRatio()),
-        m_fDelay(other.GetDelay()),
-        m_Unit(other.GetUnit()) {}
+        ratio_(other.GetRatio()),
+        delay_(other.GetDelay()),
+        unit_(other.GetUnit()) {}
 
-  float GetRatio() const { return m_fRatio; }
-  void SetRatio(float fRatio) { m_fRatio = fRatio; }
+  float GetRatio() const { return ratio_; }
 
-  float GetDelay() const { return m_fDelay; }
-  void SetDelay(float fDelay) { m_fDelay = fDelay; }
+  float GetDelay() const { return delay_; }
+  void SetDelay(float delay) { delay_ = delay; }
 
-  BaseUnit GetUnit() const { return m_Unit; }
-  void SetUnit(BaseUnit unit) { m_Unit = unit; }
+  BaseUnit GetUnit() const { return unit_; }
 
-  void Scale(int start, int length, int newLength);
+  void Scale(int start, int length, int new_length);
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const;
 
   bool operator==(const SpeedSegment& other) const {
-    if (!AreEqual(m_fRatio, other.m_fRatio)) {
+    if (!AreEqual(ratio_, other.ratio_)) {
       return false;
     }
-    if (!AreEqual(m_fDelay, other.m_fDelay)) {
+    if (!AreEqual(delay_, other.delay_)) {
       return false;
     }
-    if (m_Unit != other.m_Unit) {
+    if (unit_ != other.unit_) {
       return false;
     }
     return true;
@@ -622,15 +581,15 @@ struct SpeedSegment : public TimingSegment {
 
  private:
   /** @brief The percentage by which the Player's BPM is multiplied. */
-  float m_fRatio;
+  float ratio_;
 
   /**
    * @brief The number of beats or seconds to wait before applying.
    * A value of 0 means this is immediate. */
-  float m_fDelay;
+  float delay_;
 
   /** @brief The mode that this segment uses for the math.  */
-  BaseUnit m_Unit;
+  BaseUnit unit_;
 };
 
 /**
@@ -650,18 +609,16 @@ struct ScrollSegment : public TimingSegment {
   bool IsNotable() const {
     return true;
   }  // indefinite segments are always true
-  void DebugPrint() const;
 
   TimingSegment* Copy() const { return new ScrollSegment(*this); }
 
-  ScrollSegment(int iStartRow = ROW_INVALID, float fRatio = 1.0f)
-      : TimingSegment(iStartRow), m_fRatio(fRatio) {}
+  ScrollSegment(int start_row = ROW_INVALID, float ratio = 1.0f)
+      : TimingSegment(start_row), ratio_(ratio) {}
 
   ScrollSegment(const ScrollSegment& other)
-      : TimingSegment(other.GetRow()), m_fRatio(other.GetRatio()) {}
+      : TimingSegment(other.GetRow()), ratio_(other.GetRatio()) {}
 
-  float GetRatio() const { return m_fRatio; }
-  void SetRatio(float fRatio) { m_fRatio = fRatio; }
+  float GetRatio() const { return ratio_; }
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const {
@@ -669,7 +626,7 @@ struct ScrollSegment : public TimingSegment {
   }
 
   bool operator==(const ScrollSegment& other) const {
-    return AreEqual(m_fRatio, other.m_fRatio);
+    return AreEqual(ratio_, other.ratio_);
   }
 
   bool operator==(const TimingSegment& other) const {
@@ -682,7 +639,7 @@ struct ScrollSegment : public TimingSegment {
 
  private:
   /** @brief The percentage by which the chart's scroll rate is multiplied. */
-  float m_fRatio;
+  float ratio_;
 };
 
 /**
@@ -692,19 +649,18 @@ struct StopSegment : public TimingSegment {
   TimingSegmentType GetType() const { return SEGMENT_STOP; }
   SegmentEffectType GetEffectType() const { return SegmentEffectType_Row; }
 
-  bool IsNotable() const { return m_fSeconds > 0; }
-  void DebugPrint() const;
+  bool IsNotable() const { return seconds_ > 0; }
 
   TimingSegment* Copy() const { return new StopSegment(*this); }
 
-  StopSegment(int iStartRow = ROW_INVALID, float fSeconds = 0.0f)
-      : TimingSegment(iStartRow), m_fSeconds(fSeconds) {}
+  StopSegment(int start_row = ROW_INVALID, float seconds = 0.0f)
+      : TimingSegment(start_row), seconds_(seconds) {}
 
   StopSegment(const StopSegment& other)
-      : TimingSegment(other.GetRow()), m_fSeconds(other.GetPause()) {}
+      : TimingSegment(other.GetRow()), seconds_(other.GetPause()) {}
 
-  float GetPause() const { return m_fSeconds; }
-  void SetPause(float fSeconds) { m_fSeconds = fSeconds; }
+  float GetPause() const { return seconds_; }
+  void SetPause(float seconds) { seconds_ = seconds; }
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const {
@@ -712,7 +668,7 @@ struct StopSegment : public TimingSegment {
   }
 
   bool operator==(const StopSegment& other) const {
-    return AreEqual(m_fSeconds, other.m_fSeconds);
+    return AreEqual(seconds_, other.seconds_);
   }
 
   bool operator==(const TimingSegment& other) const {
@@ -725,7 +681,7 @@ struct StopSegment : public TimingSegment {
 
  private:
   /** @brief The number of seconds to pause at the segment's row. */
-  float m_fSeconds;
+  float seconds_;
 };
 
 /**
@@ -735,19 +691,18 @@ struct DelaySegment : public TimingSegment {
   TimingSegmentType GetType() const { return SEGMENT_DELAY; }
   SegmentEffectType GetEffectType() const { return SegmentEffectType_Row; }
 
-  bool IsNotable() const { return m_fSeconds > 0; }
-  void DebugPrint() const;
+  bool IsNotable() const { return seconds_ > 0; }
 
   TimingSegment* Copy() const { return new DelaySegment(*this); }
 
-  DelaySegment(int iStartRow = ROW_INVALID, float fSeconds = 0)
-      : TimingSegment(iStartRow), m_fSeconds(fSeconds) {}
+  DelaySegment(int start_row = ROW_INVALID, float seconds = 0)
+      : TimingSegment(start_row), seconds_(seconds) {}
 
   DelaySegment(const DelaySegment& other)
-      : TimingSegment(other.GetRow()), m_fSeconds(other.GetPause()) {}
+      : TimingSegment(other.GetRow()), seconds_(other.GetPause()) {}
 
-  float GetPause() const { return m_fSeconds; }
-  void SetPause(float fSeconds) { m_fSeconds = fSeconds; }
+  float GetPause() const { return seconds_; }
+  void SetPause(float seconds) { seconds_ = seconds; }
 
   std::string ToString(int dec) const;
   std::vector<float> GetValues() const {
@@ -755,7 +710,7 @@ struct DelaySegment : public TimingSegment {
   }
 
   bool operator==(const DelaySegment& other) const {
-    return AreEqual(m_fSeconds, other.m_fSeconds);
+    return AreEqual(seconds_, other.seconds_);
   }
 
   bool operator==(const TimingSegment& other) const {
@@ -768,7 +723,7 @@ struct DelaySegment : public TimingSegment {
 
  private:
   /** @brief The number of seconds to pause at the segment's row. */
-  float m_fSeconds;
+  float seconds_;
 };
 
 #endif

@@ -17,48 +17,48 @@ ScoreDisplayLifeTime::ScoreDisplayLifeTime() {
 }
 
 void ScoreDisplayLifeTime::Init(
-    const PlayerState* pPlayerState,
-    const PlayerStageStats* pPlayerStageStats) {
-  ScoreDisplay::Init(pPlayerState, pPlayerStageStats);
+    const PlayerState* player_state,
+    const PlayerStageStats* player_stage_stats) {
+  ScoreDisplay::Init(player_state, player_stage_stats);
 
-  const std::string sType = "ScoreDisplayLifeTime";
+  const std::string type = "ScoreDisplayLifeTime";
 
-  m_sprFrame.Load(THEME->GetPathG(sType, "frame"));
-  m_sprFrame->SetName("Frame");
-  this->AddChild(m_sprFrame);
-  ActorUtil::LoadAllCommandsAndOnCommand(m_sprFrame, sType);
+  spr_frame_.Load(THEME->GetPathG(type, "frame"));
+  spr_frame_->SetName("Frame");
+  this->AddChild(spr_frame_);
+  ActorUtil::LoadAllCommandsAndOnCommand(spr_frame_, type);
 
-  m_textTimeRemaining.LoadFromFont(THEME->GetPathF(sType, "TimeRemaining"));
-  m_textTimeRemaining.SetName("TimeRemaining");
-  this->AddChild(&m_textTimeRemaining);
-  ActorUtil::LoadAllCommandsAndOnCommand(m_textTimeRemaining, sType);
+  text_time_remaining_.LoadFromFont(THEME->GetPathF(type, "TimeRemaining"));
+  text_time_remaining_.SetName("TimeRemaining");
+  this->AddChild(&text_time_remaining_);
+  ActorUtil::LoadAllCommandsAndOnCommand(text_time_remaining_, type);
 
-  m_textDeltaSeconds.LoadFromFont(THEME->GetPathF(sType, "DeltaSeconds"));
-  m_textDeltaSeconds.SetName("DeltaSeconds");
-  this->AddChild(&m_textDeltaSeconds);
-  ActorUtil::LoadAllCommandsAndOnCommand(m_textDeltaSeconds, sType);
+  text_delta_seconds_.LoadFromFont(THEME->GetPathF(type, "DeltaSeconds"));
+  text_delta_seconds_.SetName("DeltaSeconds");
+  this->AddChild(&text_delta_seconds_);
+  ActorUtil::LoadAllCommandsAndOnCommand(text_delta_seconds_, type);
 
   FOREACH_ENUM(TapNoteScore, tns) {
-    const std::string& sCommand = TapNoteScoreToString(tns);
-    if (!m_textDeltaSeconds.HasCommand(sCommand)) {
-      ActorUtil::LoadCommand(m_textDeltaSeconds, sType, sCommand);
+    const std::string& command = TapNoteScoreToString(tns);
+    if (!text_delta_seconds_.HasCommand(command)) {
+      ActorUtil::LoadCommand(text_delta_seconds_, type, command);
     }
   }
   FOREACH_ENUM(HoldNoteScore, hns) {
-    const std::string& sCommand = HoldNoteScoreToString(hns);
-    if (!m_textDeltaSeconds.HasCommand(sCommand)) {
-      ActorUtil::LoadCommand(m_textDeltaSeconds, sType, sCommand);
+    const std::string& command = HoldNoteScoreToString(hns);
+    if (!text_delta_seconds_.HasCommand(command)) {
+      ActorUtil::LoadCommand(text_delta_seconds_, type, command);
     }
   }
 }
 
-void ScoreDisplayLifeTime::Update(float fDelta) {
-  ScoreDisplay::Update(fDelta);
+void ScoreDisplayLifeTime::Update(float delta) {
+  ScoreDisplay::Update(delta);
 
-  float fSecs = m_pPlayerStageStats->m_fLifeRemainingSeconds;
+  float secs = player_stage_stats_->life_remaining_seconds_;
 
-  std::string s = SecondsToMSSMsMs(fSecs);
-  m_textTimeRemaining.SetText(s);
+  std::string s = SecondsToMSSMsMs(secs);
+  text_time_remaining_.SetText(s);
 }
 
 void ScoreDisplayLifeTime::OnLoadSong() {}

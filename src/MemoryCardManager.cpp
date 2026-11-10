@@ -29,46 +29,46 @@ MemoryCardManager* MEMCARDMAN =
     nullptr;  // global and accessible from anywhere in our program
 
 static void MemoryCardOsMountPointInit(
-    size_t /*PlayerNumber*/ i, std::string& sNameOut,
-    std::string& defaultValueOut) {
-  sNameOut = ssprintf("MemoryCardOsMountPointP%d", int(i + 1));
-  defaultValueOut = "";
+    size_t /*PlayerNumber*/ i, std::string& name_out,
+    std::string& default_value_out) {
+  name_out = ssprintf("MemoryCardOsMountPointP%d", int(i + 1));
+  default_value_out = "";
 }
 
 static void MemoryCardUsbBusInit(
-    size_t /*PlayerNumber*/ i, std::string& sNameOut, int& defaultValueOut) {
-  sNameOut = ssprintf("MemoryCardUsbBusP%d", int(i + 1));
-  defaultValueOut = -1;
+    size_t /*PlayerNumber*/ i, std::string& name_out, int& default_value_out) {
+  name_out = ssprintf("MemoryCardUsbBusP%d", int(i + 1));
+  default_value_out = -1;
 }
 
 static void MemoryCardUsbPortInit(
-    size_t /*PlayerNumber*/ i, std::string& sNameOut, int& defaultValueOut) {
-  sNameOut = ssprintf("MemoryCardUsbPortP%d", int(i + 1));
-  defaultValueOut = -1;
+    size_t /*PlayerNumber*/ i, std::string& name_out, int& default_value_out) {
+  name_out = ssprintf("MemoryCardUsbPortP%d", int(i + 1));
+  default_value_out = -1;
 }
 
 static void MemoryCardUsbLevelInit(
-    size_t /*PlayerNumber*/ i, std::string& sNameOut, int& defaultValueOut) {
-  sNameOut = ssprintf("MemoryCardUsbLevelP%d", int(i + 1));
-  defaultValueOut = -1;
+    size_t /*PlayerNumber*/ i, std::string& name_out, int& default_value_out) {
+  name_out = ssprintf("MemoryCardUsbLevelP%d", int(i + 1));
+  default_value_out = -1;
 }
 
 static Preference<bool> g_bMemoryCards("MemoryCards", false);
 static Preference<bool> g_bMemoryCardProfiles("MemoryCardProfiles", true);
 
 // if set, always use the device that mounts to this point
-Preference1D<std::string> MemoryCardManager::m_sMemoryCardOsMountPoint(
+Preference1D<std::string> MemoryCardManager::memory_card_os_mount_point_(
     MemoryCardOsMountPointInit, NUM_PLAYERS, PreferenceType::Immutable);
 
 // Look for this level, bus, port when assigning cards. -1 = match any
-Preference1D<int> MemoryCardManager::m_iMemoryCardUsbBus(
+Preference1D<int> MemoryCardManager::memory_card_usb_bus_(
     MemoryCardUsbBusInit, NUM_PLAYERS, PreferenceType::Immutable);
-Preference1D<int> MemoryCardManager::m_iMemoryCardUsbPort(
+Preference1D<int> MemoryCardManager::memory_card_usb_port_(
     MemoryCardUsbPortInit, NUM_PLAYERS, PreferenceType::Immutable);
-Preference1D<int> MemoryCardManager::m_iMemoryCardUsbLevel(
+Preference1D<int> MemoryCardManager::memory_card_usb_level_(
     MemoryCardUsbLevelInit, NUM_PLAYERS, PreferenceType::Immutable);
 
-Preference<std::string> MemoryCardManager::m_sEditorMemoryCardOsMountPoint(
+Preference<std::string> MemoryCardManager::editor_memory_card_os_mount_point_(
     "EditorMemoryCardOsMountPoint", "", nullptr, PreferenceType::Immutable);
 
 const std::string MEM_CARD_MOUNT_POINT[NUM_PLAYERS] = {
@@ -93,33 +93,33 @@ class ThreadedMemoryCardWorker : public RageWorkerThread {
   void SetMountThreadState(MountThreadState mts);
 
   // These functions may time out.
-  bool Mount(const UsbStorageDevice* pDevice);
-  bool Unmount(const UsbStorageDevice* pDevice);
+  bool Mount(const UsbStorageDevice* device, float timeout);
+  bool Unmount(const UsbStorageDevice* device, float timeout);
 
   // This function will not time out.
-  bool StorageDevicesChanged(std::vector<UsbStorageDevice>& aOut);
+  bool StorageDevicesChanged(std::vector<UsbStorageDevice>& out);
 
  protected:
-  void HandleRequest(int iRequest);
+  void HandleRequest(int request);
   void RequestTimedOut();
   void DoHeartbeat();
 
  private:
-  MemoryCardDriver* m_pDriver;
-  MountThreadState m_MountThreadState;
+  MemoryCardDriver* driver_;
+  MountThreadState mount_thread_state_;
 
   /* We make a copy of the device info we're working with, since the pointer
    * we're given will become invalid if the operation times out and DoRequest
    * returns. */
-  UsbStorageDevice m_RequestDevice;
+  UsbStorageDevice request_device_;
 
-  bool m_bResult;
+  bool result_ = false;
 
-  RageMutex UsbStorageDevicesMutex;
-  bool m_bUsbStorageDevicesChanged;
-  std::vector<UsbStorageDevice> m_aUsbStorageDevices;
+  RageMutex usb_storage_devices_mutex_;
+  bool usb_storage_devices_changed_ = false;
+  std::vector<UsbStorageDevice> usb_storage_devices_;
 
-  std::vector<UsbStorageDevice> m_aMountedDevices;
+  std::vector<UsbStorageDevice> mounted_devices_;
 
   enum {
     REQ_MOUNT,
@@ -128,31 +128,31 @@ class ThreadedMemoryCardWorker : public RageWorkerThread {
 };
 
 bool ThreadedMemoryCardWorker::StorageDevicesChanged(
-    std::vector<UsbStorageDevice>& aOut) {
-  UsbStorageDevicesMutex.Lock();
-  if (!m_bUsbStorageDevicesChanged) {
-    UsbStorageDevicesMutex.Unlock();
+    std::vector<UsbStorageDevice>& out) {
+  usb_storage_devices_mutex_.Lock();
+  if (!usb_storage_devices_changed_) {
+    usb_storage_devices_mutex_.Unlock();
     return false;
   }
 
-  aOut = m_aUsbStorageDevices;
-  m_aUsbStorageDevices.clear();
-  m_bUsbStorageDevicesChanged = false;
+  out = usb_storage_devices_;
+  usb_storage_devices_.clear();
+  usb_storage_devices_changed_ = false;
 
-  UsbStorageDevicesMutex.Unlock();
+  usb_storage_devices_mutex_.Unlock();
   return true;
 }
 
 ThreadedMemoryCardWorker::ThreadedMemoryCardWorker()
     : RageWorkerThread("MemoryCardWorker"),
-      UsbStorageDevicesMutex("UsbStorageDevicesMutex") {
+      usb_storage_devices_mutex_("UsbStorageDevicesMutex") {
   if (g_bMemoryCards) {
-    m_pDriver = MemoryCardDriver::Create();
+    driver_ = MemoryCardDriver::Create();
   } else {
-    m_pDriver = new MemoryCardDriver_Null;
+    driver_ = new MemoryCardDriver_Null;
   }
 
-  m_MountThreadState = detect_and_mount;
+  mount_thread_state_ = detect_and_mount;
   SetHeartbeat(0.1f);
 
   StartThread();
@@ -161,7 +161,7 @@ ThreadedMemoryCardWorker::ThreadedMemoryCardWorker()
 ThreadedMemoryCardWorker::~ThreadedMemoryCardWorker() {
   StopThread();
 
-  delete m_pDriver;
+  delete driver_;
 }
 
 void ThreadedMemoryCardWorker::SetMountThreadState(MountThreadState mts) {
@@ -171,24 +171,24 @@ void ThreadedMemoryCardWorker::SetMountThreadState(MountThreadState mts) {
    * timeout, there's no point: we have to return when we time out, and in that
    * case the heartbeat will still be running. I don't know if the reasons for
    * pausing really need us to wait, so don't. */
-  m_MountThreadState = mts;
+  mount_thread_state_ = mts;
 }
 
-void ThreadedMemoryCardWorker::HandleRequest(int iRequest) {
-  switch (iRequest) {
+void ThreadedMemoryCardWorker::HandleRequest(int request) {
+  switch (request) {
     case REQ_MOUNT:
-      m_bResult = m_pDriver->Mount(&m_RequestDevice);
-      m_aMountedDevices.push_back(m_RequestDevice);
+      result_ = driver_->Mount(&request_device_);
+      mounted_devices_.push_back(request_device_);
       break;
 
     case REQ_UNMOUNT: {
-      m_pDriver->Unmount(&m_RequestDevice);
+      driver_->Unmount(&request_device_);
       std::vector<UsbStorageDevice>::iterator it = find(
-          m_aMountedDevices.begin(), m_aMountedDevices.end(), m_RequestDevice);
-      if (it == m_aMountedDevices.end()) {
+          mounted_devices_.begin(), mounted_devices_.end(), request_device_);
+      if (it == mounted_devices_.end()) {
         LOG->Warn("Unmounted a device that wasn't mounted");
       } else {
-        m_aMountedDevices.erase(it);
+        mounted_devices_.erase(it);
       }
       break;
     }
@@ -199,63 +199,61 @@ void ThreadedMemoryCardWorker::RequestTimedOut() {
   /* We timed out, so the current operation will abort. The unmount request
    * may be skipped, if it's attempted during the timeout, so unmount all
    * mounted devices. */
-  for (unsigned i = 0; i < m_aMountedDevices.size(); ++i) {
-    m_pDriver->Unmount(&m_aMountedDevices[i]);
+  for (unsigned i = 0; i < mounted_devices_.size(); ++i) {
+    driver_->Unmount(&mounted_devices_[i]);
   }
 
-  m_aMountedDevices.clear();
+  mounted_devices_.clear();
 }
 
 void ThreadedMemoryCardWorker::DoHeartbeat() {
-  if (m_MountThreadState == paused) {
+  if (mount_thread_state_ == paused) {
     return;
   }
 
   // If true, detect and mount. If false, only detect.
-  bool bMount = (m_MountThreadState == detect_and_mount);
+  bool mount = (mount_thread_state_ == detect_and_mount);
 
-  std::vector<UsbStorageDevice> aStorageDevices;
+  std::vector<UsbStorageDevice> storage_devices;
   // LOG->Trace("update");
-  if (!m_pDriver->DoOneUpdate(bMount, aStorageDevices)) {
+  if (!driver_->DoOneUpdate(mount, storage_devices)) {
     return;
   }
 
-  UsbStorageDevicesMutex.Lock();
-  m_aUsbStorageDevices = aStorageDevices;
-  m_bUsbStorageDevicesChanged = true;
-  UsbStorageDevicesMutex.Unlock();
+  usb_storage_devices_mutex_.Lock();
+  usb_storage_devices_ = storage_devices;
+  usb_storage_devices_changed_ = true;
+  usb_storage_devices_mutex_.Unlock();
 }
 
-bool ThreadedMemoryCardWorker::Mount(const UsbStorageDevice* pDevice) {
-  ASSERT(TimeoutEnabled());
-
+bool ThreadedMemoryCardWorker::Mount(
+    const UsbStorageDevice* device, float timeout) {
   // If we're currently in a timed-out state, fail.
   if (IsTimedOut()) {
     return false;
   }
 
-  m_RequestDevice = *pDevice;
-  if (!DoRequest(REQ_MOUNT)) {
-    return false;
-  }
+  request_device_ = *device;
+  SetTimeout(timeout);
+  const bool finished = DoRequest(REQ_MOUNT);
+  SetTimeout(-1);
 
-  return m_bResult;
+  return finished && result_;
 }
 
-bool ThreadedMemoryCardWorker::Unmount(const UsbStorageDevice* pDevice) {
-  ASSERT(TimeoutEnabled());
-
+bool ThreadedMemoryCardWorker::Unmount(
+    const UsbStorageDevice* device, float timeout) {
   // If we're currently in a timed-out state, fail.
   if (IsTimedOut()) {
     return false;
   }
 
-  m_RequestDevice = *pDevice;
-  if (!DoRequest(REQ_UNMOUNT)) {
-    return false;
-  }
+  request_device_ = *device;
+  SetTimeout(timeout);
+  const bool finished = DoRequest(REQ_UNMOUNT);
+  SetTimeout(-1);
 
-  return true;
+  return finished;
 }
 
 static ThreadedMemoryCardWorker* g_pWorker = nullptr;
@@ -275,17 +273,17 @@ MemoryCardManager::MemoryCardManager() {
   g_pWorker = new ThreadedMemoryCardWorker;
 
   FOREACH_PlayerNumber(p) {
-    m_bCardLocked[p] = false;
-    m_bMounted[p] = false;
-    m_State[p] = MemoryCardState_NoCard;
+    card_locked_[p] = false;
+    mounted_[p] = false;
+    state_[p] = MemoryCardState_NoCard;
   }
 
   /* These can play at any time.  Preload them, so we don't cause a skip in
    * gameplay. */
-  m_soundReady.Load(THEME->GetPathS("MemoryCardManager", "ready"), true);
-  m_soundError.Load(THEME->GetPathS("MemoryCardManager", "error"), true);
-  m_soundTooLate.Load(THEME->GetPathS("MemoryCardManager", "too late"), true);
-  m_soundDisconnect.Load(
+  sound_ready_.Load(THEME->GetPathS("MemoryCardManager", "ready"), true);
+  sound_error_.Load(THEME->GetPathS("MemoryCardManager", "error"), true);
+  sound_too_late_.Load(THEME->GetPathS("MemoryCardManager", "too late"), true);
+  sound_disconnect_.Load(
       THEME->GetPathS("MemoryCardManager", "disconnect"), true);
 
   /* Mount the filesystems that we'll use with Mount().  Use a bogus root for
@@ -312,10 +310,10 @@ MemoryCardManager::~MemoryCardManager() {
 }
 
 void MemoryCardManager::Update() {
-  std::vector<UsbStorageDevice> vOld;
+  std::vector<UsbStorageDevice> old;
 
-  vOld = m_vStorageDevices;  // copy
-  if (!g_pWorker->StorageDevicesChanged(m_vStorageDevices)) {
+  old = storage_devices_;  // copy
+  if (!g_pWorker->StorageDevicesChanged(storage_devices_)) {
     return;
   }
 
@@ -331,19 +329,19 @@ void MemoryCardManager::UpdateAssignments() {
   }
 
   // make a list of unassigned
-  std::vector<UsbStorageDevice> vUnassignedDevices = m_vStorageDevices;  // copy
+  std::vector<UsbStorageDevice> unassigned_devices = storage_devices_;  // copy
 
   // remove cards that are already assigned
   FOREACH_PlayerNumber(p) {
-    UsbStorageDevice& assigned_device = m_Device[p];
+    UsbStorageDevice& assigned_device = device_[p];
     if (assigned_device.IsBlank()) {  // no card assigned to this player
       continue;
     }
 
-    for (std::vector<UsbStorageDevice>::iterator d = vUnassignedDevices.begin();
-         d != vUnassignedDevices.end(); ++d) {
+    for (std::vector<UsbStorageDevice>::iterator d = unassigned_devices.begin();
+         d != unassigned_devices.end(); ++d) {
       if (*d == assigned_device) {
-        vUnassignedDevices.erase(d);
+        unassigned_devices.erase(d);
         break;
       }
     }
@@ -352,17 +350,17 @@ void MemoryCardManager::UpdateAssignments() {
   // Try to assign each device to a player. If a player already has a device
   // assigned, and the device still exists, keep him on the same card.
   FOREACH_PlayerNumber(p) {
-    UsbStorageDevice& assigned_device = m_Device[p];
+    UsbStorageDevice& assigned_device = device_[p];
     if (!assigned_device.IsBlank()) {
       // The player has a card assigned. If it's been removed, clear it.
       std::vector<UsbStorageDevice>::iterator it = find(
-          m_vStorageDevices.begin(), m_vStorageDevices.end(), assigned_device);
-      if (it != m_vStorageDevices.end()) {
+          storage_devices_.begin(), storage_devices_.end(), assigned_device);
+      if (it != storage_devices_.end()) {
         /* The player has a card, and it's still plugged in. Update any
          * changed state, such as m_State. */
         LOG->Trace(
             "Player %d already has a card: '%s'", p + 1,
-            assigned_device.sOsMountDir.c_str());
+            assigned_device.os_mount_dir_.c_str());
         assigned_device = *it;
         continue;
       }
@@ -370,40 +368,41 @@ void MemoryCardManager::UpdateAssignments() {
       // The assigned card has been removed; clear it and re-search.
       LOG->Trace(
           "Player %i: disconnected bus %d port %d device %d path %s", p + 1,
-          assigned_device.iBus, assigned_device.iPort, assigned_device.iLevel,
-          assigned_device.sOsMountDir.c_str());
+          assigned_device.bus_, assigned_device.port_, assigned_device.level_,
+          assigned_device.os_mount_dir_.c_str());
       assigned_device.MakeBlank();
     }
 
     LOG->Trace("Looking for a card for Player %d", p + 1);
 
-    for (std::vector<UsbStorageDevice>::iterator d = vUnassignedDevices.begin();
-         d != vUnassignedDevices.end(); ++d) {
+    for (std::vector<UsbStorageDevice>::iterator d = unassigned_devices.begin();
+         d != unassigned_devices.end(); ++d) {
       // search for card dir match
-      if (!m_sMemoryCardOsMountPoint[p].Get().empty() &&
-          CompareNoCase(d->sOsMountDir, m_sMemoryCardOsMountPoint[p].Get())) {
+      if (!memory_card_os_mount_point_[p].Get().empty() &&
+          CompareNoCase(
+              d->os_mount_dir_, memory_card_os_mount_point_[p].Get())) {
         continue;  // not a match
       }
 
       // search for USB bus match
-      if (m_iMemoryCardUsbBus[p] != -1 && m_iMemoryCardUsbBus[p] != d->iBus) {
+      if (memory_card_usb_bus_[p] != -1 && memory_card_usb_bus_[p] != d->bus_) {
         continue;  // not a match
       }
 
-      if (m_iMemoryCardUsbPort[p] != -1 &&
-          m_iMemoryCardUsbPort[p] != d->iPort) {
+      if (memory_card_usb_port_[p] != -1 &&
+          memory_card_usb_port_[p] != d->port_) {
         continue;  // not a match
       }
 
-      if (m_iMemoryCardUsbLevel[p] != -1 &&
-          m_iMemoryCardUsbLevel[p] != d->iLevel) {
+      if (memory_card_usb_level_[p] != -1 &&
+          memory_card_usb_level_[p] != d->level_) {
         continue;  // not a match
       }
 
-      LOG->Trace("Player %i: matched %s", p + 1, d->sDevice.c_str());
+      LOG->Trace("Player %i: matched %s", p + 1, d->device_.c_str());
 
       assigned_device = *d;  // save a copy
-      vUnassignedDevices.erase(
+      unassigned_devices.erase(
           d);  // remove the device so we don't match it for another player
       break;
     }
@@ -415,31 +414,31 @@ void MemoryCardManager::UpdateAssignments() {
 void MemoryCardManager::CheckStateChanges() {
   // Deal with assignment changes.
   FOREACH_PlayerNumber(p) {
-    const UsbStorageDevice& new_device = m_Device[p];
+    const UsbStorageDevice& new_device = device_[p];
 
     MemoryCardState state = MemoryCardState_Invalid;
-    std::string sError;
+    std::string error;
 
-    if (m_bCardLocked[p]) {
-      if (m_FinalDevice[p].m_State == UsbStorageDevice::STATE_NONE) {
+    if (card_locked_[p]) {
+      if (final_device_[p].state_ == UsbStorageDevice::STATE_NONE) {
         /* We didn't have a card when we finalized, so we won't accept anything.
          * If anything is inserted (even if it's still checking), say TOO LATE.
          */
-        if (new_device.m_State == UsbStorageDevice::STATE_NONE) {
+        if (new_device.state_ == UsbStorageDevice::STATE_NONE) {
           state = MemoryCardState_NoCard;
         } else {
           state = MemoryCardState_TooLate;
         }
       } else {
         // We had a card inserted when we finalized.
-        if (new_device.m_State == UsbStorageDevice::STATE_NONE) {
+        if (new_device.state_ == UsbStorageDevice::STATE_NONE) {
           state = MemoryCardState_Removed;
         }
-        if (new_device.m_State == UsbStorageDevice::STATE_READY) {
-          if (m_FinalDevice[p].sSerial != new_device.sSerial) {
+        if (new_device.state_ == UsbStorageDevice::STATE_READY) {
+          if (final_device_[p].serial_ != new_device.serial_) {
             // A different card is inserted than we had when we finalized.
             state = MemoryCardState_Error;
-            sError = "Changed";
+            error = "Changed";
           }
         }
 
@@ -449,7 +448,7 @@ void MemoryCardManager::CheckStateChanges() {
     }
 
     if (state == MemoryCardState_Invalid) {
-      switch (new_device.m_State) {
+      switch (new_device.state_) {
         case UsbStorageDevice::STATE_NONE:
           state = MemoryCardState_NoCard;
           break;
@@ -460,7 +459,7 @@ void MemoryCardManager::CheckStateChanges() {
 
         case UsbStorageDevice::STATE_ERROR:
           state = MemoryCardState_Error;
-          sError = new_device.m_sError;
+          error = new_device.error_;
           break;
 
         case UsbStorageDevice::STATE_READY:
@@ -471,35 +470,36 @@ void MemoryCardManager::CheckStateChanges() {
       }
     }
 
-    MemoryCardState LastState = m_State[p];
-    if (m_State[p] != state) {
+    MemoryCardState last_state = state_[p];
+    if (state_[p] != state) {
       // play sound
       RageSoundParams params;
-      params.m_bIsCriticalSound = true;
+      params.is_critical_sound_ = true;
       switch (state) {
         case MemoryCardState_NoCard:
         case MemoryCardState_Removed:
-          if (LastState == MemoryCardState_Ready) {
-            m_soundDisconnect.Play(true, &params);
+          if (last_state == MemoryCardState_Ready) {
+            sound_disconnect_.Play(true, &params);
             MESSAGEMAN->Broadcast(
                 (MessageID)(Message_CardRemovedP1 + Enum::to_integral(p)));
           }
           break;
         case MemoryCardState_Ready:
-          m_soundReady.Play(true, &params);
+          sound_ready_.Play(true, &params);
           break;
         case MemoryCardState_TooLate:
-          m_soundTooLate.Play(true, &params);
+          sound_too_late_.Play(true, &params);
           break;
         case MemoryCardState_Error:
-          m_soundError.Play(true, &params);
+          sound_error_.Play(true, &params);
           break;
         default:
           break;
       }
 
-      m_State[p] = state;
-      m_sError[p] = sError;
+      state_[p] = state;
+      state_changed_at_[p].Touch();
+      error_[p] = error;
     }
   }
 
@@ -511,23 +511,23 @@ void MemoryCardManager::WaitForCheckingToComplete() {
 
   /* If either player's card is in STATE_CHECKING, we need to give it a chance
    * to finish up before returning. */
-  bool bLogged = false;
+  bool logged = false;
   while (!g_pWorker->IsTimedOut()) {
     // Check for changes.
     Update();
 
-    bool bEitherPlayerIsChecking = false;
+    bool either_player_is_checking = false;
     FOREACH_PlayerNumber(
-        p) if (m_Device[p].m_State == UsbStorageDevice::STATE_CHECKING)
-        bEitherPlayerIsChecking = true;
-    if (!bEitherPlayerIsChecking) {
+        p) if (device_[p].state_ == UsbStorageDevice::STATE_CHECKING)
+        either_player_is_checking = true;
+    if (!either_player_is_checking) {
       break;
     }
 
     /* Only if we need to, wait for something to happen. If we time out
      * waiting for a heartbeat, give up. */
-    if (!bLogged) {
-      bLogged = true;
+    if (!logged) {
+      logged = true;
       LOG->Trace(
           "One or more cards are in STATE_CHECKING; waiting for them ...");
     }
@@ -542,12 +542,12 @@ void MemoryCardManager::WaitForCheckingToComplete() {
 }
 
 bool MemoryCardManager::CardInserted(PlayerNumber pn) {
-  return m_Device[pn].m_State == UsbStorageDevice::STATE_CHECKING ||
-         m_Device[pn].m_State == UsbStorageDevice::STATE_READY;
+  return device_[pn].state_ == UsbStorageDevice::STATE_CHECKING ||
+         device_[pn].state_ == UsbStorageDevice::STATE_READY;
 }
 
 void MemoryCardManager::LockCard(PlayerNumber pn) {
-  if (m_bCardLocked[pn]) {
+  if (card_locked_[pn]) {
     return;
   }
 
@@ -556,18 +556,18 @@ void MemoryCardManager::LockCard(PlayerNumber pn) {
 
   /* If the card in this player's slot is ready, then use it. If there is
    * no card ready when we finalize, clear m_FinalDevice. */
-  if (m_Device[pn].m_State == UsbStorageDevice::STATE_READY) {
-    m_FinalDevice[pn] = m_Device[pn];
+  if (device_[pn].state_ == UsbStorageDevice::STATE_READY) {
+    final_device_[pn] = device_[pn];
   } else {
-    m_FinalDevice[pn] = UsbStorageDevice();
+    final_device_[pn] = UsbStorageDevice();
   }
 
   // Set this last, since it changes the behavior of CheckStateChanges.
-  m_bCardLocked[pn] = true;
+  card_locked_[pn] = true;
 }
 
 void MemoryCardManager::UnlockCard(PlayerNumber pn) {
-  m_bCardLocked[pn] = false;
+  card_locked_[pn] = false;
 
   g_pWorker->SetMountThreadState(ThreadedMemoryCardWorker::detect_and_mount);
 
@@ -576,36 +576,39 @@ void MemoryCardManager::UnlockCard(PlayerNumber pn) {
 }
 
 // Called just before reading or writing to the memory card. Should block.
-bool MemoryCardManager::MountCard(PlayerNumber pn, int iTimeout) {
+bool MemoryCardManager::MountCard(PlayerNumber pn, int timeout) {
   LOG->Trace("MemoryCardManager::MountCard(%i)", pn);
   if (GetCardState(pn) != MemoryCardState_Ready) {
     return false;
   }
-  ASSERT(!m_Device[pn].IsBlank());
+  ASSERT(!device_[pn].IsBlank());
 
   // Pause the mounting thread when we mount the first drive.
-  bool bStartingMemoryCardAccess = true;
-  FOREACH_PlayerNumber(p) if (m_bMounted[p]) bStartingMemoryCardAccess =
+  bool starting_memory_card_access = true;
+  FOREACH_PlayerNumber(p) if (mounted_[p]) starting_memory_card_access =
       false;  // already did
-  if (bStartingMemoryCardAccess) {
+  if (starting_memory_card_access) {
     // We're starting to do stuff to the memory cards.
-    this->PauseMountingThread(iTimeout);
+    this->PauseMountingThread();
   }
 
-  if (!g_pWorker->Mount(&m_Device[pn])) {
+  if (!g_pWorker->Mount(&device_[pn], static_cast<float>(timeout))) {
     LOG->Trace("MemoryCardManager::MountCard: mount failed");
-    if (bStartingMemoryCardAccess) {
+    if (starting_memory_card_access) {
       this->UnPauseMountingThread();
     }
 
     return false;
   }
 
-  m_bMounted[pn] = true;
+  mounted_[pn] = true;
 
-  RageFileDriver* pDriver =
+  // Limit the whole access, in case the card responds, but very slowly.
+  SetCardAccessTimeLimit(pn, static_cast<float>(timeout));
+
+  RageFileDriver* driver =
       FILEMAN->GetFileDriver(MEM_CARD_MOUNT_POINT_INTERNAL[pn]);
-  if (pDriver == nullptr) {
+  if (driver == nullptr) {
     LOG->Warn(
         "FILEMAN->GetFileDriver(%s) failed",
         MEM_CARD_MOUNT_POINT_INTERNAL[pn].c_str());
@@ -613,13 +616,13 @@ bool MemoryCardManager::MountCard(PlayerNumber pn, int iTimeout) {
   }
 
   // We don't want to unmount the timeout FS. Instead, just move the target.
-  pDriver->Remount(m_Device[pn].sOsMountDir);
+  driver->Remount(device_[pn].os_mount_dir_);
 
   // Flush mountpoints pointing to what we've mounted.
   FILEMAN->FlushDirCache(MEM_CARD_MOUNT_POINT[pn]);
   FILEMAN->FlushDirCache(MEM_CARD_MOUNT_POINT_INTERNAL[pn]);
 
-  FILEMAN->ReleaseFileDriver(pDriver);
+  FILEMAN->ReleaseFileDriver(driver);
 
   return true;
 }
@@ -627,82 +630,86 @@ bool MemoryCardManager::MountCard(PlayerNumber pn, int iTimeout) {
 /* Temporarily mount a specific card.  On unmount, the device will be reverted.
  * This is used to access cards in the editor. */
 bool MemoryCardManager::MountCard(
-    PlayerNumber pn, const UsbStorageDevice& d, int iTimeout) {
-  m_Device[pn] = d;
+    PlayerNumber pn, const UsbStorageDevice& d, int timeout) {
+  device_[pn] = d;
   CheckStateChanges();
-  return MountCard(pn, iTimeout);
+  return MountCard(pn, timeout);
 }
 
 /* Called when finished accessing a memory card.  If writes have been performed,
  * will block until flushed. */
-void MemoryCardManager::UnmountCard(PlayerNumber pn) {
+void MemoryCardManager::UnmountCard(PlayerNumber pn, int timeout) {
   LOG->Trace(
-      "MemoryCardManager::UnmountCard(%i) (mounted: %i)", pn, m_bMounted[pn]);
-  if (m_Device[pn].IsBlank()) {
+      "MemoryCardManager::UnmountCard(%i) (mounted: %i)", pn, mounted_[pn]);
+  if (device_[pn].IsBlank()) {
     return;
   }
 
-  if (!m_bMounted[pn]) {
+  if (!mounted_[pn]) {
     return;
   }
+
+  SetCardAccessTimeLimit(pn, -1);
 
   // Leave our own filesystem drivers mounted.  Unmount the kernel mount.
-  g_pWorker->Unmount(&m_Device[pn]);
+  if (!g_pWorker->Unmount(&device_[pn], static_cast<float>(timeout))) {
+    LOG->Warn("MemoryCardManager::UnmountCard: unmount failed");
+  }
 
   // Flush mountpoints pointing to what we've unmounted.
   FILEMAN->FlushDirCache(MEM_CARD_MOUNT_POINT[pn]);
   FILEMAN->FlushDirCache(MEM_CARD_MOUNT_POINT_INTERNAL[pn]);
 
-  m_bMounted[pn] = false;
+  mounted_[pn] = false;
 
   // Unpause the mounting thread when we unmount the last drive.
-  bool bNeedUnpause = true;
-  FOREACH_PlayerNumber(p) if (m_bMounted[p]) bNeedUnpause = false;
-  if (bNeedUnpause) {
+  bool need_unpause = true;
+  FOREACH_PlayerNumber(p) if (mounted_[p]) need_unpause = false;
+  if (need_unpause) {
     this->UnPauseMountingThread();
   }
 
   /* If memory card profiles are disabled, then this was assigned by passing to
    * a UsbStorageDevice to MountCard.  Remove the temporary assignment. */
   if (!g_bMemoryCardProfiles.Get()) {
-    m_Device[pn] = UsbStorageDevice();
+    device_[pn] = UsbStorageDevice();
     CheckStateChanges();
   }
 }
 
-bool MemoryCardManager::PathIsMemCard(std::string sDir) const {
-  FOREACH_PlayerNumber(p) if (!CompareNoCase(
-                                  Left(sDir, MEM_CARD_MOUNT_POINT[p].size()),
-                                  MEM_CARD_MOUNT_POINT[p])) return true;
-  return false;
+void MemoryCardManager::SetCardAccessTimeLimit(PlayerNumber pn, float seconds) {
+  RageFileDriver* driver = FILEMAN->GetFileDriver(MEM_CARD_MOUNT_POINT[pn]);
+  if (driver == nullptr) {
+    return;
+  }
+
+  RageFileDriverTimeout* timeout_driver =
+      dynamic_cast<RageFileDriverTimeout*>(driver);
+  if (timeout_driver != nullptr) {
+    timeout_driver->SetDeadline(seconds);
+  }
+
+  FILEMAN->ReleaseFileDriver(driver);
 }
 
 bool MemoryCardManager::IsNameAvailable(PlayerNumber pn) const {
-  return m_Device[pn].bIsNameAvailable;
+  return device_[pn].is_name_available_;
 }
 
 std::string MemoryCardManager::GetName(PlayerNumber pn) const {
-  return m_Device[pn].sName;
+  return device_[pn].name_;
 }
 
-void MemoryCardManager::PauseMountingThread(int iTimeout) {
+void MemoryCardManager::PauseMountingThread() {
   LOG->Trace("MemoryCardManager::PauseMountingThread");
 
   g_pWorker->SetMountThreadState(ThreadedMemoryCardWorker::paused);
-
-  // Start the timeout period.
-  g_pWorker->SetTimeout((float)iTimeout);
-  RageFileDriverTimeout::SetTimeout((float)iTimeout);
 }
 
 void MemoryCardManager::UnPauseMountingThread() {
   LOG->Trace("MemoryCardManager::UnPauseMountingThread");
 
   g_pWorker->SetMountThreadState(ThreadedMemoryCardWorker::detect_and_mount);
-
-  // End the timeout period.
-  g_pWorker->SetTimeout(-1);
-  RageFileDriverTimeout::SetTimeout(-1);
 }
 
 // lua start

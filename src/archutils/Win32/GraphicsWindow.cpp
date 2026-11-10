@@ -45,20 +45,20 @@ static std::string GetNewWindow() {
     return "(NULL)";
   }
 
-  DWORD iProcessID;
-  GetWindowThreadProcessId(h, &iProcessID);
+  DWORD process_id;
+  GetWindowThreadProcessId(h, &process_id);
 
-  std::string sName;
-  GetProcessFileName(iProcessID, sName);
+  std::string name;
+  GetProcessFileName(process_id, name);
 
-  sName = Basename(sName);
+  name = Basename(name);
 
-  return sName;
+  return name;
 }
 
 static LRESULT CALLBACK
-GraphicsWindow_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-  CHECKPOINT_M(ssprintf("%p, %u, %08x, %08x", hWnd, msg, wParam, lParam));
+GraphicsWindow_WndProc(HWND wnd, UINT msg, WPARAM w_param, LPARAM l_param) {
+  CHECKPOINT_M(ssprintf("%p, %u, %08x, %08x", wnd, msg, w_param, l_param));
 
   // Suppress autorun.
   if (msg == g_iQueryCancelAutoPlayMessage) {
@@ -67,48 +67,49 @@ GraphicsWindow_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
   switch (msg) {
     case WM_ACTIVATE: {
-      const bool bInactive = (LOWORD(wParam) == WA_INACTIVE);
-      const bool bMinimized = (HIWORD(wParam) != 0);
-      const bool bHadFocus = g_bHasFocus;
-      g_bHasFocus = !bInactive && !bMinimized;
+      const bool inactive = (LOWORD(w_param) == WA_INACTIVE);
+      const bool minimized = (HIWORD(w_param) != 0);
+      const bool had_focus = g_bHasFocus;
+      g_bHasFocus = !inactive && !minimized;
       LOG->Trace(
-          "WM_ACTIVATE (%i, %i): %s", bInactive, bMinimized,
+          "WM_ACTIVATE (%i, %i): %s", inactive, minimized,
           g_bHasFocus ? "has focus" : "doesn't have focus");
       if (!g_bHasFocus) {
-        std::string sName = GetNewWindow();
-        static std::set<std::string> sLostFocusTo;
-        sLostFocusTo.insert(sName);
-        std::string sStr;
-        for (std::set<std::string>::const_iterator it = sLostFocusTo.begin();
-             it != sLostFocusTo.end(); ++it) {
-          sStr += (sStr.size() ? ", " : "") + *it;
+        std::string name = GetNewWindow();
+        static std::set<std::string> lost_focus_to;
+        lost_focus_to.insert(name);
+        std::string str;
+        for (std::set<std::string>::const_iterator it = lost_focus_to.begin();
+             it != lost_focus_to.end(); ++it) {
+          str += (str.size() ? ", " : "") + *it;
         }
 
-        LOG->MapLog("LOST_FOCUS", "Lost focus to: %s", sStr.c_str());
+        LOG->MapLog("LOST_FOCUS", "Lost focus to: %s", str.c_str());
       }
 
-      if (!g_bD3D && !g_CurrentParams.windowed && !g_bRecreatingVideoMode) {
+      if (!g_bD3D && !g_CurrentParams.windowed_ && !g_bRecreatingVideoMode) {
         /* In OpenGL (not D3D), it's our job to unset and reset the
          * full-screen video mode when we focus changes, and to hide
          * and show the window. Hiding is done in WM_KILLFOCUS,
          * because that's where most other apps seem to do it. */
-        if (g_bHasFocus && !bHadFocus) {
+        if (g_bHasFocus && !had_focus) {
           ChangeDisplaySettingsEx(
-              g_CurrentParams.sDisplayId.c_str(), &g_FullScreenDevMode, nullptr,
-              CDS_FULLSCREEN, nullptr);
+              g_CurrentParams.display_id_.c_str(), &g_FullScreenDevMode,
+              nullptr, CDS_FULLSCREEN, nullptr);
           ShowWindow(g_hWndMain, SW_SHOWNORMAL);
           SetWindowPos(
               g_hWndMain, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-        } else if (!g_bHasFocus && bHadFocus) {
+        } else if (!g_bHasFocus && had_focus) {
           ChangeDisplaySettingsEx(
-              g_CurrentParams.sDisplayId.c_str(), nullptr, nullptr, 0, nullptr);
+              g_CurrentParams.display_id_.c_str(), nullptr, nullptr, 0,
+              nullptr);
         }
       }
 
       return 0;
     }
     case WM_KILLFOCUS:
-      if (!g_bD3D && !g_CurrentParams.windowed && !g_bRecreatingVideoMode) {
+      if (!g_bD3D && !g_CurrentParams.windowed_ && !g_bRecreatingVideoMode) {
         ShowWindow(g_hWndMain, SW_SHOWMINNOACTIVE);
       }
       break;
@@ -119,10 +120,10 @@ GraphicsWindow_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       //	case WM_GETMINMAXINFO:
 
     case WM_SETCURSOR:
-      if (!g_CurrentParams.windowed) {
+      if (!g_CurrentParams.windowed_) {
         // We check if the preference is false because we don't want
         // to show the cursor if the user has set it to false.
-        if (!PREFSMAN->m_bShowMouseCursor.Get()) {
+        if (!PREFSMAN->show_mouse_cursor_.Get()) {
           SetCursor(nullptr);
         }
         return 1;
@@ -130,7 +131,7 @@ GraphicsWindow_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
       break;
 
     case WM_SYSCOMMAND:
-      switch (wParam & 0xFFF0) {
+      switch (w_param & 0xFFF0) {
         case SC_MONITORPOWER:
         case SC_SCREENSAVE:
           return 0;
@@ -139,8 +140,8 @@ GraphicsWindow_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
     case WM_PAINT: {
       PAINTSTRUCT ps;
-      BeginPaint(hWnd, &ps);
-      EndPaint(hWnd, &ps);
+      BeginPaint(wnd, &ps);
+      EndPaint(wnd, &ps);
       break;
     }
 
@@ -149,7 +150,7 @@ GraphicsWindow_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_SYSKEYDOWN:
     case WM_SYSKEYUP:
     case WM_MOUSEWHEEL:  // might want to use this for
-                         // GET_WHEEL_DELTA_WPARAM(wParam) -aj
+                         // GET_WHEEL_DELTA_WPARAM(w_param) -aj
       // We handle all input ourself, via DirectInput.
       return 0;
 
@@ -161,39 +162,39 @@ GraphicsWindow_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_WINDOWPOSCHANGED: {
       /* If we're fullscreen and don't have focus, our window is hidden,
        * so GetClientRect isn't meaningful. */
-      if (!g_CurrentParams.windowed && !g_bHasFocus) {
+      if (!g_CurrentParams.windowed_ && !g_bHasFocus) {
         break;
       }
 
       RECT rect;
-      GetClientRect(hWnd, &rect);
+      GetClientRect(wnd, &rect);
 
-      int iWidth = rect.right - rect.left;
-      int iHeight = rect.bottom - rect.top;
-      if (g_CurrentParams.width != iWidth ||
-          g_CurrentParams.height != iHeight) {
-        g_CurrentParams.width = iWidth;
-        g_CurrentParams.height = iHeight;
+      int width = rect.right - rect.left;
+      int height = rect.bottom - rect.top;
+      if (g_CurrentParams.width_ != width ||
+          g_CurrentParams.height_ != height) {
+        g_CurrentParams.width_ = width;
+        g_CurrentParams.height_ = height;
         g_bResolutionChanged = true;
       }
       break;
     }
     case WM_COPYDATA: {
-      PCOPYDATASTRUCT pMyCDS = (PCOPYDATASTRUCT)lParam;
-      std::string sCommandLine((char*)pMyCDS->lpData, pMyCDS->cbData);
+      PCOPYDATASTRUCT my_cds = (PCOPYDATASTRUCT)l_param;
+      std::string command_line((char*)my_cds->lpData, my_cds->cbData);
       CommandLineActions::CommandLineArgs args;
-      split(sCommandLine, "|", args.argv, false);
+      split(command_line, "|", args.argv_, false);
       CommandLineActions::ToProcess.push_back(args);
       break;
     }
   }
 
-  CHECKPOINT_M(ssprintf("%p, %u, %08x, %08x", hWnd, msg, wParam, lParam));
+  CHECKPOINT_M(ssprintf("%p, %u, %08x, %08x", wnd, msg, w_param, l_param));
 
   if (m_bWideWindowClass) {
-    return DefWindowProcW(hWnd, msg, wParam, lParam);
+    return DefWindowProcW(wnd, msg, w_param, l_param);
   } else {
-    return DefWindowProcA(hWnd, msg, wParam, lParam);
+    return DefWindowProcA(wnd, msg, w_param, l_param);
   }
 }
 
@@ -201,8 +202,8 @@ static void AdjustVideoModeParams(VideoModeParams& p) {
   DEVMODE dm;
   ZERO(dm);
   dm.dmSize = sizeof(dm);
-  if (!EnumDisplaySettings(p.sDisplayId.c_str(), ENUM_CURRENT_SETTINGS, &dm)) {
-    p.rate = 60;
+  if (!EnumDisplaySettings(p.display_id_.c_str(), ENUM_CURRENT_SETTINGS, &dm)) {
+    p.rate_ = 60;
     LOG->Warn(
         "%s",
         werr_ssprintf(GetLastError(), "EnumDisplaySettings failed").c_str());
@@ -220,46 +221,47 @@ static void AdjustVideoModeParams(VideoModeParams& p) {
    * use Win32 display functions such as ChangeDisplaySettings. */
   if (!(dm.dmFields & DM_DISPLAYFREQUENCY) || dm.dmDisplayFrequency == 0 ||
       dm.dmDisplayFrequency == 1) {
-    p.rate = 60;
+    p.rate_ = 60;
     LOG->Warn(
         "EnumDisplaySettings doesn't know what the refresh rate is. %d %d %d",
         dm.dmPelsWidth, dm.dmPelsHeight, dm.dmBitsPerPel);
   } else {
-    p.rate = dm.dmDisplayFrequency;
+    p.rate_ = dm.dmDisplayFrequency;
   }
 }
 
 /* Set the display mode to the given size, bit depth and refresh.
  * The refresh setting may be ignored. */
 std::string GraphicsWindow::SetScreenMode(const VideoModeParams& p) {
-  if (p.windowed) {
+  if (p.windowed_) {
     // We're going windowed. If we were previously fullscreen, reset.
-    ChangeDisplaySettingsEx(p.sDisplayId.c_str(), nullptr, nullptr, 0, nullptr);
+    ChangeDisplaySettingsEx(
+        p.display_id_.c_str(), nullptr, nullptr, 0, nullptr);
 
     return std::string();
   }
 
-  DEVMODE DevMode;
-  ZERO(DevMode);
-  DevMode.dmSize = sizeof(DEVMODE);
-  DevMode.dmPelsWidth = p.width;
-  DevMode.dmPelsHeight = p.height;
-  DevMode.dmBitsPerPel = p.bpp;
-  DevMode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+  DEVMODE dev_mode;
+  ZERO(dev_mode);
+  dev_mode.dmSize = sizeof(DEVMODE);
+  dev_mode.dmPelsWidth = p.width_;
+  dev_mode.dmPelsHeight = p.height_;
+  dev_mode.dmBitsPerPel = p.bpp_;
+  dev_mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
 
-  if (p.rate != REFRESH_DEFAULT) {
-    DevMode.dmDisplayFrequency = p.rate;
-    DevMode.dmFields |= DM_DISPLAYFREQUENCY;
+  if (p.rate_ != REFRESH_DEFAULT) {
+    dev_mode.dmDisplayFrequency = p.rate_;
+    dev_mode.dmFields |= DM_DISPLAYFREQUENCY;
   }
-  ChangeDisplaySettingsEx(p.sDisplayId.c_str(), nullptr, nullptr, 0, nullptr);
+  ChangeDisplaySettingsEx(p.display_id_.c_str(), nullptr, nullptr, 0, nullptr);
 
   int ret = ChangeDisplaySettingsEx(
-      p.sDisplayId.c_str(), &DevMode, nullptr, CDS_FULLSCREEN, nullptr);
+      p.display_id_.c_str(), &dev_mode, nullptr, CDS_FULLSCREEN, nullptr);
   if (ret != DISP_CHANGE_SUCCESSFUL &&
-      (DevMode.dmFields & DM_DISPLAYFREQUENCY)) {
-    DevMode.dmFields &= ~DM_DISPLAYFREQUENCY;
+      (dev_mode.dmFields & DM_DISPLAYFREQUENCY)) {
+    dev_mode.dmFields &= ~DM_DISPLAYFREQUENCY;
     ret = ChangeDisplaySettingsEx(
-        p.sDisplayId.c_str(), &DevMode, nullptr, CDS_FULLSCREEN, nullptr);
+        p.display_id_.c_str(), &dev_mode, nullptr, CDS_FULLSCREEN, nullptr);
   }
 
   // XXX: append error
@@ -267,12 +269,12 @@ std::string GraphicsWindow::SetScreenMode(const VideoModeParams& p) {
     return "Couldn't set screen mode";
   }
 
-  g_FullScreenDevMode = DevMode;
+  g_FullScreenDevMode = dev_mode;
   return std::string();
 }
 
-static int GetWindowStyle(bool bWindowed, bool bWindowIsFullscreenBorderless) {
-  if (bWindowed && !bWindowIsFullscreenBorderless) {
+static int GetWindowStyle(bool windowed, bool window_is_fullscreen_borderless) {
+  if (windowed && !window_is_fullscreen_borderless) {
     return WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
   } else {
     return WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
@@ -282,14 +284,14 @@ static int GetWindowStyle(bool bWindowed, bool bWindowIsFullscreenBorderless) {
 /* Set the final window size, set the window text and icon, and then unhide the
  * window. */
 void GraphicsWindow::CreateGraphicsWindow(
-    const VideoModeParams& p, bool bForceRecreateWindow) {
-  auto resetDeviceMode = [=](DEVMODE& mode) {
+    const VideoModeParams& p, bool force_recreate_window) {
+  auto reset_device_mode = [=](DEVMODE& mode) {
     ZeroMemory(&mode, sizeof(DEVMODE));
     mode.dmSize = sizeof(DEVMODE);
     mode.dmDriverExtra = 0;
   };
 
-  auto deviceModeIsValid = [=](const DEVMODE& mode) {
+  auto device_mode_is_valid = [=](const DEVMODE& mode) {
     return (mode.dmFields & DM_PELSWIDTH) && (mode.dmFields & DM_PELSHEIGHT) &&
            (mode.dmFields & DM_DISPLAYFREQUENCY) &&
            (mode.dmBitsPerPel >= 32 || !(mode.dmFields & DM_BITSPERPEL));
@@ -301,7 +303,7 @@ void GraphicsWindow::CreateGraphicsWindow(
   AdjustVideoModeParams(g_CurrentParams);
 
   DEVMODE devmode;
-  resetDeviceMode(devmode);
+  reset_device_mode(devmode);
 
   // Top left corner of monitor
   POINTL pos;
@@ -312,21 +314,21 @@ void GraphicsWindow::CreateGraphicsWindow(
 
   // Look for the preferred display's position.
   if (EnumDisplaySettingsEx(
-          p.sDisplayId.c_str(), ENUM_CURRENT_SETTINGS, &devmode, 0) &&
-      deviceModeIsValid(devmode) && (devmode.dmFields & DM_POSITION)) {
+          p.display_id_.c_str(), ENUM_CURRENT_SETTINGS, &devmode, 0) &&
+      device_mode_is_valid(devmode) && (devmode.dmFields & DM_POSITION)) {
     pos = devmode.dmPosition;
-    resetDeviceMode(devmode);
+    reset_device_mode(devmode);
   }
 
-  if (g_hWndMain == nullptr || bForceRecreateWindow) {
-    int iWindowStyle =
-        GetWindowStyle(p.windowed, p.bWindowIsFullscreenBorderless);
+  if (g_hWndMain == nullptr || force_recreate_window) {
+    int window_style =
+        GetWindowStyle(p.windowed_, p.window_is_fullscreen_borderless_);
 
     AppInstance inst;
-    HWND hWnd = CreateWindow(
-        g_sClassName.c_str(), "app", iWindowStyle, 0, 0, 0, 0, nullptr, nullptr,
+    HWND wnd = CreateWindow(
+        g_sClassName.c_str(), "app", window_style, 0, 0, 0, 0, nullptr, nullptr,
         inst, nullptr);
-    if (hWnd == nullptr) {
+    if (wnd == nullptr) {
       RageException::Throw(
           "%s", werr_ssprintf(GetLastError(), "CreateWindow").c_str());
     }
@@ -338,13 +340,13 @@ void GraphicsWindow::CreateGraphicsWindow(
       // While we change to the new window, don't do ChangeDisplaySettings in
       // WM_ACTIVATE.
       g_bRecreatingVideoMode = true;
-      SetForegroundWindow(hWnd);
+      SetForegroundWindow(wnd);
       g_bRecreatingVideoMode = false;
 
       GraphicsWindow::DestroyGraphicsWindow();
     }
 
-    g_hWndMain = hWnd;
+    g_hWndMain = wnd;
     CrashHandler::SetForegroundWindow(g_hWndMain);
     g_HDC = GetDC(g_hWndMain);
   }
@@ -352,12 +354,13 @@ void GraphicsWindow::CreateGraphicsWindow(
   // Update the window title.
   do {
     if (m_bWideWindowClass) {
-      if (SetWindowText(g_hWndMain, ConvertUTF8ToACP(p.sWindowTitle).c_str())) {
+      if (SetWindowText(
+              g_hWndMain, ConvertUTF8ToACP(p.window_title_).c_str())) {
         break;
       }
     }
 
-    SetWindowTextA(g_hWndMain, ConvertUTF8ToACP(p.sWindowTitle).c_str());
+    SetWindowTextA(g_hWndMain, ConvertUTF8ToACP(p.window_title_).c_str());
   } while (0);
 
   // Update the window icon.
@@ -368,7 +371,7 @@ void GraphicsWindow::CreateGraphicsWindow(
     DestroyIcon(g_hIcon);
     g_hIcon = nullptr;
   }
-  g_hIcon = IconFromFile(p.sIconFile);
+  g_hIcon = IconFromFile(p.icon_file_);
   if (g_hIcon != nullptr) {
     SetClassLongPtrA(
         g_hWndMain, GCLP_HICON, reinterpret_cast<LONG_PTR>(g_hIcon));
@@ -376,46 +379,46 @@ void GraphicsWindow::CreateGraphicsWindow(
 
   /* The window style may change as a result of switching to or from fullscreen;
    * apply it. Don't change the WS_VISIBLE bit. */
-  int iWindowStyle =
-      GetWindowStyle(p.windowed, p.bWindowIsFullscreenBorderless);
+  int window_style =
+      GetWindowStyle(p.windowed_, p.window_is_fullscreen_borderless_);
   if (GetWindowLong(g_hWndMain, GWL_STYLE) & WS_VISIBLE) {
-    iWindowStyle |= WS_VISIBLE;
+    window_style |= WS_VISIBLE;
   }
-  SetWindowLong(g_hWndMain, GWL_STYLE, iWindowStyle);
+  SetWindowLong(g_hWndMain, GWL_STYLE, window_style);
 
   // Set rectangle for window based on the preferred display and resolution
-  RECT WindowRect;
-  SetRect(&WindowRect, pos.x, pos.y, pos.x + p.width, pos.y + p.height);
-  AdjustWindowRect(&WindowRect, iWindowStyle, FALSE);
+  RECT window_rect;
+  SetRect(&window_rect, pos.x, pos.y, pos.x + p.width_, pos.y + p.height_);
+  AdjustWindowRect(&window_rect, window_style, FALSE);
 
-  // LOG->Warn( "w = %d, h = %d", p.width, p.height );
+  // LOG->Warn( "w = %d, h = %d", p.width_, p.height_ );
 
-  const int iWidth = WindowRect.right - WindowRect.left;
-  const int iHeight = WindowRect.bottom - WindowRect.top;
+  const int width = window_rect.right - window_rect.left;
+  const int height = window_rect.bottom - window_rect.top;
 
   int x = pos.x, y = pos.y;
   /* If windowed and not fullscreen borderless, center the window on the primary
    * display. Otherwise the window will be centered on the last display option
    * that was hovered before selecting Windowed in Options*/
-  if (p.windowed && !p.bWindowIsFullscreenBorderless) {
+  if (p.windowed_ && !p.window_is_fullscreen_borderless_) {
     if (EnumDisplaySettingsEx(NULL, ENUM_CURRENT_SETTINGS, &devmode, 0) &&
-        deviceModeIsValid(devmode) && (devmode.dmFields & DM_POSITION)) {
-      WindowRect.left = devmode.dmPosition.x;
-      WindowRect.top = devmode.dmPosition.y;
-      WindowRect.right = devmode.dmPosition.x + devmode.dmPelsWidth;
-      WindowRect.bottom = devmode.dmPosition.y + devmode.dmPelsHeight;
+        device_mode_is_valid(devmode) && (devmode.dmFields & DM_POSITION)) {
+      window_rect.left = devmode.dmPosition.x;
+      window_rect.top = devmode.dmPosition.y;
+      window_rect.right = devmode.dmPosition.x + devmode.dmPelsWidth;
+      window_rect.bottom = devmode.dmPosition.y + devmode.dmPelsHeight;
     }
 
-    x = WindowRect.left + (WindowRect.right - WindowRect.left - iWidth) / 2;
-    y = WindowRect.top + (WindowRect.bottom - WindowRect.top - iHeight) / 2;
+    x = window_rect.left + (window_rect.right - window_rect.left - width) / 2;
+    y = window_rect.top + (window_rect.bottom - window_rect.top - height) / 2;
   }
 
-  resetDeviceMode(devmode);
+  reset_device_mode(devmode);
 
   /* Move and resize the window. SWP_FRAMECHANGED causes the above
    * SetWindowLong to take effect. */
   if (!SetWindowPos(
-          g_hWndMain, HWND_NOTOPMOST, x, y, iWidth, iHeight,
+          g_hWndMain, HWND_NOTOPMOST, x, y, width, height,
           SWP_FRAMECHANGED | SWP_SHOWWINDOW)) {
     LOG->Warn("%s", werr_ssprintf(GetLastError(), "SetWindowPos").c_str());
   }
@@ -467,14 +470,14 @@ void GraphicsWindow::DestroyGraphicsWindow() {
   CHECKPOINT;
 }
 
-void GraphicsWindow::Initialize(bool bD3D) {
+void GraphicsWindow::Initialize(bool d3d) {
   // A few things need to be handled differently for D3D.
-  g_bD3D = bD3D;
+  g_bD3D = d3d;
 
   AppInstance inst;
   do {
-    const std::wstring wsClassName = RStringToWstring(g_sClassName);
-    WNDCLASSW WindowClassW = {
+    const std::wstring class_name = RStringToWstring(g_sClassName);
+    WNDCLASSW window_class_w = {
         CS_OWNDC | CS_BYTEALIGNCLIENT,
         GraphicsWindow_WndProc,
         0,                              /* cbClsExtra */
@@ -484,15 +487,15 @@ void GraphicsWindow::Initialize(bool bD3D) {
         LoadCursor(nullptr, IDC_ARROW), /* default cursor */
         nullptr,                        /* hbrBackground */
         nullptr,                        /* lpszMenuName */
-        wsClassName.c_str()             /* lpszClassName */
+        class_name.c_str()              /* lpszClassName */
     };
 
     m_bWideWindowClass = true;
-    if (RegisterClassW(&WindowClassW)) {
+    if (RegisterClassW(&window_class_w)) {
       break;
     }
 
-    WNDCLASS WindowClassA = {
+    WNDCLASS window_class_a = {
         CS_OWNDC | CS_BYTEALIGNCLIENT,
         GraphicsWindow_WndProc,
         0,                              /* cbClsExtra */
@@ -506,7 +509,7 @@ void GraphicsWindow::Initialize(bool bD3D) {
     };
 
     m_bWideWindowClass = false;
-    if (!RegisterClassA(&WindowClassA)) {
+    if (!RegisterClassA(&window_class_a)) {
       RageException::Throw(
           "%s", werr_ssprintf(GetLastError(), "RegisterClass").c_str());
     }
@@ -523,7 +526,7 @@ void GraphicsWindow::Shutdown() {
    * we're shutting down OpenGL to try D3D, this will cause extra mode
    * switches. However, we need to do this before displaying dialogs. */
   ChangeDisplaySettingsEx(
-      g_CurrentParams.sDisplayId.c_str(), nullptr, nullptr, 0, nullptr);
+      g_CurrentParams.display_id_.c_str(), nullptr, nullptr, 0, nullptr);
 
   AppInstance inst;
   UnregisterClass(g_sClassName.c_str(), inst);
@@ -559,71 +562,71 @@ void GraphicsWindow::Update() {
 HWND GraphicsWindow::GetHwnd() { return g_hWndMain; }
 
 void GraphicsWindow::GetDisplaySpecs(DisplaySpecs& out) {
-  auto resetDeviceMode = [=](DEVMODE& mode) {
+  auto reset_device_mode = [=](DEVMODE& mode) {
     ZeroMemory(&mode, sizeof(DEVMODE));
     mode.dmSize = sizeof(DEVMODE);
     mode.dmDriverExtra = 0;
   };
 
-  auto deviceModeIsValid = [=](const DEVMODE& mode) {
+  auto device_mode_is_valid = [=](const DEVMODE& mode) {
     return (mode.dmFields & DM_PELSWIDTH) && (mode.dmFields & DM_PELSHEIGHT) &&
            (mode.dmFields & DM_DISPLAYFREQUENCY) &&
            (mode.dmBitsPerPel >= 32 || !(mode.dmFields & DM_BITSPERPEL));
   };
 
   DEVMODE devmode;
-  resetDeviceMode(devmode);
+  reset_device_mode(devmode);
 
-  DWORD deviceIter = 0;
+  DWORD device_iter = 0;
   DISPLAY_DEVICE dd;
   ZeroMemory(&dd, sizeof(dd));
   dd.cb = sizeof(dd);
 
   // Loop through all displays and their display settings to create a
   // DisplaySpec for each display.
-  while (EnumDisplayDevices(NULL, deviceIter++, &dd, 0)) {
+  while (EnumDisplayDevices(NULL, device_iter++, &dd, 0)) {
     int mode = 0;
-    std::set<DisplayMode> dispModes;
+    std::set<DisplayMode> disp_modes;
 
     while (EnumDisplaySettingsEx(dd.DeviceName, mode++, &devmode, 0)) {
-      if (deviceModeIsValid(devmode)) {
+      if (device_mode_is_valid(devmode)) {
         DisplayMode m = {
             devmode.dmPelsWidth, devmode.dmPelsHeight,
             static_cast<double>(devmode.dmDisplayFrequency)};
-        dispModes.insert(m);
+        disp_modes.insert(m);
       }
-      resetDeviceMode(devmode);
+      reset_device_mode(devmode);
     }
 
     // Clean up the device name to store as the DisplaySpec ID
-    std::string sDeviceName;
-    sDeviceName = dd.DeviceName;
-    TrimRight(sDeviceName);
+    std::string device_name;
+    device_name = dd.DeviceName;
+    TrimRight(device_name);
 
     // Make the DisplaySpec Name more friendly by removing the "\\.\" prefix on
     // most Windows display devices
-    std::string modeName;
-    modeName = sDeviceName;
-    TrimLeft(modeName, "\\");
-    TrimLeft(modeName, ".");
-    TrimLeft(modeName, "\\");
+    std::string mode_name;
+    mode_name = device_name;
+    TrimLeft(mode_name, "\\");
+    TrimLeft(mode_name, ".");
+    TrimLeft(mode_name, "\\");
 
     // Get the current display mode
     // Set the ENUM_CURRENT_SETTINGS flag so that we only store DisplaySpecs for
     // valid displays
     if (EnumDisplaySettingsEx(
             dd.DeviceName, ENUM_CURRENT_SETTINGS, &devmode, 0) &&
-        deviceModeIsValid(devmode) && (devmode.dmFields & DM_POSITION)) {
+        device_mode_is_valid(devmode) && (devmode.dmFields & DM_POSITION)) {
       DisplayMode m = {
           devmode.dmPelsWidth, devmode.dmPelsHeight,
           static_cast<double>(devmode.dmDisplayFrequency)};
       RectI bounds = {
-          devmode.dmPosition.x, devmode.dmPosition.y, static_cast<int>(m.width),
-          static_cast<int>(m.height)};
-      out.insert(DisplaySpec(sDeviceName, modeName, dispModes, m, bounds));
-    } else if (!dispModes.empty()) {
+          devmode.dmPosition.x, devmode.dmPosition.y,
+          static_cast<int>(m.width_), static_cast<int>(m.height_)};
+      out.insert(DisplaySpec(device_name, mode_name, disp_modes, m, bounds));
+    } else if (!disp_modes.empty()) {
       LOG->Warn("Could not retrieve valid current display mode");
-      out.insert(DisplaySpec(sDeviceName, modeName, *dispModes.begin()));
+      out.insert(DisplaySpec(device_name, mode_name, *disp_modes.begin()));
     }
   }
   if (out.size() == 0) {
@@ -631,7 +634,7 @@ void GraphicsWindow::GetDisplaySpecs(DisplaySpecs& out) {
   }
   ZeroMemory(&dd, sizeof(dd));
   dd.cb = sizeof(dd);
-  resetDeviceMode(devmode);
+  reset_device_mode(devmode);
 }
 
 /*

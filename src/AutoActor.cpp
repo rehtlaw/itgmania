@@ -9,67 +9,60 @@
 #include "global.h"
 
 void AutoActor::Unload() {
-  if (m_pActor != nullptr) {
-    delete m_pActor;
+  if (actor_ != nullptr) {
+    delete actor_;
   }
-  m_pActor = nullptr;
+  actor_ = nullptr;
 }
 
 AutoActor::AutoActor(const AutoActor& cpy) {
-  if (cpy.m_pActor == nullptr) {
-    m_pActor = nullptr;
+  if (cpy.actor_ == nullptr) {
+    actor_ = nullptr;
   } else {
-    m_pActor = cpy.m_pActor->Copy();
+    actor_ = cpy.actor_->Copy();
   }
 }
 
 AutoActor& AutoActor::operator=(const AutoActor& cpy) {
   Unload();
 
-  if (cpy.m_pActor == nullptr) {
-    m_pActor = nullptr;
+  if (cpy.actor_ == nullptr) {
+    actor_ = nullptr;
   } else {
-    m_pActor = cpy.m_pActor->Copy();
+    actor_ = cpy.actor_->Copy();
   }
   return *this;
 }
 
-void AutoActor::Load(Actor* pActor) {
+void AutoActor::Load(Actor* actor) {
   Unload();
-  m_pActor = pActor;
+  actor_ = actor;
 }
 
-void AutoActor::Load(const std::string& sPath) {
+void AutoActor::Load(const std::string& path) {
   Unload();
-  m_pActor = ActorUtil::MakeActor(sPath);
+  actor_ = ActorUtil::MakeActor(path);
 
   // If a Condition is false, MakeActor will return nullptr.
-  if (m_pActor == nullptr) {
-    m_pActor = new Actor;
+  if (actor_ == nullptr) {
+    actor_ = new Actor;
   }
 }
 
 void AutoActor::LoadB(
-    const std::string& sMetricsGroup, const std::string& sElement) {
+    const std::string& metrics_group, const std::string& element) {
   ThemeManager::PathInfo pi;
-  bool b = THEME->GetPathInfo(pi, EC_BGANIMATIONS, sMetricsGroup, sElement);
+  bool b = THEME->GetPathInfo(pi, EC_BGANIMATIONS, metrics_group, element);
   ASSERT(b);
-  LuaThreadVariable var1("MatchingMetricsGroup", pi.sMatchingMetricsGroup);
-  LuaThreadVariable var2("MatchingElement", pi.sMatchingElement);
-  Load(pi.sResolvedPath);
+  LuaThreadVariable var1("MatchingMetricsGroup", pi.matching_metrics_group_);
+  LuaThreadVariable var2("MatchingElement", pi.matching_element_);
+  Load(pi.resolved_path_);
 }
 
-void AutoActor::LoadActorFromNode(const XNode* pNode, Actor* pParent) {
+void AutoActor::LoadActorFromNode(const XNode* node, Actor* parent) {
   Unload();
 
-  m_pActor = ActorUtil::LoadFromNode(pNode, pParent);
-}
-
-void AutoActor::LoadAndSetName(
-    const std::string& sScreenName, const std::string& sActorName) {
-  Load(THEME->GetPathG(sScreenName, sActorName));
-  m_pActor->SetName(sActorName);
-  ActorUtil::LoadAllCommands(*m_pActor, sScreenName);
+  actor_ = ActorUtil::LoadFromNode(node, parent);
 }
 
 /*

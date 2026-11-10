@@ -63,10 +63,9 @@ static std::map<std::string, std::string> LogMaps;
 
 #define LOG_PATH "/Logs/log.txt"
 #define INFO_PATH "/Logs/info.txt"
-#define TIME_PATH "/Logs/timelog.txt"
 #define USER_PATH "/Logs/userlog.txt"
 
-static RageFile *g_fileLog, *g_fileInfo, *g_fileUserLog, *g_fileTimeLog;
+static RageFile *g_fileLog, *g_fileInfo, *g_fileUserLog;
 
 /* Mutex writes to the files.  Writing to files is not thread-aware, and this is
  * the only place we write to the same file from multiple threads. */
@@ -84,39 +83,30 @@ enum {
   WRITE_TO_USER_LOG = 0x02,
 
   /* Whether this line should be loud when written to log.txt (warnings). */
-  WRITE_LOUD = 0x04,
-  WRITE_TO_TIME = 0x08
+  WRITE_LOUD = 0x04
 };
 
 RageLog::RageLog()
-    : m_bLogToDisk(false),
-      m_bInfoToDisk(false),
-      m_bUserLogToDisk(false),
-      m_bFlush(false),
-      m_bShowLogOutput(false) {
+    : log_to_disk_(false),
+      info_to_disk_(false),
+      user_log_to_disk_(false),
+      flush_(false),
+      show_log_output_(false) {
   g_fileLog = new RageFile;
   g_fileInfo = new RageFile;
   g_fileUserLog = new RageFile;
-  g_fileTimeLog = new RageFile;
-
-  if (m_bLogToDisk &&
-      !g_fileTimeLog->Open(TIME_PATH, RageFile::WRITE | RageFile::STREAMED)) {
-    fprintf(
-        stderr, "Couldn't open %s: %s\n", TIME_PATH,
-        g_fileTimeLog->GetError().c_str());
-  }
 
   g_Mutex = new RageMutex("Log");
 }
 
 RageLog::~RageLog() {
   /* Add the mapped log data to info.txt. */
-  const std::string AdditionalLog = GetAdditionalLog();
-  std::vector<std::string> AdditionalLogLines;
-  split(AdditionalLog, "\n", AdditionalLogLines);
-  for (unsigned i = 0; i < AdditionalLogLines.size(); ++i) {
-    Trim(AdditionalLogLines[i]);
-    this->Info("%s", AdditionalLogLines[i].c_str());
+  const std::string additional_log = GetAdditionalLog();
+  std::vector<std::string> additional_log_lines;
+  split(additional_log, "\n", additional_log_lines);
+  for (unsigned i = 0; i < additional_log_lines.size(); ++i) {
+    Trim(additional_log_lines[i]);
+    this->Info("%s", additional_log_lines[i].c_str());
   }
 
   Flush();
@@ -124,7 +114,6 @@ RageLog::~RageLog() {
   g_fileLog->Close();
   g_fileInfo->Close();
   g_fileUserLog->Close();
-  g_fileTimeLog->Close();
 
   RageUtil::SafeDelete(g_Mutex);
   RageUtil::SafeDelete(g_fileLog);
@@ -133,13 +122,13 @@ RageLog::~RageLog() {
 }
 
 void RageLog::SetLogToDisk(bool b) {
-  if (m_bLogToDisk == b) {
+  if (log_to_disk_ == b) {
     return;
   }
 
-  m_bLogToDisk = b;
+  log_to_disk_ = b;
 
-  if (!m_bLogToDisk) {
+  if (!log_to_disk_) {
     if (g_fileLog->IsOpen()) {
       g_fileLog->Close();
     }
@@ -154,13 +143,13 @@ void RageLog::SetLogToDisk(bool b) {
 }
 
 void RageLog::SetInfoToDisk(bool b) {
-  if (m_bInfoToDisk == b) {
+  if (info_to_disk_ == b) {
     return;
   }
 
-  m_bInfoToDisk = b;
+  info_to_disk_ = b;
 
-  if (!m_bInfoToDisk) {
+  if (!info_to_disk_) {
     if (g_fileInfo->IsOpen()) {
       g_fileInfo->Close();
     }
@@ -175,13 +164,13 @@ void RageLog::SetInfoToDisk(bool b) {
 }
 
 void RageLog::SetUserLogToDisk(bool b) {
-  if (m_bUserLogToDisk == b) {
+  if (user_log_to_disk_ == b) {
     return;
   }
 
-  m_bUserLogToDisk = b;
+  user_log_to_disk_ = b;
 
-  if (!m_bUserLogToDisk) {
+  if (!user_log_to_disk_) {
     if (g_fileUserLog->IsOpen()) {
       g_fileUserLog->Close();
     }
@@ -194,15 +183,15 @@ void RageLog::SetUserLogToDisk(bool b) {
   }
 }
 
-void RageLog::SetFlushing(bool b) { m_bFlush = b; }
+void RageLog::SetFlushing(bool b) { flush_ = b; }
 
 /* Enable or disable display of output to stdout, or a console window in
  * Windows. */
 void RageLog::SetShowLogOutput(bool show) {
-  m_bShowLogOutput = show;
+  show_log_output_ = show;
 
 #if defined(_WIN32)
-  if (m_bShowLogOutput) {
+  if (show_log_output_) {
     // create a new console window and attach standard handles
     AllocConsole();
     SetConsoleOutputCP(CP_UTF8);
@@ -217,10 +206,10 @@ void RageLog::SetShowLogOutput(bool show) {
 void RageLog::Trace(const char* fmt, ...) {
   va_list va;
   va_start(va, fmt);
-  std::string sBuff = vssprintf(fmt, va);
+  std::string buff = vssprintf(fmt, va);
   va_end(va);
 
-  Write(0, sBuff);
+  Write(0, buff);
 }
 
 /* Use this for more important information; it'll always be included
@@ -228,73 +217,62 @@ void RageLog::Trace(const char* fmt, ...) {
 void RageLog::Info(const char* fmt, ...) {
   va_list va;
   va_start(va, fmt);
-  std::string sBuff = vssprintf(fmt, va);
+  std::string buff = vssprintf(fmt, va);
   va_end(va);
 
-  Write(WRITE_TO_INFO, sBuff);
+  Write(WRITE_TO_INFO, buff);
 }
 
 void RageLog::Warn(const char* fmt, ...) {
   va_list va;
   va_start(va, fmt);
-  std::string sBuff = vssprintf(fmt, va);
+  std::string buff = vssprintf(fmt, va);
   va_end(va);
 
-  Write(WRITE_TO_INFO | WRITE_LOUD, sBuff);
-}
-
-void RageLog::Time(const char* fmt, ...) {
-  va_list va;
-  va_start(va, fmt);
-  std::string sBuff = vssprintf(fmt, va);
-  va_end(va);
-
-  Write(WRITE_TO_TIME, sBuff);
+  Write(WRITE_TO_INFO | WRITE_LOUD, buff);
 }
 
 void RageLog::UserLog(
-    const std::string& sType, const std::string& sElement, const char* fmt,
-    ...) {
+    const std::string& type, const std::string& element, const char* fmt, ...) {
   va_list va;
   va_start(va, fmt);
-  std::string sBuf = vssprintf(fmt, va);
+  std::string buf = vssprintf(fmt, va);
   va_end(va);
 
-  if (!sType.empty()) {
-    sBuf =
-        ssprintf("%s \"%s\" %s", sType.c_str(), sElement.c_str(), sBuf.c_str());
+  if (!type.empty()) {
+    buf = ssprintf("%s \"%s\" %s", type.c_str(), element.c_str(), buf.c_str());
   }
 
-  Write(WRITE_TO_USER_LOG, sBuf);
+  Write(WRITE_TO_USER_LOG, buf);
 }
 
-void RageLog::Write(int where, const std::string& sLine) {
+void RageLog::Write(int where, const std::string& line) {
   LockMut(*g_Mutex);
 
-  const char* const sWarningSeparator =
+  const char* const warning_separator =
       "/////////////////////////////////////////";
-  std::vector<std::string> asLines;
-  split(sLine, "\n", asLines, false);
+  std::vector<std::string> lines;
+  split(line, "\n", lines, false);
   if (where & WRITE_LOUD) {
-    if (m_bLogToDisk && g_fileLog->IsOpen()) {
-      g_fileLog->PutLine(sWarningSeparator);
+    if (log_to_disk_ && g_fileLog->IsOpen()) {
+      g_fileLog->PutLine(warning_separator);
     }
-    puts(sWarningSeparator);
+    puts(warning_separator);
   }
 
-  std::string sTimestamp =
+  std::string timestamp =
       MicrosecondsToMMSSMsMsMs(RageTimer::GetTimeSinceStartMicroseconds()) +
       ": ";
-  std::string sWarning;
+  std::string warning;
   if (where & WRITE_LOUD) {
-    sWarning = "WARNING: ";
+    warning = "WARNING: ";
   }
 
-  for (unsigned i = 0; i < asLines.size(); ++i) {
-    std::string& sStr = asLines[i];
+  for (unsigned i = 0; i < lines.size(); ++i) {
+    std::string& str = lines[i];
 
-    if (sWarning.size()) {
-      sStr.insert(0, sWarning);
+    if (warning.size()) {
+      str.insert(0, warning);
     }
 
     // NOTE: On Windows, m_bShowLogOutput determines whether we
@@ -306,49 +284,45 @@ void RageLog::Write(int where, const std::string& sLine) {
     // since typically in macOS or Linux, if one wants to see
     // the stdout output, they'll run the game from a terminal.
 #ifdef _WIN32
-    if (m_bShowLogOutput || (where & WRITE_TO_INFO)) {
-      puts(sStr.c_str());  // fputws( (const wchar_t *)sStr.c_str(), stdout );
+    if (show_log_output_ || (where & WRITE_TO_INFO)) {
+      puts(str.c_str());  // fputws( (const wchar_t *)str.c_str(), stdout );
     }
     if (where & WRITE_TO_INFO) {
-      AddToInfo(sStr);
+      AddToInfo(str);
     }
 #else
     if (where & WRITE_TO_INFO) {
-      puts(sStr.c_str());
-      AddToInfo(sStr);
+      puts(str.c_str());
+      AddToInfo(str);
     }
 #endif
 
-    if (m_bLogToDisk && (where & WRITE_TO_INFO) && g_fileInfo->IsOpen()) {
-      g_fileInfo->PutLine(sStr);
+    if (log_to_disk_ && (where & WRITE_TO_INFO) && g_fileInfo->IsOpen()) {
+      g_fileInfo->PutLine(str);
     }
-    if (m_bUserLogToDisk && (where & WRITE_TO_USER_LOG) &&
+    if (user_log_to_disk_ && (where & WRITE_TO_USER_LOG) &&
         g_fileUserLog->IsOpen()) {
-      g_fileUserLog->PutLine(sStr);
+      g_fileUserLog->PutLine(str);
     }
 
     /* Add a timestamp to log.txt and RecentLogs, but not the rest of info.txt
      * and stdout. */
-    sStr.insert(0, sTimestamp);
+    str.insert(0, timestamp);
 
-    if (m_bLogToDisk && (where & WRITE_TO_TIME)) {
-      g_fileTimeLog->PutLine(sStr);
-    }
+    AddToRecentLogs(str);
 
-    AddToRecentLogs(sStr);
-
-    if (m_bLogToDisk && g_fileLog->IsOpen()) {
-      g_fileLog->PutLine(sStr);
+    if (log_to_disk_ && g_fileLog->IsOpen()) {
+      g_fileLog->PutLine(str);
     }
   }
 
   if (where & WRITE_LOUD) {
-    if (m_bLogToDisk && g_fileLog->IsOpen() && (where & WRITE_LOUD)) {
-      g_fileLog->PutLine(sWarningSeparator);
+    if (log_to_disk_ && g_fileLog->IsOpen() && (where & WRITE_LOUD)) {
+      g_fileLog->PutLine(warning_separator);
     }
-    puts(sWarningSeparator);
+    puts(warning_separator);
   }
-  if (m_bFlush || (where & WRITE_TO_INFO)) {
+  if (flush_ || (where & WRITE_TO_INFO)) {
     Flush();
   }
 }
@@ -356,7 +330,6 @@ void RageLog::Write(int where, const std::string& sLine) {
 void RageLog::Flush() {
   g_fileLog->Flush();
   g_fileInfo->Flush();
-  g_fileTimeLog->Flush();
   g_fileUserLog->Flush();
 }
 
@@ -464,12 +437,12 @@ void RageLog::UnmapLog(const std::string& key) {
 }
 
 void ShowWarningOrTrace(
-    const char* file, int line, const std::string& message, bool bWarning) {
-  ShowWarningOrTrace(file, line, message.c_str(), bWarning);
+    const char* file, int line, const std::string& message, bool warning) {
+  ShowWarningOrTrace(file, line, message.c_str(), warning);
 }
 
 void ShowWarningOrTrace(
-    const char* file, int line, const char* message, bool bWarning) {
+    const char* file, int line, const char* message, bool warning) {
   /* Ignore everything up to and including the first "src/". */
   const char* temp = strstr(file, "src/");
   if (temp) {
@@ -477,7 +450,7 @@ void ShowWarningOrTrace(
   }
 
   void (RageLog::*method)(const char* fmt, ...) =
-      bWarning ? &RageLog::Warn : &RageLog::Trace;
+      warning ? &RageLog::Warn : &RageLog::Trace;
 
   if (LOG) {
     (LOG->*method)("%s:%i: %s", file, line, message);

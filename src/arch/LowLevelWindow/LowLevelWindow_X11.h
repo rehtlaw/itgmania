@@ -3,10 +3,13 @@
 #ifndef LOW_LEVEL_WINDOW_X11_H
 #define LOW_LEVEL_WINDOW_X11_H
 
+#include <cstdint>
 #include <string>
 
 #include "LowLevelWindow.h"
 #include "RageDisplay.h"  // VideoModeParams
+
+struct DBusConnection;
 
 class LowLevelWindow_X11 : public LowLevelWindow {
  public:
@@ -14,13 +17,13 @@ class LowLevelWindow_X11 : public LowLevelWindow {
   ~LowLevelWindow_X11();
 
   void* GetProcAddress(std::string s);
-  std::string TryVideoMode(const VideoModeParams& p, bool& bNewDeviceOut);
+  std::string TryVideoMode(const VideoModeParams& p, bool& new_device_out);
   void LogDebugInformation() const;
-  bool IsSoftwareRenderer(std::string& sError);
+  bool IsSoftwareRenderer(std::string& error);
   void SwapBuffers();
 
   const ActualVideoModeParams GetActualVideoModeParams() const {
-    return CurrentParams;
+    return current_params_;
   }
 
   void GetDisplaySpecs(DisplaySpecs& out) const;
@@ -30,20 +33,16 @@ class LowLevelWindow_X11 : public LowLevelWindow {
 
   bool SupportsFullscreenBorderlessWindow() const;
 
-  bool SupportsThreadedRendering();
-  void BeginConcurrentRenderingMainThread();
-  void EndConcurrentRenderingMainThread();
-  void BeginConcurrentRendering();
-  void EndConcurrentRendering();
-
  private:
   void RestoreOutputConfig();
+  void InhibitScreensaver();
+  void UninhibitScreensaver();
 
-  bool m_bWasWindowed;
-  ActualVideoModeParams CurrentParams;
+  bool was_windowed_;
+  ActualVideoModeParams current_params_;
 
-  float m_lastScreensaverInterrupt = 0.0f;
-  float m_screensaverInterruptInterval = 60.0f;
+  DBusConnection* dbus_ = nullptr;
+  uint32_t screensaver_cookie_ = 0;
 };
 
 #ifdef ARCH_LOW_LEVEL_WINDOW

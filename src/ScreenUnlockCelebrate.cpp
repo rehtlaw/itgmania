@@ -19,10 +19,10 @@ void ScreenUnlockCelebrate::Init() {
 
   g_iUnlockEntryIndexToCelebrate = UNLOCKMAN->GetUnlockEntryIndexToCelebrate();
   UNLOCKMAN->UnlockEntryIndex(g_iUnlockEntryIndexToCelebrate);
-  Song* pSong = UNLOCKMAN->m_UnlockEntries[g_iUnlockEntryIndexToCelebrate]
-                    .m_Song.ToSong();
-  if (pSong) {
-    GAMESTATE->m_pCurSong.Set(pSong);
+  Song* song =
+      UNLOCKMAN->unlock_entries_[g_iUnlockEntryIndexToCelebrate].song_.ToSong();
+  if (song) {
+    GAMESTATE->cur_song_.Set(song);
   }
 
   ScreenUnlockBrowse::Init();

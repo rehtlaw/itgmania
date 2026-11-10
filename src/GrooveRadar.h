@@ -16,7 +16,7 @@ class GrooveRadar : public ActorFrame {
  public:
   GrooveRadar();
   virtual GrooveRadar* Copy() const;
-  virtual void LoadFromNode(const XNode* pNode);
+  virtual void LoadFromNode(const XNode* node);
 
   /**
    * @brief Give the Player an empty GrooveRadar.
@@ -28,7 +28,7 @@ class GrooveRadar : public ActorFrame {
    * @param pn the Player to give a GrooveRadar.
    * @param pSteps the Steps to use to make the radar. If nullptr, there are no
    * Steps. */
-  void SetFromSteps(PlayerNumber pn, Steps* pSteps);
+  void SetFromSteps(PlayerNumber pn, Steps* steps);
   void SetFromValues(PlayerNumber pn, std::vector<float> vals);
 
   // Lua
@@ -44,7 +44,7 @@ class GrooveRadar : public ActorFrame {
    public:
     GrooveRadarValueMap();
 
-    virtual void Update(float fDeltaTime);
+    virtual void Update(float delta_time);
     virtual void DrawPrimitives();
 
     void SetEmpty();
@@ -52,23 +52,23 @@ class GrooveRadar : public ActorFrame {
     void SetFromValues(std::vector<float> vals);
 
     void SetRadius(float f) {
-      m_size.x = f;
-      m_size.y = f;
+      size_.x_ = f;
+      size_.y_ = f;
     }
 
-    bool m_bValuesVisible;
-    float m_PercentTowardNew;
-    float m_fValuesNew[NUM_RadarCategory];
-    float m_fValuesOld[NUM_RadarCategory];
+    bool values_visible_;
+    float percent_toward_new_;
+    float values_new_[NUM_RadarCategory];
+    float values_old_[NUM_RadarCategory];
 
-    PlayerNumber m_PlayerNumber;
+    PlayerNumber player_number_;
   };
 
-  AutoActor m_sprRadarBase;
-  GrooveRadarValueMap m_GrooveRadarValueMap[NUM_PLAYERS];
+  AutoActor spr_radar_base_;
+  GrooveRadarValueMap groove_radar_value_map_[NUM_PLAYERS];
   // xxx: convert Sprite to AutoActor -aj
-  Sprite m_sprRadarLabels[NUM_RadarCategory];
-  ActorFrame m_Frame;
+  Sprite spr_radar_labels_[NUM_RadarCategory];
+  ActorFrame frame_;
 };
 
 #endif

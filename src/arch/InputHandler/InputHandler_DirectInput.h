@@ -13,25 +13,26 @@ class InputHandler_DInput : public InputHandler {
  public:
   InputHandler_DInput();
   ~InputHandler_DInput();
-  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& vDevicesOut);
-  wchar_t DeviceButtonToChar(DeviceButton button, bool bUseCurrentKeyModifiers);
+  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& devices_out);
+  wchar_t DeviceButtonToChar(
+      DeviceButton button, bool use_current_key_modifiers);
   void Update();
   bool DevicesChanged();
   void WindowReset();
 
  private:
-  RageThread m_InputThread;
-  bool m_bShutdown;
+  RageThread input_thread_;
+  bool shutdown_;
 
-  int m_iLastSeenNumHidDevices;  // This changes first on plug/unplug
-  int m_iNumTimesLeftToPollForJoysticksChanged;
-  int m_iLastSeenNumJoysticks;  // This changes sometime after
-                                // m_iLastSeenNumHidDevices
+  int last_seen_num_hid_devices_;  // This changes first on plug/unplug
+  int num_times_left_to_poll_for_joysticks_changed_;
+  int last_seen_num_joysticks_;  // This changes sometime after
+                                 // last_seen_num_hid_devices_
 
   void UpdatePolled(DIDevice& device, const RageTimer& tm);
   void UpdateBuffered(DIDevice& device, const RageTimer& tm);
   void UpdateXInput(XIDevice& device, const RageTimer& tm);
-  void PollAndAcquireDevices(bool bBuffered);
+  void PollAndAcquireDevices(bool buffered);
 
   static int InputThread_Start(void* p) {
     ((InputHandler_DInput*)p)->InputThreadMain();

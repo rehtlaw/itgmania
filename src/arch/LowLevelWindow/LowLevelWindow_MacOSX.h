@@ -13,32 +13,28 @@ typedef const struct __CFDictionary* CFDictionaryRef;
 typedef uint32_t CGDirectDisplayID;
 
 class LowLevelWindow_MacOSX : public LowLevelWindow {
-  VideoModeParams m_CurrentParams;
-  id m_WindowDelegate;
-  id m_Context;
-  id m_BGContext;
-  CFDictionaryRef m_CurrentDisplayMode;
-  CGDirectDisplayID m_DisplayID;
+  VideoModeParams current_params_;
+  id window_delegate_;
+  id context_;
+  CFDictionaryRef current_display_mode_;
+  CGDirectDisplayID display_id_;
 
  public:
   LowLevelWindow_MacOSX();
   ~LowLevelWindow_MacOSX();
   void* GetProcAddress(std::string s);
-  std::string TryVideoMode(const VideoModeParams& p, bool& newDeviceOut);
+  std::string TryVideoMode(const VideoModeParams& p, bool& new_device_out);
   void GetDisplaySpecs(DisplaySpecs& specs) const;
 
   void SwapBuffers();
   void Update();
 
   const ActualVideoModeParams GetActualVideoModeParams() const {
-    return m_CurrentParams;
+    return current_params_;
   }
 
   bool SupportsRenderToTexture() const { return true; }
   RenderTarget* CreateRenderTarget();
-
-  bool SupportsThreadedRendering() { return m_BGContext; }
-  void BeginConcurrentRendering();
 
  private:
   void ShutDownFullScreen();

@@ -115,16 +115,16 @@ class IDebugLine {
   virtual std::string GetPageName() const { return "Main"; }
   virtual bool ForceOffAfterUse() const { return false; }
   virtual bool IsEnabled() = 0;
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     std::string s1 = GetDisplayTitle();
     std::string s2 = GetDisplayValue();
     if (!s2.empty()) {
       s1 += " - ";
     }
-    sMessageOut = s1 + s2;
+    message_out = s1 + s2;
   };
 
-  DeviceInput m_Button;
+  DeviceInput button_;
 };
 
 static bool IsGameplay() {
@@ -137,48 +137,47 @@ REGISTER_SCREEN_CLASS(ScreenDebugOverlay);
 ScreenDebugOverlay::~ScreenDebugOverlay() {
   this->RemoveAllChildren();
 
-  for (BitmapText* p : m_vptextPages) {
+  for (BitmapText* p : text_pages_) {
     RageUtil::SafeDelete(p);
   }
-  for (BitmapText* p : m_vptextButton) {
+  for (BitmapText* p : text_button_) {
     RageUtil::SafeDelete(p);
   }
-  m_vptextButton.clear();
-  for (BitmapText* p : m_vptextFunction) {
+  text_button_.clear();
+  for (BitmapText* p : text_function_) {
     RageUtil::SafeDelete(p);
   }
-  m_vptextFunction.clear();
+  text_function_.clear();
 }
 
 const int MAX_DEBUG_LINES = 30;
 struct MapDebugToDI {
-  DeviceInput holdForDebug1;
-  DeviceInput holdForDebug2;
-  DeviceInput holdForSlow;
-  DeviceInput holdForFast;
-  DeviceInput toggleMute;
-  DeviceInput debugButton[MAX_DEBUG_LINES];
-  DeviceInput gameplayButton[MAX_DEBUG_LINES];
-  std::map<DeviceInput, int> pageButton;
+  DeviceInput hold_for_debug1_;
+  DeviceInput hold_for_debug2_;
+  DeviceInput hold_for_slow_;
+  DeviceInput hold_for_fast_;
+  DeviceInput toggle_mute_;
+  DeviceInput debug_button_[MAX_DEBUG_LINES];
+  DeviceInput gameplay_button_[MAX_DEBUG_LINES];
+  std::map<DeviceInput, int> page_button_;
   void Clear() {
-    holdForDebug1.MakeInvalid();
-    holdForDebug2.MakeInvalid();
-    holdForSlow.MakeInvalid();
-    holdForFast.MakeInvalid();
-    toggleMute.MakeInvalid();
+    hold_for_debug1_.MakeInvalid();
+    hold_for_debug2_.MakeInvalid();
+    hold_for_slow_.MakeInvalid();
+    hold_for_fast_.MakeInvalid();
+    toggle_mute_.MakeInvalid();
     for (int i = 0; i < MAX_DEBUG_LINES; i++) {
-      debugButton[i].MakeInvalid();
-      gameplayButton[i].MakeInvalid();
+      debug_button_[i].MakeInvalid();
+      gameplay_button_[i].MakeInvalid();
     }
   }
 };
 static MapDebugToDI g_Mappings;
 
 static LocalizedString IN_GAMEPLAY("ScreenDebugOverlay", "%s in gameplay");
-static LocalizedString OR("ScreenDebugOverlay", "or");
-static std::string GetDebugButtonName(const IDebugLine* pLine) {
-  std::string s = INPUTMAN->GetDeviceSpecificInputString(pLine->m_Button);
-  IDebugLine::Type type = pLine->GetType();
+static std::string GetDebugButtonName(const IDebugLine* line) {
+  std::string s = INPUTMAN->GetDeviceSpecificInputString(line->button_);
+  IDebugLine::Type type = line->GetType();
   switch (type) {
     case IDebugLine::all_screens:
       return s;
@@ -203,7 +202,7 @@ static bool GetKeyFromMap(const std::map<U, V>& m, const V& val, U& key) {
 
 static LocalizedString DEBUG_MENU("ScreenDebugOverlay", "Debug Menu");
 void ScreenDebugOverlay::Init() {
-  g_bEnableDebugMenu = PREFSMAN->m_bDebugMenuEnabled.Get();
+  g_bEnableDebugMenu = PREFSMAN->debug_menu_enabled_.Get();
 
   Screen::Init();
 
@@ -216,106 +215,105 @@ void ScreenDebugOverlay::Init() {
   {
     g_Mappings.Clear();
 
-    g_Mappings.holdForDebug1 = DeviceInput(DEVICE_KEYBOARD, KEY_F3);
-    g_Mappings.holdForDebug2.MakeInvalid();
-    g_Mappings.holdForSlow = DeviceInput(DEVICE_KEYBOARD, KEY_ACCENT);
-    g_Mappings.holdForFast = DeviceInput(DEVICE_KEYBOARD, KEY_TAB);
-    g_Mappings.toggleMute = DeviceInput(DEVICE_KEYBOARD, KEY_PAUSE);
+    g_Mappings.hold_for_debug1_ = DeviceInput(DEVICE_KEYBOARD, KEY_F3);
+    g_Mappings.hold_for_debug2_.MakeInvalid();
+    g_Mappings.hold_for_slow_ = DeviceInput(DEVICE_KEYBOARD, KEY_ACCENT);
+    g_Mappings.hold_for_fast_ = DeviceInput(DEVICE_KEYBOARD, KEY_TAB);
+    g_Mappings.toggle_mute_ = DeviceInput(DEVICE_KEYBOARD, KEY_PAUSE);
 
     /* TODO: Find a better way of indicating which option is which here.
      * Maybe we should take a page from ScreenEdit's menus and make
      * RowDefs()? */
 
     int i = 0;
-    g_Mappings.gameplayButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_F8);
-    g_Mappings.gameplayButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_F7);
-    g_Mappings.gameplayButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_F6);
+    g_Mappings.gameplay_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_F8);
+    g_Mappings.gameplay_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_F7);
+    g_Mappings.gameplay_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_F6);
     i = 0;
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C1);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C2);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C3);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C4);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C5);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C6);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C7);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C8);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C9);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C0);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cq);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cw);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Ce);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cr);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Ct);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cy);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cu);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Ci);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Co);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cp);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Ca);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cs);
-    g_Mappings.debugButton[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cd);
-    g_Mappings.pageButton[DeviceInput(DEVICE_KEYBOARD, KEY_F5)] = 0;
-    g_Mappings.pageButton[DeviceInput(DEVICE_KEYBOARD, KEY_F6)] = 1;
-    g_Mappings.pageButton[DeviceInput(DEVICE_KEYBOARD, KEY_F7)] = 2;
-    g_Mappings.pageButton[DeviceInput(DEVICE_KEYBOARD, KEY_F8)] = 3;
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C1);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C2);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C3);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C4);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C5);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C6);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C7);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C8);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C9);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_C0);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cq);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cw);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Ce);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cr);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Ct);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cy);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cu);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Ci);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Co);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cp);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Ca);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cs);
+    g_Mappings.debug_button_[i++] = DeviceInput(DEVICE_KEYBOARD, KEY_Cd);
+    g_Mappings.page_button_[DeviceInput(DEVICE_KEYBOARD, KEY_F5)] = 0;
+    g_Mappings.page_button_[DeviceInput(DEVICE_KEYBOARD, KEY_F6)] = 1;
+    g_Mappings.page_button_[DeviceInput(DEVICE_KEYBOARD, KEY_F7)] = 2;
+    g_Mappings.page_button_[DeviceInput(DEVICE_KEYBOARD, KEY_F8)] = 3;
   }
 
-  std::map<std::string, int> iNextDebugButton;
-  int iNextGameplayButton = 0;
+  std::map<std::string, int> next_debug_button;
+  int next_gameplay_button = 0;
   for (IDebugLine* p : *g_pvpSubscribers) {
-    std::string sPageName = p->GetPageName();
+    std::string page_name = p->GetPageName();
 
     DeviceInput di;
     switch (p->GetType()) {
       case IDebugLine::all_screens:
-        di = g_Mappings.debugButton[iNextDebugButton[sPageName]++];
+        di = g_Mappings.debug_button_[next_debug_button[page_name]++];
         break;
       case IDebugLine::gameplay_only:
-        di = g_Mappings.gameplayButton[iNextGameplayButton++];
+        di = g_Mappings.gameplay_button_[next_gameplay_button++];
         break;
     }
-    p->m_Button = di;
+    p->button_ = di;
 
-    if (find(m_asPages.begin(), m_asPages.end(), sPageName) ==
-        m_asPages.end()) {
-      m_asPages.push_back(sPageName);
+    if (find(pages_.begin(), pages_.end(), page_name) == pages_.end()) {
+      pages_.push_back(page_name);
     }
   }
 
-  m_iCurrentPage = 0;
-  m_bForcedHidden = false;
+  current_page_ = 0;
+  forced_hidden_ = false;
 
-  m_Quad.StretchTo(RectF(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT));
-  m_Quad.SetDiffuse(BACKGROUND_COLOR);
-  this->AddChild(&m_Quad);
+  quad_.StretchTo(RectF(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT));
+  quad_.SetDiffuse(BACKGROUND_COLOR);
+  this->AddChild(&quad_);
 
   // if you're going to add user commands, make sure to have the overrides
   // set after parsing the metrics. -aj
-  m_textHeader.SetName("HeaderText");
-  m_textHeader.LoadFromFont(THEME->GetPathF("ScreenDebugOverlay", "header"));
-  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(m_textHeader);
-  m_textHeader.SetText(DEBUG_MENU);
-  this->AddChild(&m_textHeader);
+  text_header_.SetName("HeaderText");
+  text_header_.LoadFromFont(THEME->GetPathF("ScreenDebugOverlay", "header"));
+  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(text_header_);
+  text_header_.SetText(DEBUG_MENU);
+  this->AddChild(&text_header_);
 
-  auto start = m_asPages.begin();
-  for (std::vector<std::string>::const_iterator s = m_asPages.begin();
-       s != m_asPages.end(); ++s) {
-    int iPage = s - start;
+  auto start = pages_.begin();
+  for (std::vector<std::string>::const_iterator s = pages_.begin();
+       s != pages_.end(); ++s) {
+    int page = s - start;
 
     DeviceInput di;
-    bool b = GetKeyFromMap(g_Mappings.pageButton, iPage, di);
+    bool b = GetKeyFromMap(g_Mappings.page_button_, page, di);
     ASSERT(b);
 
-    std::string sButton = INPUTMAN->GetDeviceSpecificInputString(di);
+    std::string button = INPUTMAN->GetDeviceSpecificInputString(di);
 
     BitmapText* p = new BitmapText;
     p->SetName("PageText");
     p->LoadFromFont(THEME->GetPathF("ScreenDebugOverlay", "page"));
     LOAD_ALL_COMMANDS_AND_ON_COMMAND(p);
     // todo: Y value is still hardcoded. -aj
-    p->SetXY(PAGE_START_X + iPage * PAGE_SPACING_X, SCREEN_TOP + 20);
-    p->SetText(*s + " (" + sButton + ")");
-    m_vptextPages.push_back(p);
+    p->SetXY(PAGE_START_X + page * PAGE_SPACING_X, SCREEN_TOP + 20);
+    p->SetText(*s + " (" + button + ")");
+    text_pages_.push_back(p);
     this->AddChild(p);
   }
 
@@ -327,7 +325,7 @@ void ScreenDebugOverlay::Init() {
       bt->SetHorizAlign(align_right);
       bt->SetText("blah");
       LOAD_ALL_COMMANDS_AND_ON_COMMAND(*bt);
-      m_vptextButton.push_back(bt);
+      text_button_.push_back(bt);
       this->AddChild(bt);
     }
     {
@@ -337,7 +335,7 @@ void ScreenDebugOverlay::Init() {
       bt->SetHorizAlign(align_left);
       bt->SetText("blah");
       LOAD_ALL_COMMANDS_AND_ON_COMMAND(*bt);
-      m_vptextFunction.push_back(bt);
+      text_function_.push_back(bt);
       this->AddChild(bt);
     }
   }
@@ -345,46 +343,48 @@ void ScreenDebugOverlay::Init() {
   this->SetVisible(false);
 }
 
-void ScreenDebugOverlay::Update(float fDeltaTime) {
+void ScreenDebugOverlay::Update(float delta_time) {
   if (!g_bEnableDebugMenu) {
     return;
   }
 
   {
-    float fRate = 1;
-    if (INPUTFILTER->IsBeingPressed(g_Mappings.holdForFast)) {
-      if (INPUTFILTER->IsBeingPressed(g_Mappings.holdForSlow)) {
-        fRate = 0;  // both; stop time
+    float rate = 1;
+    if (INPUTFILTER->IsBeingPressed(g_Mappings.hold_for_fast_)) {
+      if (INPUTFILTER->IsBeingPressed(g_Mappings.hold_for_slow_)) {
+        rate = 0;  // both; stop time
       } else {
-        fRate *= 4;
+        rate *= 4;
       }
-    } else if (INPUTFILTER->IsBeingPressed(g_Mappings.holdForSlow)) {
-      fRate /= 4;
+    } else if (INPUTFILTER->IsBeingPressed(g_Mappings.hold_for_slow_)) {
+      rate /= 4;
     }
 
     if (g_bIsHalt) {
-      fRate = 0;
+      rate = 0;
     } else if (g_bIsSlow) {
-      fRate /= 4;
+      rate /= 4;
     }
 
-    GameLoop::SetUpdateRate(fRate);
+    GameLoop::SetUpdateRate(rate);
   }
 
-  bool bCenteringNeedsUpdate = g_fImageScaleCurrent != g_fImageScaleDestination;
-  fapproach(g_fImageScaleCurrent, g_fImageScaleDestination, fDeltaTime);
-  if (bCenteringNeedsUpdate) {
+  bool centering_needs_update =
+      g_fImageScaleCurrent != g_fImageScaleDestination;
+  fapproach(g_fImageScaleCurrent, g_fImageScaleDestination, delta_time);
+  if (centering_needs_update) {
     DISPLAY->ChangeCentering(
-        PREFSMAN->m_iCenterImageTranslateX, PREFSMAN->m_iCenterImageTranslateY,
-        PREFSMAN->m_fCenterImageAddWidth - (int)SCREEN_WIDTH +
+        PREFSMAN->center_image_translate_x_,
+        PREFSMAN->center_image_translate_y_,
+        PREFSMAN->center_image_add_width_ - (int)SCREEN_WIDTH +
             (int)(g_fImageScaleCurrent * SCREEN_WIDTH),
-        PREFSMAN->m_fCenterImageAddHeight - (int)SCREEN_HEIGHT +
+        PREFSMAN->center_image_add_height_ - (int)SCREEN_HEIGHT +
             (int)(g_fImageScaleCurrent * SCREEN_HEIGHT));
   }
 
-  Screen::Update(fDeltaTime);
+  Screen::Update(delta_time);
 
-  this->SetVisible(g_bIsDisplayed && !m_bForcedHidden);
+  this->SetVisible(g_bIsDisplayed && !forced_hidden_);
   if (!g_bIsDisplayed) {
     return;
   }
@@ -393,55 +393,55 @@ void ScreenDebugOverlay::Update(float fDeltaTime) {
 }
 
 void ScreenDebugOverlay::UpdateText() {
-  auto start = m_asPages.begin();
-  for (std::vector<std::string>::const_iterator s = m_asPages.begin();
-       s != m_asPages.end(); ++s) {
-    int iPage = s - start;
-    m_vptextPages[iPage]->PlayCommand(
-        (iPage == m_iCurrentPage) ? "GainFocus" : "LoseFocus");
+  auto start = pages_.begin();
+  for (std::vector<std::string>::const_iterator s = pages_.begin();
+       s != pages_.end(); ++s) {
+    int page = s - start;
+    text_pages_[page]->PlayCommand(
+        (page == current_page_) ? "GainFocus" : "LoseFocus");
   }
 
   // todo: allow changing of various spacing/location things -aj
-  int iOffset = 0;
-  auto subStart = g_pvpSubscribers->begin();
-  for (std::vector<IDebugLine*>::const_iterator p = subStart;
+  int offset = 0;
+  auto sub_start = g_pvpSubscribers->begin();
+  for (std::vector<IDebugLine*>::const_iterator p = sub_start;
        p != g_pvpSubscribers->end(); ++p) {
-    std::string sPageName = (*p)->GetPageName();
+    std::string page_name = (*p)->GetPageName();
 
-    int i = p - subStart;
+    int i = p - sub_start;
 
-    float fY = LINE_START_Y + iOffset * LINE_SPACING;
+    float y = LINE_START_Y + offset * LINE_SPACING;
 
-    BitmapText& txt1 = *m_vptextButton[i];
-    BitmapText& txt2 = *m_vptextFunction[i];
-    if (sPageName != GetCurrentPageName()) {
+    BitmapText& txt1 = *text_button_[i];
+    BitmapText& txt2 = *text_function_[i];
+    if (page_name != GetCurrentPageName()) {
       txt1.SetVisible(false);
       txt2.SetVisible(false);
       continue;
     }
     txt1.SetVisible(true);
     txt2.SetVisible(true);
-    ++iOffset;
+    ++offset;
 
     txt1.SetX(LINE_BUTTON_X);
-    txt1.SetY(fY);
+    txt1.SetY(y);
 
     txt2.SetX(LINE_FUNCTION_X);
-    txt2.SetY(fY);
+    txt2.SetY(y);
 
     std::string s1 = (*p)->GetDisplayTitle();
     std::string s2 = (*p)->GetDisplayValue();
 
-    bool bOn = (*p)->IsEnabled();
+    bool on = (*p)->IsEnabled();
 
-    txt1.SetDiffuse(bOn ? LINE_ON_COLOR : LINE_OFF_COLOR);
-    txt2.SetDiffuse(bOn ? LINE_ON_COLOR : LINE_OFF_COLOR);
+    txt1.SetDiffuse(on ? LINE_ON_COLOR : LINE_OFF_COLOR);
+    txt2.SetDiffuse(on ? LINE_ON_COLOR : LINE_OFF_COLOR);
 
-    std::string sButton = GetDebugButtonName(*p);
-    if (!sButton.empty()) {
-      sButton += ": ";
+    std::string button = GetDebugButtonName(*p);
+    if (!button.empty()) {
+      button += ": ";
     }
-    txt1.SetText(sButton);
+    txt1.SetText(button);
     if (!s2.empty()) {
       s1 += " - ";
     }
@@ -473,50 +473,50 @@ bool ScreenDebugOverlay::Input(const InputEventPlus& input) {
     return Screen::Input(input);
   }
 
-  if (input.DeviceI == g_Mappings.holdForDebug1 ||
-      input.DeviceI == g_Mappings.holdForDebug2) {
-    bool bHoldingNeither =
-        (!g_Mappings.holdForDebug1.IsValid() ||
-         !INPUTFILTER->IsBeingPressed(g_Mappings.holdForDebug1)) &&
-        (!g_Mappings.holdForDebug2.IsValid() ||
-         !INPUTFILTER->IsBeingPressed(g_Mappings.holdForDebug2));
-    bool bHoldingBoth =
-        (!g_Mappings.holdForDebug1.IsValid() ||
-         INPUTFILTER->IsBeingPressed(g_Mappings.holdForDebug1)) &&
-        (!g_Mappings.holdForDebug2.IsValid() ||
-         INPUTFILTER->IsBeingPressed(g_Mappings.holdForDebug2));
-    if (bHoldingNeither) {
-      m_bForcedHidden = false;
+  if (input.device_i_ == g_Mappings.hold_for_debug1_ ||
+      input.device_i_ == g_Mappings.hold_for_debug2_) {
+    bool holding_neither =
+        (!g_Mappings.hold_for_debug1_.IsValid() ||
+         !INPUTFILTER->IsBeingPressed(g_Mappings.hold_for_debug1_)) &&
+        (!g_Mappings.hold_for_debug2_.IsValid() ||
+         !INPUTFILTER->IsBeingPressed(g_Mappings.hold_for_debug2_));
+    bool holding_both =
+        (!g_Mappings.hold_for_debug1_.IsValid() ||
+         INPUTFILTER->IsBeingPressed(g_Mappings.hold_for_debug1_)) &&
+        (!g_Mappings.hold_for_debug2_.IsValid() ||
+         INPUTFILTER->IsBeingPressed(g_Mappings.hold_for_debug2_));
+    if (holding_neither) {
+      forced_hidden_ = false;
     }
 
-    if (bHoldingBoth) {
+    if (holding_both) {
       g_bIsDisplayed = true;
     } else {
       g_bIsDisplayed = false;
     }
   }
-  if (input.DeviceI == g_Mappings.toggleMute) {
-    PREFSMAN->m_MuteActions.Set(!PREFSMAN->m_MuteActions);
+  if (input.device_i_ == g_Mappings.toggle_mute_) {
+    PREFSMAN->mute_actions_.Set(!PREFSMAN->mute_actions_);
     SCREENMAN->SystemMessage(
-        PREFSMAN->m_MuteActions ? MUTE_ACTIONS_ON.GetValue()
+        PREFSMAN->mute_actions_ ? MUTE_ACTIONS_ON.GetValue()
                                 : MUTE_ACTIONS_OFF.GetValue());
   }
 
-  int iPage = 0;
+  int page = 0;
   if (g_bIsDisplayed &&
-      GetValueFromMap(g_Mappings.pageButton, input.DeviceI, iPage)) {
-    if (input.type != IET_FIRST_PRESS) {
+      GetValueFromMap(g_Mappings.page_button_, input.device_i_, page)) {
+    if (input.type_ != IET_FIRST_PRESS) {
       return true;  // eat the input but do nothing
     }
-    m_iCurrentPage = iPage;
-    rage_clamp(m_iCurrentPage, 0, (int)m_asPages.size() - 1);
+    current_page_ = page;
+    rage_clamp(current_page_, 0, (int)pages_.size() - 1);
     return true;
   }
 
   auto start = g_pvpSubscribers->begin();
   for (std::vector<IDebugLine*>::const_iterator p = start;
        p != g_pvpSubscribers->end(); ++p) {
-    std::string sPageName = (*p)->GetPageName();
+    std::string page_name = (*p)->GetPageName();
 
     int i = p - start;
 
@@ -528,7 +528,7 @@ bool ScreenDebugOverlay::Input(const InputEventPlus& input) {
         if (!g_bIsDisplayed) {
           continue;
         }
-        if (sPageName != GetCurrentPageName()) {
+        if (page_name != GetCurrentPageName()) {
           continue;
         }
         break;
@@ -541,26 +541,26 @@ bool ScreenDebugOverlay::Input(const InputEventPlus& input) {
         FAIL_M(ssprintf("Invalid debug line type: %i", type));
     }
 
-    if (input.DeviceI == (*p)->m_Button) {
-      if (input.type != IET_FIRST_PRESS) {
+    if (input.device_i_ == (*p)->button_) {
+      if (input.type_ != IET_FIRST_PRESS) {
         return true;  // eat the input but do nothing
       }
 
       // do the action
-      std::string sMessage;
-      (*p)->DoAndLog(sMessage);
-      if (!sMessage.empty()) {
-        LOG->Trace("DEBUG: %s", sMessage.c_str());
+      std::string message;
+      (*p)->DoAndLog(message);
+      if (!message.empty()) {
+        LOG->Trace("DEBUG: %s", message.c_str());
       }
       if ((*p)->ForceOffAfterUse()) {
-        m_bForcedHidden = true;
+        forced_hidden_ = true;
       }
 
       // update text to show the effect of what changed above
       UpdateText();
 
       // show what changed
-      BitmapText& bt = *m_vptextButton[i];
+      BitmapText& bt = *text_button_[i];
       bt.FinishTweening();
       bt.PlayCommand("Toggled");
 
@@ -576,23 +576,23 @@ static void SetSpeed() {
   // PauseMusic( g_bIsHalt );
 }
 
-void ChangeVolume(float fDelta) {
-  Preference<float>* pRet =
+void ChangeVolume(float delta) {
+  Preference<float>* ret =
       Preference<float>::GetPreferenceByName("SoundVolume");
-  float fVol = pRet->Get();
-  fVol += fDelta;
-  rage_clamp(fVol, 0.0f, 1.0f);
-  pRet->Set(fVol);
+  float vol = ret->Get();
+  vol += delta;
+  rage_clamp(vol, 0.0f, 1.0f);
+  ret->Set(vol);
   SOUNDMAN->SetMixVolume();
 }
 
-void ChangeVisualDelay(float fDelta) {
-  Preference<float>* pRet =
+void ChangeVisualDelay(float delta) {
+  Preference<float>* ret =
       Preference<float>::GetPreferenceByName("VisualDelaySeconds");
-  float fSecs = pRet->Get();
-  fSecs += fDelta;
-  rage_clamp(fSecs, -1.0f, 1.0f);
-  pRet->Set(fSecs);
+  float secs = ret->Get();
+  secs += delta;
+  rage_clamp(secs, -1.0f, 1.0f);
+  ret->Set(secs);
 }
 
 // DebugLines
@@ -602,18 +602,11 @@ static LocalizedString AUTOSYNC("ScreenDebugOverlay", "Autosync");
 static LocalizedString COIN_MODE("ScreenDebugOverlay", "CoinMode");
 static LocalizedString HALT("ScreenDebugOverlay", "Halt");
 static LocalizedString LIGHTS_DEBUG("ScreenDebugOverlay", "Lights Debug");
-static LocalizedString MONKEY_INPUT("ScreenDebugOverlay", "Monkey Input");
 static LocalizedString RENDERING_STATS("ScreenDebugOverlay", "Rendering Stats");
 static LocalizedString VSYNC("ScreenDebugOverlay", "Vsync");
 static LocalizedString MULTITEXTURE("ScreenDebugOverlay", "Multitexture");
-static LocalizedString SCREEN_TEST_MODE(
-    "ScreenDebugOverlay", "Screen Test Mode");
 static LocalizedString SCREEN_SHOW_MASKS("ScreenDebugOverlay", "Show Masks");
 static LocalizedString PROFILE("ScreenDebugOverlay", "Profile");
-static LocalizedString CLEAR_PROFILE_STATS(
-    "ScreenDebugOverlay", "Clear Profile Stats");
-static LocalizedString FILL_PROFILE_STATS(
-    "ScreenDebugOverlay", "Fill Profile Stats");
 static LocalizedString SEND_NOTES_ENDED(
     "ScreenDebugOverlay", "Send Notes Ended");
 static LocalizedString RESET_KEY_MAP(
@@ -646,7 +639,6 @@ static LocalizedString VISUAL_DELAY_DOWN(
 static LocalizedString VOLUME_UP("ScreenDebugOverlay", "Volume Up");
 static LocalizedString VOLUME_DOWN("ScreenDebugOverlay", "Volume Down");
 static LocalizedString UPTIME("ScreenDebugOverlay", "Uptime");
-static LocalizedString FORCE_CRASH("ScreenDebugOverlay", "Force Crash");
 static LocalizedString SLOW("ScreenDebugOverlay", "Slow");
 static LocalizedString CPU("ScreenDebugOverlay", "CPU");
 static LocalizedString SONG("ScreenDebugOverlay", "Song");
@@ -677,26 +669,24 @@ class DebugLineAutoplay : public IDebugLine {
   virtual bool IsEnabled() {
     return GamePreferences::m_AutoPlay.Get() != PC_HUMAN;
   }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     ASSERT(GAMESTATE->GetMasterPlayerNumber() != PLAYER_INVALID);
     PlayerController pc =
-        GAMESTATE->m_pPlayerState[GAMESTATE->GetMasterPlayerNumber()]
-            ->m_PlayerController;
-    bool bHoldingShift =
+        GAMESTATE->player_state_[GAMESTATE->GetMasterPlayerNumber()]
+            ->player_controller_;
+    bool holding_shift =
         INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT)) ||
         INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT));
-    if (bHoldingShift) {
+    if (holding_shift) {
       pc = (pc == PC_CPU) ? PC_HUMAN : PC_CPU;
     } else {
       pc = (pc == PC_AUTOPLAY) ? PC_HUMAN : PC_AUTOPLAY;
     }
     GamePreferences::m_AutoPlay.Set(pc);
-    FOREACH_HumanPlayer(p) GAMESTATE->m_pPlayerState[p]->m_PlayerController =
+    FOREACH_HumanPlayer(p) GAMESTATE->player_state_[p]->player_controller_ =
         GamePreferences::m_AutoPlay;
-    FOREACH_MultiPlayer(p) GAMESTATE->m_pMultiPlayerState[p]
-        ->m_PlayerController = GamePreferences::m_AutoPlay;
 
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -705,45 +695,44 @@ class DebugLineAssist : public IDebugLine {
   virtual Type GetType() const { return gameplay_only; }
   virtual std::string GetDisplayValue() {
     SongOptions so;
-    so.m_bAssistClap = GAMESTATE->m_SongOptions.GetSong().m_bAssistClap;
-    so.m_bAssistMetronome =
-        GAMESTATE->m_SongOptions.GetSong().m_bAssistMetronome;
-    if (so.m_bAssistClap || so.m_bAssistMetronome) {
+    so.assist_clap_ = GAMESTATE->song_options_.GetSong().assist_clap_;
+    so.assist_metronome_ = GAMESTATE->song_options_.GetSong().assist_metronome_;
+    if (so.assist_clap_ || so.assist_metronome_) {
       return so.GetLocalizedString();
     } else {
       return OFF.GetValue();
     }
   }
   virtual bool IsEnabled() {
-    return GAMESTATE->m_SongOptions.GetSong().m_bAssistClap ||
-           GAMESTATE->m_SongOptions.GetSong().m_bAssistMetronome;
+    return GAMESTATE->song_options_.GetSong().assist_clap_ ||
+           GAMESTATE->song_options_.GetSong().assist_metronome_;
   }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     ASSERT(GAMESTATE->GetMasterPlayerNumber() != PLAYER_INVALID);
-    bool bHoldingShift =
+    bool holding_shift =
         INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT));
     bool b;
-    if (bHoldingShift) {
-      b = !GAMESTATE->m_SongOptions.GetSong().m_bAssistMetronome;
+    if (holding_shift) {
+      b = !GAMESTATE->song_options_.GetSong().assist_metronome_;
     } else {
-      b = !GAMESTATE->m_SongOptions.GetSong().m_bAssistClap;
+      b = !GAMESTATE->song_options_.GetSong().assist_clap_;
     }
-    if (bHoldingShift) {
+    if (holding_shift) {
       SO_GROUP_ASSIGN(
-          GAMESTATE->m_SongOptions, ModsLevel_Preferred, m_bAssistMetronome, b);
+          GAMESTATE->song_options_, ModsLevel_Preferred, assist_metronome_, b);
     } else {
       SO_GROUP_ASSIGN(
-          GAMESTATE->m_SongOptions, ModsLevel_Preferred, m_bAssistClap, b);
+          GAMESTATE->song_options_, ModsLevel_Preferred, assist_clap_, b);
     }
 
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineAutosync : public IDebugLine {
   virtual std::string GetDisplayTitle() { return AUTOSYNC.GetValue(); }
   virtual std::string GetDisplayValue() {
-    AutosyncType type = GAMESTATE->m_SongOptions.GetSong().m_AutosyncType;
+    AutosyncType type = GAMESTATE->song_options_.GetSong().autosync_type_;
     switch (type) {
       case AutosyncType_Off:
         return OFF.GetValue();
@@ -763,22 +752,22 @@ class DebugLineAutosync : public IDebugLine {
   }
   virtual Type GetType() const { return IDebugLine::gameplay_only; }
   virtual bool IsEnabled() {
-    return GAMESTATE->m_SongOptions.GetSong().m_AutosyncType !=
+    return GAMESTATE->song_options_.GetSong().autosync_type_ !=
            AutosyncType_Off;
   }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    int as = GAMESTATE->m_SongOptions.GetSong().m_AutosyncType + 1;
-    bool bAllowSongAutosync = !GAMESTATE->IsCourseMode();
-    if (!bAllowSongAutosync &&
+  virtual void DoAndLog(std::string& message_out) {
+    int as = GAMESTATE->song_options_.GetSong().autosync_type_ + 1;
+    bool allow_song_autosync = !GAMESTATE->IsCourseMode();
+    if (!allow_song_autosync &&
         (as == AutosyncType_Song || as == AutosyncType_Tempo)) {
       as = AutosyncType_Machine;
     }
     wrap(as, NUM_AutosyncType);
     SO_GROUP_ASSIGN(
-        GAMESTATE->m_SongOptions, ModsLevel_Song, m_AutosyncType,
+        GAMESTATE->song_options_, ModsLevel_Song, autosync_type_,
         AutosyncType(as));
     MESSAGEMAN->Broadcast(Message_AutosyncChanged);
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -788,7 +777,7 @@ class DebugLineCoinMode : public IDebugLine {
     return CoinModeToString(GAMESTATE->GetCoinMode());
   }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     if (GAMESTATE->GetCoinMode() == CoinMode_Home) {
       GamePreferences::m_CoinMode.Set(CoinMode_Free);
     } else if (
@@ -799,74 +788,65 @@ class DebugLineCoinMode : public IDebugLine {
       GamePreferences::m_CoinMode.Set(CoinMode_Home);
     }
     SCREENMAN->RefreshCreditsMessages();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineSlow : public IDebugLine {
   virtual std::string GetDisplayTitle() { return SLOW.GetValue(); }
   virtual bool IsEnabled() { return g_bIsSlow; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     g_bIsSlow = !g_bIsSlow;
     SetSpeed();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineHalt : public IDebugLine {
   virtual std::string GetDisplayTitle() { return HALT.GetValue(); }
   virtual bool IsEnabled() { return g_bIsHalt; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     g_bIsHalt = !g_bIsHalt;
     g_HaltTimer.Touch();
     SetSpeed();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineLightsDebug : public IDebugLine {
   virtual std::string GetDisplayTitle() { return LIGHTS_DEBUG.GetValue(); }
-  virtual bool IsEnabled() { return PREFSMAN->m_bDebugLights.Get(); }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    PREFSMAN->m_bDebugLights.Set(!PREFSMAN->m_bDebugLights);
-    IDebugLine::DoAndLog(sMessageOut);
-  }
-};
-
-class DebugLineMonkeyInput : public IDebugLine {
-  virtual std::string GetDisplayTitle() { return MONKEY_INPUT.GetValue(); }
-  virtual bool IsEnabled() { return PREFSMAN->m_bMonkeyInput.Get(); }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    PREFSMAN->m_bMonkeyInput.Set(!PREFSMAN->m_bMonkeyInput);
-    IDebugLine::DoAndLog(sMessageOut);
+  virtual bool IsEnabled() { return PREFSMAN->debug_lights_.Get(); }
+  virtual void DoAndLog(std::string& message_out) {
+    PREFSMAN->debug_lights_.Set(!PREFSMAN->debug_lights_);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineStats : public IDebugLine {
   virtual std::string GetDisplayTitle() { return RENDERING_STATS.GetValue(); }
-  virtual bool IsEnabled() { return PREFSMAN->m_bShowStats.Get(); }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    PREFSMAN->m_bShowStats.Set(!PREFSMAN->m_bShowStats);
-    IDebugLine::DoAndLog(sMessageOut);
+  virtual bool IsEnabled() { return PREFSMAN->show_stats_.Get(); }
+  virtual void DoAndLog(std::string& message_out) {
+    PREFSMAN->show_stats_.Set(!PREFSMAN->show_stats_);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineVsync : public IDebugLine {
   virtual std::string GetDisplayTitle() { return VSYNC.GetValue(); }
-  virtual bool IsEnabled() { return PREFSMAN->m_bVsync.Get(); }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    PREFSMAN->m_bVsync.Set(!PREFSMAN->m_bVsync);
+  virtual bool IsEnabled() { return PREFSMAN->vsync_.Get(); }
+  virtual void DoAndLog(std::string& message_out) {
+    PREFSMAN->vsync_.Set(!PREFSMAN->vsync_);
     StepMania::ApplyGraphicOptions();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineAllowMultitexture : public IDebugLine {
   virtual std::string GetDisplayTitle() { return MULTITEXTURE.GetValue(); }
-  virtual bool IsEnabled() { return PREFSMAN->m_bAllowMultitexture.Get(); }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    PREFSMAN->m_bAllowMultitexture.Set(!PREFSMAN->m_bAllowMultitexture);
-    IDebugLine::DoAndLog(sMessageOut);
+  virtual bool IsEnabled() { return PREFSMAN->allow_multitexture_.Get(); }
+  virtual void DoAndLog(std::string& message_out) {
+    PREFSMAN->allow_multitexture_.Set(!PREFSMAN->allow_multitexture_);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -874,9 +854,9 @@ class DebugLineShowMasks : public IDebugLine {
   virtual std::string GetDisplayTitle() { return SCREEN_SHOW_MASKS.GetValue(); }
   virtual bool IsEnabled() { return GetPref()->Get(); }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     GetPref()->Set(!GetPref()->Get());
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 
   Preference<bool>* GetPref() {
@@ -908,119 +888,13 @@ class DebugLineProfileSlot : public IDebugLine {
   }
   virtual bool IsEnabled() { return IsSelectProfilePersistent(); }
   virtual std::string GetPageName() const { return "Profiles"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     enum_add(g_ProfileSlot, +1);
     if (g_ProfileSlot == NUM_ProfileSlot) {
       g_ProfileSlot = ProfileSlot_Player1;
     }
 
-    IDebugLine::DoAndLog(sMessageOut);
-  }
-};
-
-class DebugLineClearProfileStats : public IDebugLine {
-  virtual std::string GetDisplayTitle() {
-    return CLEAR_PROFILE_STATS.GetValue();
-  }
-  virtual std::string GetDisplayValue() { return std::string(); }
-  virtual bool IsEnabled() { return IsSelectProfilePersistent(); }
-  virtual std::string GetPageName() const { return "Profiles"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    Profile* pProfile = PROFILEMAN->GetProfile(g_ProfileSlot);
-    pProfile->ClearStats();
-    IDebugLine::DoAndLog(sMessageOut);
-  }
-};
-
-static HighScore MakeRandomHighScore(float fPercentDP) {
-  HighScore hs;
-  hs.SetName("FAKE");
-  Grade g = (Grade)SCALE(RandomInt(6), 0, 4, Grade_Tier01, Grade_Tier06);
-  if (g == Grade_Tier06) {
-    g = Grade_Failed;
-  }
-  hs.SetGrade(g);
-  hs.SetScore(RandomInt(100 * 1000));
-  hs.SetPercentDP(fPercentDP);
-  hs.SetAliveSeconds(randomf(30.0f, 100.0f));
-  PlayerOptions po;
-  po.ChooseRandomModifiers();
-  hs.SetModifiers(po.GetString());
-  hs.SetDateTime(DateTime::GetNowDateTime());
-  hs.SetPlayerGuid(Profile::MakeGuid());
-  hs.SetMachineGuid(Profile::MakeGuid());
-  hs.SetProductID(RandomInt(10));
-  FOREACH_ENUM(TapNoteScore, tns)
-  hs.SetTapNoteScore(tns, RandomInt(100));
-  FOREACH_ENUM(HoldNoteScore, hns)
-  hs.SetHoldNoteScore(hns, RandomInt(100));
-  RadarValues rv;
-  FOREACH_ENUM(RadarCategory, rc) { rv[rc] = randomf(0, 1); }
-  hs.SetRadarValues(rv);
-
-  return hs;
-}
-
-static void FillProfileStats(Profile* pProfile) {
-  pProfile->InitSongScores();
-  pProfile->InitCourseScores();
-
-  static int s_iCount = 0;
-  // Choose a percent for all scores. This is useful for testing unlocks
-  // where some elements are unlocked at a certain percent complete.
-  float fPercentDP = s_iCount ? randomf(0.6f, 1.0f) : 1.0f;
-  s_iCount = (s_iCount + 1) % 2;
-
-  int iCount = pProfile->IsMachine()
-                   ? PREFSMAN->m_iMaxHighScoresPerListForMachine.Get()
-                   : PREFSMAN->m_iMaxHighScoresPerListForPlayer.Get();
-
-  std::vector<Song*> vpAllSongs = SONGMAN->GetAllSongs();
-  for (const Song* pSong : vpAllSongs) {
-    std::vector<Steps*> vpAllSteps = pSong->GetAllSteps();
-    for (const Steps* pSteps : vpAllSteps) {
-      if (rand() % 5) {
-        pProfile->IncrementStepsPlayCount(pSong, pSteps);
-      }
-      for (int i = 0; i < iCount; i++) {
-        int iIndex = 0;
-        pProfile->AddStepsHighScore(
-            pSong, pSteps, MakeRandomHighScore(fPercentDP), iIndex);
-      }
-    }
-  }
-
-  std::vector<Course*> vpAllCourses;
-  SONGMAN->GetAllCourses(vpAllCourses, true);
-  for (const Course* pCourse : vpAllCourses) {
-    std::vector<Trail*> vpAllTrails;
-    pCourse->GetAllTrails(vpAllTrails);
-    for (const Trail* pTrail : vpAllTrails) {
-      if (rand() % 5) {
-        pProfile->IncrementCoursePlayCount(pCourse, pTrail);
-      }
-      for (int i = 0; i < iCount; i++) {
-        int iIndex = 0;
-        pProfile->AddCourseHighScore(
-            pCourse, pTrail, MakeRandomHighScore(fPercentDP), iIndex);
-      }
-    }
-  }
-
-  SCREENMAN->ZeroNextUpdate();
-}
-
-class DebugLineFillProfileStats : public IDebugLine {
-  virtual std::string GetDisplayTitle() {
-    return FILL_PROFILE_STATS.GetValue();
-  }
-  virtual std::string GetDisplayValue() { return std::string(); }
-  virtual bool IsEnabled() { return IsSelectProfilePersistent(); }
-  virtual std::string GetPageName() const { return "Profiles"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    Profile* pProfile = PROFILEMAN->GetProfile(g_ProfileSlot);
-    FillProfileStats(pProfile);
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1028,9 +902,9 @@ class DebugLineSendNotesEnded : public IDebugLine {
   virtual std::string GetDisplayTitle() { return SEND_NOTES_ENDED.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     SCREENMAN->PostMessageToTopScreen(SM_NotesEnded, 0);
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1038,23 +912,23 @@ class DebugLineResetKeyMapping : public IDebugLine {
   virtual std::string GetDisplayTitle() { return RESET_KEY_MAP.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     INPUTMAPPER->ResetMappingsToDefault();
     INPUTMAPPER->SaveMappingsToDisk();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineMuteActions : public IDebugLine {
   virtual std::string GetDisplayTitle() { return MUTE_ACTIONS.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
-  virtual bool IsEnabled() { return PREFSMAN->m_MuteActions; }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    PREFSMAN->m_MuteActions.Set(!PREFSMAN->m_MuteActions);
+  virtual bool IsEnabled() { return PREFSMAN->mute_actions_; }
+  virtual void DoAndLog(std::string& message_out) {
+    PREFSMAN->mute_actions_.Set(!PREFSMAN->mute_actions_);
     SCREENMAN->SystemMessage(
-        PREFSMAN->m_MuteActions ? MUTE_ACTIONS_ON.GetValue()
+        PREFSMAN->mute_actions_ ? MUTE_ACTIONS_ON.GetValue()
                                 : MUTE_ACTIONS_OFF.GetValue());
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1067,16 +941,16 @@ class DebugLineReloadCurrentScreen : public IDebugLine {
   }
   virtual bool IsEnabled() { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    std::string sScreenName = SCREENMAN->GetScreen(0)->GetName();
+  virtual void DoAndLog(std::string& message_out) {
+    std::string screen_name = SCREENMAN->GetScreen(0)->GetName();
     SCREENMAN->PopAllScreens();
 
     SOUND->StopMusic();
     // StepMania::ResetGame();
 
-    SCREENMAN->SetNewScreen(sScreenName);
-    IDebugLine::DoAndLog(sMessageOut);
-    sMessageOut = "";
+    SCREENMAN->SetNewScreen(screen_name);
+    IDebugLine::DoAndLog(message_out);
+    message_out = "";
   }
 };
 
@@ -1090,10 +964,10 @@ class DebugLineRestartCurrentScreen : public IDebugLine {
   virtual bool IsEnabled() { return true; }
   virtual bool ForceOffAfterUse() const { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     SCREENMAN->GetTopScreen()->BeginScreen();
-    IDebugLine::DoAndLog(sMessageOut);
-    sMessageOut = "";
+    IDebugLine::DoAndLog(message_out);
+    message_out = "";
   }
 };
 
@@ -1107,10 +981,10 @@ class DebugLineCurrentScreenOn : public IDebugLine {
   virtual bool IsEnabled() { return true; }
   virtual bool ForceOffAfterUse() const { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     SCREENMAN->GetTopScreen()->PlayCommand("On");
-    IDebugLine::DoAndLog(sMessageOut);
-    sMessageOut = "";
+    IDebugLine::DoAndLog(message_out);
+    message_out = "";
   }
 };
 
@@ -1124,10 +998,10 @@ class DebugLineCurrentScreenOff : public IDebugLine {
   virtual bool IsEnabled() { return true; }
   virtual bool ForceOffAfterUse() const { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     SCREENMAN->GetTopScreen()->PlayCommand("Off");
-    IDebugLine::DoAndLog(sMessageOut);
-    sMessageOut = "";
+    IDebugLine::DoAndLog(message_out);
+    message_out = "";
   }
 };
 
@@ -1138,14 +1012,14 @@ class DebugLineReloadTheme : public IDebugLine {
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     THEME->ReloadMetrics();
     TEXTUREMAN->ReloadAll();
-    NOTESKIN->RefreshNoteSkinData(GAMESTATE->m_pCurGame);
+    NOTESKIN->RefreshNoteSkinData(GAMESTATE->cur_game_);
     CodeDetector::RefreshCacheItems();
     // HACK: Don't update text below. Return immediately because this screen
     // was just destroyed as part of the theme reload.
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1156,20 +1030,20 @@ class DebugLineReloadOverlayScreens : public IDebugLine {
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     SCREENMAN->ReloadOverlayScreensAfterInputFinishes();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineToggleErrors : public IDebugLine {
   virtual std::string GetDisplayTitle() { return TOGGLE_ERRORS.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
-  virtual bool IsEnabled() { return PREFSMAN->m_show_theme_errors; }
+  virtual bool IsEnabled() { return PREFSMAN->show_theme_errors_; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    PREFSMAN->m_show_theme_errors.Set(!PREFSMAN->m_show_theme_errors);
-    IDebugLine::DoAndLog(sMessageOut);
+  virtual void DoAndLog(std::string& message_out) {
+    PREFSMAN->show_theme_errors_.Set(!PREFSMAN->show_theme_errors_);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1180,10 +1054,10 @@ class DebugLineShowRecentErrors : public IDebugLine {
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     Message msg("ToggleScriptError");
     MESSAGEMAN->Broadcast(msg);
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1192,10 +1066,10 @@ class DebugLineClearErrors : public IDebugLine {
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     Message msg("ClearScriptError");
     MESSAGEMAN->Broadcast(msg);
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1204,11 +1078,11 @@ class DebugLineConvertXML : public IDebugLine {
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
   virtual std::string GetPageName() const { return "Theme"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    Song* cur_song = GAMESTATE->m_pCurSong;
+  virtual void DoAndLog(std::string& message_out) {
+    Song* cur_song = GAMESTATE->cur_song_;
     if (cur_song) {
       convert_xmls_in_dir(cur_song->GetSongDir() + "/");
-      IDebugLine::DoAndLog(sMessageOut);
+      IDebugLine::DoAndLog(message_out);
     }
   }
 };
@@ -1218,7 +1092,7 @@ class DebugLineWriteProfiles : public IDebugLine {
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return IsSelectProfilePersistent(); }
   virtual std::string GetPageName() const { return "Profiles"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     // Also save bookkeeping and profile info for debugging
     // so we don't have to play through a whole song to get new output.
     if (g_ProfileSlot == ProfileSlot_Machine) {
@@ -1228,7 +1102,7 @@ class DebugLineWriteProfiles : public IDebugLine {
       GAMESTATE->SaveCurrentSettingsToProfile(pn);
       GAMESTATE->SavePlayerProfile(pn);
     }
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1236,9 +1110,9 @@ class DebugLineWritePreferences : public IDebugLine {
   virtual std::string GetDisplayTitle() { return WRITE_PREFERENCES.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     PREFSMAN->SavePrefsToDisk();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1247,19 +1121,19 @@ class DebugLineReloadPreferences : public IDebugLine {
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
   virtual std::string GetPageName() const { return "Profiles"; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     PREFSMAN->ReadPrefsFromDisk();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
 class DebugLineMenuTimer : public IDebugLine {
   virtual std::string GetDisplayTitle() { return MENU_TIMER.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
-  virtual bool IsEnabled() { return PREFSMAN->m_bMenuTimer.Get(); }
-  virtual void DoAndLog(std::string& sMessageOut) {
-    PREFSMAN->m_bMenuTimer.Set(!PREFSMAN->m_bMenuTimer);
-    IDebugLine::DoAndLog(sMessageOut);
+  virtual bool IsEnabled() { return PREFSMAN->menu_timer_.Get(); }
+  virtual void DoAndLog(std::string& message_out) {
+    PREFSMAN->menu_timer_.Set(!PREFSMAN->menu_timer_);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1267,9 +1141,9 @@ class DebugLineFlushLog : public IDebugLine {
   virtual std::string GetDisplayTitle() { return FLUSH_LOG.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     LOG->Flush();
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1277,13 +1151,13 @@ class DebugLinePullBackCamera : public IDebugLine {
   virtual std::string GetDisplayTitle() { return PULL_BACK_CAMERA.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return g_fImageScaleDestination != 1; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     if (g_fImageScaleDestination == 1) {
       g_fImageScaleDestination = 0.5f;
     } else {
       g_fImageScaleDestination = 1;
     }
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
 };
 
@@ -1293,9 +1167,9 @@ class DebugLineVolumeUp : public IDebugLine {
     return ssprintf("%.0f%%", GetPref()->Get() * 100);
   }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     ChangeVolume(+0.1f);
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
   Preference<float>* GetPref() {
     return Preference<float>::GetPreferenceByName("SoundVolume");
@@ -1306,10 +1180,10 @@ class DebugLineVolumeDown : public IDebugLine {
   virtual std::string GetDisplayTitle() { return VOLUME_DOWN.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     ChangeVolume(-0.1f);
-    IDebugLine::DoAndLog(sMessageOut);
-    sMessageOut += " - " + ssprintf("%.0f%%", GetPref()->Get() * 100);
+    IDebugLine::DoAndLog(message_out);
+    message_out += " - " + ssprintf("%.0f%%", GetPref()->Get() * 100);
   }
   Preference<float>* GetPref() {
     return Preference<float>::GetPreferenceByName("SoundVolume");
@@ -1322,9 +1196,9 @@ class DebugLineVisualDelayUp : public IDebugLine {
     return ssprintf("%.03f", GetPref()->Get());
   }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     ChangeVisualDelay(+0.001f);
-    IDebugLine::DoAndLog(sMessageOut);
+    IDebugLine::DoAndLog(message_out);
   }
   Preference<float>* GetPref() {
     return Preference<float>::GetPreferenceByName("VisualDelaySeconds");
@@ -1335,21 +1209,14 @@ class DebugLineVisualDelayDown : public IDebugLine {
   virtual std::string GetDisplayTitle() { return VISUAL_DELAY_DOWN.GetValue(); }
   virtual std::string GetDisplayValue() { return std::string(); }
   virtual bool IsEnabled() { return true; }
-  virtual void DoAndLog(std::string& sMessageOut) {
+  virtual void DoAndLog(std::string& message_out) {
     ChangeVisualDelay(-0.001f);
-    IDebugLine::DoAndLog(sMessageOut);
-    sMessageOut += " - " + ssprintf("%.03f", GetPref()->Get());
+    IDebugLine::DoAndLog(message_out);
+    message_out += " - " + ssprintf("%.03f", GetPref()->Get());
   }
   Preference<float>* GetPref() {
     return Preference<float>::GetPreferenceByName("VisualDelaySeconds");
   }
-};
-
-class DebugLineForceCrash : public IDebugLine {
-  virtual std::string GetDisplayTitle() { return FORCE_CRASH.GetValue(); }
-  virtual std::string GetDisplayValue() { return std::string(); }
-  virtual bool IsEnabled() { return false; }
-  virtual void DoAndLog(std::string& sMessageOut) { FAIL_M("DebugLineCrash"); }
 };
 
 class DebugLineUptime : public IDebugLine {
@@ -1358,7 +1225,7 @@ class DebugLineUptime : public IDebugLine {
     return MicrosecondsToMMSSMsMsMs(RageTimer::GetTimeSinceStartMicroseconds());
   }
   virtual bool IsEnabled() { return false; }
-  virtual void DoAndLog(std::string& sMessageOut) {}
+  virtual void DoAndLog(std::string& message_out) {}
 };
 
 /* If you comment out a DECLARE_ONE at the end of the file, it will remove that
@@ -1403,17 +1270,14 @@ DECLARE_ONE(DebugLineCoinMode);
 DECLARE_ONE(DebugLineSlow);
 DECLARE_ONE(DebugLineHalt);
 DECLARE_ONE(DebugLineLightsDebug);
-// DECLARE_ONE( DebugLineMonkeyInput );
-DECLARE_ONE(FakeDebugLine1);  // monkey input
+DECLARE_ONE(FakeDebugLine1);
 DECLARE_ONE(DebugLineStats);
 DECLARE_ONE(DebugLineVsync);
 DECLARE_ONE(DebugLineAllowMultitexture);
 DECLARE_ONE(DebugLineShowMasks);
 DECLARE_ONE(DebugLineProfileSlot);
-// DECLARE_ONE( DebugLineClearProfileStats );
-DECLARE_ONE(FakeClearProfileStats);  // clear profile stats
-// DECLARE_ONE( DebugLineFillProfileStats );
-DECLARE_ONE(FakeFillProfileStats);  // fill profile stats
+DECLARE_ONE(FakeClearProfileStats);
+DECLARE_ONE(FakeFillProfileStats);
 DECLARE_ONE(DebugLineSendNotesEnded);
 DECLARE_ONE(DebugLineReloadCurrentScreen);
 DECLARE_ONE(DebugLineRestartCurrentScreen);
@@ -1435,7 +1299,6 @@ DECLARE_ONE(DebugLineVolumeDown);
 DECLARE_ONE(DebugLineVolumeUp);
 DECLARE_ONE(DebugLineVisualDelayDown);
 DECLARE_ONE(DebugLineVisualDelayUp);
-// DECLARE_ONE( DebugLineForceCrash );
 DECLARE_ONE(FakeDebugLine2);  // force crash
 DECLARE_ONE(DebugLineUptime);
 DECLARE_ONE(DebugLineResetKeyMapping);

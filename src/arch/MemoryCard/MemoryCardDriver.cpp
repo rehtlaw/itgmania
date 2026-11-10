@@ -11,11 +11,13 @@
 #include "ProfileManager.h"
 #include "RageFileManager.h"
 #include "RageLog.h"
+// Provides platform-specific ARCH_MEMORY_CARD_DRIVER selection.
+#include "arch/arch_default.h"
 
 static const std::string TEMP_MOUNT_POINT = "/@mctemptimeout/";
 
 enum MemoryCardDriverType {
-  MemoryCardDriverType_Usb,
+  MemoryCardDriverType_USB,
   MemoryCardDriverType_Directory,
   NUM_MemoryCardDriverType,
   MemoryCardDriverType_Invalid
@@ -27,33 +29,35 @@ StringToX(MemoryCardDriverType);
 LuaXType(MemoryCardDriverType);
 
 Preference<MemoryCardDriverType> g_MemoryCardDriver(
-    "MemoryCardDriver", MemoryCardDriverType_Usb, nullptr,
+    "MemoryCardDriver", MemoryCardDriverType_USB, nullptr,
     PreferenceType::Immutable);
 
 bool UsbStorageDevice::operator==(const UsbStorageDevice& other) const {
-  if (iBus != other.iBus) {
+  if (bus_ != other.bus_) {
     return false;
   }
-  if (iPort != other.iPort) {
+  if (port_ != other.port_) {
     return false;
   }
-  if (iLevel != other.iLevel) {
+  if (level_ != other.level_) {
     return false;
   }
-  if (sOsMountDir != other.sOsMountDir) {
+  if (os_mount_dir_ != other.os_mount_dir_) {
     return false;
   }
   return true;
 }
 
-void UsbStorageDevice::SetOsMountDir(const std::string& s) { sOsMountDir = s; }
+void UsbStorageDevice::SetOsMountDir(const std::string& s) {
+  os_mount_dir_ = s;
+}
 
-bool MemoryCardDriver::NeedUpdate(bool bMount) {
-  if (bMount) {
+bool MemoryCardDriver::NeedUpdate(bool mount) {
+  if (mount) {
     /* Check if any devices need a write test. */
-    for (unsigned i = 0; i < m_vDevicesLastSeen.size(); i++) {
-      const UsbStorageDevice& d = m_vDevicesLastSeen[i];
-      if (d.m_State == UsbStorageDevice::STATE_CHECKING) {
+    for (unsigned i = 0; i < devices_last_seen_.size(); i++) {
+      const UsbStorageDevice& d = devices_last_seen_[i];
+      if (d.state_ == UsbStorageDevice::STATE_CHECKING) {
         return true;
       }
     }
@@ -63,54 +67,54 @@ bool MemoryCardDriver::NeedUpdate(bool bMount) {
 }
 
 bool MemoryCardDriver::DoOneUpdate(
-    bool bMount, std::vector<UsbStorageDevice>& vStorageDevicesOut) {
-  if (!NeedUpdate(bMount)) {
+    bool mount, std::vector<UsbStorageDevice>& storage_devices_out) {
+  if (!NeedUpdate(mount)) {
     return false;
   }
 
-  std::vector<UsbStorageDevice> vOld = m_vDevicesLastSeen;  // copy
-  GetUSBStorageDevices(vStorageDevicesOut);
+  std::vector<UsbStorageDevice> old = devices_last_seen_;  // copy
+  GetUSBStorageDevices(storage_devices_out);
 
   // log connects
-  for (UsbStorageDevice& newd : vStorageDevicesOut) {
+  for (UsbStorageDevice& newd : storage_devices_out) {
     std::vector<UsbStorageDevice>::iterator iter =
-        find(vOld.begin(), vOld.end(), newd);
-    if (iter == vOld.end()) {  // didn't find
-      LOG->Trace("New device connected: %s", newd.sDevice.c_str());
+        find(old.begin(), old.end(), newd);
+    if (iter == old.end()) {  // didn't find
+      LOG->Trace("New device connected: %s", newd.device_.c_str());
     }
   }
 
   /* When we first see a device, regardless of bMount, just return it as
    * CHECKING, so the main thread knows about the device.  On the next call
    * where bMount is true, check it. */
-  for (unsigned i = 0; i < vStorageDevicesOut.size(); i++) {
-    UsbStorageDevice& d = vStorageDevicesOut[i];
+  for (unsigned i = 0; i < storage_devices_out.size(); i++) {
+    UsbStorageDevice& d = storage_devices_out[i];
 
     /* If this device was just connected (it wasn't here last time), set it to
      * CHECKING and return it, to let the main thread know about the device
      * before we start checking. */
     std::vector<UsbStorageDevice>::iterator iter =
-        find(vOld.begin(), vOld.end(), d);
-    if (iter == vOld.end())  // didn't find
+        find(old.begin(), old.end(), d);
+    if (iter == old.end())  // didn't find
     {
-      LOG->Trace("New device entering CHECKING: %s", d.sDevice.c_str());
-      d.m_State = UsbStorageDevice::STATE_CHECKING;
+      LOG->Trace("New device entering CHECKING: %s", d.device_.c_str());
+      d.state_ = UsbStorageDevice::STATE_CHECKING;
       continue;
     }
 
     /* Preserve the state of the device, and any data loaded from previous
      * checks. */
-    d.m_State = iter->m_State;
-    d.bIsNameAvailable = iter->bIsNameAvailable;
-    d.sName = iter->sName;
+    d.state_ = iter->state_;
+    d.is_name_available_ = iter->is_name_available_;
+    d.name_ = iter->name_;
 
     /* The device was here last time.  If CHECKING, check the device now, if
      * we're allowed to. */
-    if (d.m_State == UsbStorageDevice::STATE_CHECKING) {
-      if (!bMount) {
+    if (d.state_ == UsbStorageDevice::STATE_CHECKING) {
+      if (!mount) {
         /* We can't check it now.  Keep STATE_CHECKING, and check it when we
          * can. */
-        d.m_State = UsbStorageDevice::STATE_CHECKING;
+        d.state_ = UsbStorageDevice::STATE_CHECKING;
         continue;
       }
 
@@ -123,24 +127,24 @@ bool MemoryCardDriver::DoOneUpdate(
         /* We've successfully mounted and tested the device.  Read the
          * profile name (by mounting a temporary, private mountpoint),
          * and then unmount it until Mount() is called. */
-        d.m_State = UsbStorageDevice::STATE_READY;
+        d.state_ = UsbStorageDevice::STATE_READY;
 
-        FILEMAN->Mount("dirro", d.sOsMountDir, TEMP_MOUNT_POINT);
-        d.bIsNameAvailable = PROFILEMAN->FastLoadProfileNameFromMemoryCard(
-            TEMP_MOUNT_POINT, d.sName);
-        FILEMAN->Unmount("dirro", d.sOsMountDir, TEMP_MOUNT_POINT);
+        FILEMAN->Mount("dirro", d.os_mount_dir_, TEMP_MOUNT_POINT);
+        d.is_name_available_ = PROFILEMAN->FastLoadProfileNameFromMemoryCard(
+            TEMP_MOUNT_POINT, d.name_);
+        FILEMAN->Unmount("dirro", d.os_mount_dir_, TEMP_MOUNT_POINT);
       }
 
       this->Unmount(&d);
 
       LOG->Trace(
           "WriteTest: %s, Name: %s",
-          d.m_State == UsbStorageDevice::STATE_ERROR ? "failed" : "succeeded",
-          d.sName.c_str());
+          d.state_ == UsbStorageDevice::STATE_ERROR ? "failed" : "succeeded",
+          d.name_.c_str());
     }
   }
 
-  m_vDevicesLastSeen = vStorageDevicesOut;
+  devices_last_seen_ = storage_devices_out;
 
   return true;
 }
@@ -152,9 +156,13 @@ MemoryCardDriver* MemoryCardDriver::Create() {
     case MemoryCardDriverType_Directory:
       ret = new MemoryCardDriverThreaded_Folder;
       break;
-    case MemoryCardDriverType_Usb:
+    case MemoryCardDriverType_USB:
 #ifdef ARCH_MEMORY_CARD_DRIVER
       ret = new ARCH_MEMORY_CARD_DRIVER;
+#else
+      LOG->Warn(
+          "MemoryCardDriverType_USB was selected, "
+          "but no driver was compiled in.");
 #endif
       break;
     default:
@@ -162,6 +170,7 @@ MemoryCardDriver* MemoryCardDriver::Create() {
   }
 
   if (!ret) {
+    LOG->Info("MemoryCardDriver_Null is loaded.");
     ret = new MemoryCardDriver_Null;
   }
 

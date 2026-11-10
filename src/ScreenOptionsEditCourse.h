@@ -23,20 +23,17 @@ class ScreenOptionsEditCourse : public ScreenOptions {
   virtual void ImportOptions(int row, const std::vector<PlayerNumber>& vpns);
   virtual void ExportOptions(int row, const std::vector<PlayerNumber>& vpns);
 
-  virtual void GoToNextScreen();
-  virtual void GoToPrevScreen();
-
-  virtual void HandleScreenMessage(const ScreenMessage SM);
+  virtual void HandleScreenMessage(const ScreenMessage sm);
   virtual void AfterChangeRow(PlayerNumber pn);
-  virtual void AfterChangeValueInRow(int iRow, PlayerNumber pn);
+  virtual void AfterChangeValueInRow(int row, PlayerNumber pn);
   virtual void ProcessMenuStart(const InputEventPlus& input);
 
   void SetCurrentSong();
   void SetCurrentSteps();
-  Song* GetSongForEntry(int iEntryIndex);
-  Steps* GetStepsForEntry(int iEntryIndex);
+  Song* GetSongForEntry(int entry_index);
+  Steps* GetStepsForEntry(int entry_index);
 
-  std::vector<Song*> m_vpSongs;
+  std::vector<Song*> songs_;
 };
 
 #endif

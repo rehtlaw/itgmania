@@ -7,7 +7,7 @@
 #include "RageTexturePreloader.h"
 #include "Sprite.h"
 
-std::string GetAttackPieceName(const std::string& sAttack);
+std::string GetAttackPieceName(const std::string& attack);
 
 class PlayerState;
 /** @brief A graphical display for attacks. */
@@ -15,17 +15,17 @@ class AttackDisplay : public ActorFrame {
  public:
   AttackDisplay();
 
-  void Init(const PlayerState* pPlayerState);
+  void Init(const PlayerState* player_state);
   void SetAttack(const std::string& mod);
 
-  virtual void Update(float fDelta);
+  virtual void Update(float delta);
 
  protected:
-  const PlayerState* m_pPlayerState;
+  const PlayerState* player_state_;
 
-  Sprite m_sprAttack;
+  Sprite spr_attack_;
 
-  RageTexturePreloader m_TexturePreload;
+  RageTexturePreloader texture_preload_;
 };
 
 #endif

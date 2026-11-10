@@ -16,61 +16,59 @@ class ActorScroller : public ActorFrame {
   ActorScroller();
 
   void SetTransformFromReference(const LuaReference& ref);
-  void SetTransformFromExpression(const std::string& sTransformFunction);
-  void SetTransformFromWidth(float fItemWidth);
-  void SetTransformFromHeight(float fItemHeight);
+  void SetTransformFromExpression(const std::string& transform_function);
+  void SetTransformFromWidth(float item_width);
+  void SetTransformFromHeight(float item_height);
 
   void Load2();
 
-  void EnableMask(float fWidth, float fHeight);
+  void EnableMask(float width, float height);
   void DisableMask();
 
-  virtual void UpdateInternal(float fDelta);
+  virtual void UpdateInternal(float delta);
   virtual void DrawPrimitives();  // handles drawing and doesn't call
                                   // ActorFrame::DrawPrimitives
 
   void PositionItems();
 
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
   virtual ActorScroller* Copy() const;
 
-  void SetLoop(bool bLoop) { m_bLoop = bLoop; }
-  void SetWrap(bool bWrap) { m_bWrap = bWrap; }
-  void SetNumItemsToDraw(float fNumItemsToDraw) {
-    m_fNumItemsToDraw = fNumItemsToDraw;
+  void SetLoop(bool loop) { loop_ = loop; }
+  void SetWrap(bool wrap) { wrap_ = wrap; }
+  void SetNumItemsToDraw(float num_items_to_draw) {
+    num_items_to_draw_ = num_items_to_draw;
   }
-  void SetDestinationItem(float fItemIndex) { m_fDestinationItem = fItemIndex; }
-  void SetCurrentAndDestinationItem(float fItemIndex) {
-    m_fCurrentItem = m_fDestinationItem = fItemIndex;
+  void SetDestinationItem(float item_index) { destination_item_ = item_index; }
+  void SetCurrentAndDestinationItem(float item_index) {
+    current_item_ = destination_item_ = item_index;
   }
-  float GetCurrentItem() const { return m_fCurrentItem; }
-  float GetDestinationItem() const { return m_fDestinationItem; }
+  float GetCurrentItem() const { return current_item_; }
+  float GetDestinationItem() const { return destination_item_; }
   void ScrollThroughAllItems();
-  void ScrollWithPadding(float fItemPaddingStart, float fItemPaddingEnd);
-  void SetPauseCountdownSeconds(float fSecs) {
-    m_fPauseCountdownSeconds = fSecs;
+  void ScrollWithPadding(float item_padding_start, float item_padding_end);
+  void SetPauseCountdownSeconds(float secs) { pause_countdown_seconds_ = secs; }
+  void SetFastCatchup(bool on) { fast_catchup_ = on; }
+  void SetSecondsPerItem(float seconds) { seconds_per_item_ = seconds; }
+  void SetSecondsPauseBetweenItems(float seconds) {
+    seconds_pause_between_items_ = seconds;
   }
-  void SetFastCatchup(bool bOn) { m_bFastCatchup = bOn; }
-  void SetSecondsPerItem(float fSeconds) { m_fSecondsPerItem = fSeconds; }
-  void SetSecondsPauseBetweenItems(float fSeconds) {
-    m_fSecondsPauseBetweenItems = fSeconds;
-  }
-  float GetSecondsPauseBetweenItems() { return m_fSecondsPauseBetweenItems; }
-  void SetNumSubdivisions(int iNumSubdivisions) {
-    m_exprTransformFunction.SetNumSubdivisions(iNumSubdivisions);
+  float GetSecondsPauseBetweenItems() { return seconds_pause_between_items_; }
+  void SetNumSubdivisions(int num_subdivisions) {
+    expr_transform_function_.SetNumSubdivisions(num_subdivisions);
   }
   float GetSecondsForCompleteScrollThrough() const;
   float GetSecondsToDestination() const;
-  int GetNumItems() const { return m_iNumItems; }
+  int GetNumItems() const { return num_items_; }
 
   // Commands
   void PushSelf(lua_State* L);
 
  protected:
-  void PositionItemsAndDrawPrimitives(bool bDrawPrimitives);
-  virtual void ShiftSubActors(int iDist);
+  void PositionItemsAndDrawPrimitives(bool draw_primitives);
+  virtual void ShiftSubActors(int dist);
 
-  int m_iNumItems;
+  int num_items_;
   /**
    * @brief the current item we are focused on.
    *
@@ -79,29 +77,29 @@ class ActorScroller : public ActorFrame {
    *
    * The above comment was paraphrased from what was here previously. It could
    * use some clearing up. -Wolfman2000 */
-  float m_fCurrentItem;
-  float m_fDestinationItem;
+  float current_item_;
+  float destination_item_;
   /**
    * @brief How many seconds are there per item?
    *
    * If this is less than zero, then we are not scrolling. */
-  float m_fSecondsPerItem;
-  float m_fSecondsPauseBetweenItems;
-  float m_fNumItemsToDraw;
-  int m_iFirstSubActorIndex;
-  bool m_bLoop;
-  bool m_bWrap;
-  bool m_bFastCatchup;
-  bool m_bFunctionDependsOnPositionOffset;
-  bool m_bFunctionDependsOnItemIndex;
-  float m_fPauseCountdownSeconds;
-  float m_fQuantizePixels;
+  float seconds_per_item_;
+  float seconds_pause_between_items_;
+  float num_items_to_draw_;
+  int first_sub_actor_index_;
+  bool loop_;
+  bool wrap_;
+  bool fast_catchup_;
+  bool function_depends_on_position_offset_;
+  bool function_depends_on_item_index_;
+  float pause_countdown_seconds_;
+  float quantize_pixels_;
 
-  Quad m_quadMask;
-  float m_fMaskWidth, m_fMaskHeight;
+  Quad quad_mask_;
+  float mask_width_, mask_height_;
 
   LuaExpressionTransform
-      m_exprTransformFunction;  // params: self,offset,itemIndex,numItems
+      expr_transform_function_;  // params: self,offset,itemIndex,numItems
 };
 
 class ActorScrollerAutoDeleteChildren : public ActorScroller {

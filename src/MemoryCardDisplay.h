@@ -11,15 +11,15 @@ class MemoryCardDisplay : public ActorFrame {
  public:
   MemoryCardDisplay();
   void Load(PlayerNumber pn);
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
   virtual MemoryCardDisplay* Copy() const;
-  void Update(float fDelta);
+  void Update(float delta);
 
  protected:
-  PlayerNumber m_PlayerNumber;
-  MemoryCardState m_LastSeenState;
+  PlayerNumber player_number_;
+  MemoryCardState last_seen_state_;
   // todo: make this an AutoActor eventually -aj
-  Sprite m_spr[NUM_MemoryCardState];
+  Sprite spr_[NUM_MemoryCardState];
 };
 
 #endif

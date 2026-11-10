@@ -28,25 +28,25 @@ class RageSoundReader_FileReader : public RageSoundReader {
   };
 
   /* Takes ownership of pFile (even on failure). */
-  virtual OpenResult Open(RageFileBasic* pFile) = 0;
+  virtual OpenResult Open(RageFileBasic* file) = 0;
   virtual float GetStreamToSourceRatio() const { return 1.0f; }
-  virtual std::string GetError() const { return m_sError; }
+  virtual std::string GetError() const { return error_; }
 
   /* Open a file.  If pPrebuffer is non-nullptr, and the file is sufficiently
    * small, the (possibly compressed) data will be loaded entirely into memory,
    * and pPrebuffer will be set to true. */
   static RageSoundReader_FileReader* OpenFile(
-      std::string filename, std::string& error, bool* pPrebuffer = nullptr);
+      std::string filename, std::string& error, bool* prebuffer = nullptr);
 
  protected:
-  void SetError(std::string sError) const { m_sError = sError; }
-  HiddenPtr<RageFileBasic> m_pFile;
+  void SetError(std::string error) const { error_ = error; }
+  HiddenPtr<RageFileBasic> file_;
 
  private:
   static RageSoundReader_FileReader* TryOpenFile(
-      RageFileBasic* pFile, std::string& error, std::string format,
-      bool& bKeepTrying);
-  mutable std::string m_sError;
+      RageFileBasic* file, std::string& error, std::string format,
+      bool& keep_trying);
+  mutable std::string error_;
 };
 
 #endif

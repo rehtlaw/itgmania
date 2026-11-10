@@ -11,13 +11,13 @@ class ScreenInstallOverlay : public Screen {
   virtual ~ScreenInstallOverlay();
   virtual void Init();
 
-  void Update(float fDeltaTime);
+  void Update(float delta_time);
   bool Input(const InputEventPlus& input);
 
  private:
   void UpdateText();
 
-  BitmapText m_textStatus;
+  BitmapText text_status_;
 };
 
 #endif

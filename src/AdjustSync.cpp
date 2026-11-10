@@ -55,36 +55,36 @@
 #include "TimingSegments.h"
 #include "global.h"
 
-std::vector<TimingData> AdjustSync::s_vpTimingDataOriginal;
-float AdjustSync::s_fGlobalOffsetSecondsOriginal = 0.0f;
-int AdjustSync::s_iAutosyncOffsetSample = 0;
-float AdjustSync::s_fAutosyncOffset[AdjustSync::OFFSET_SAMPLE_COUNT];
-float AdjustSync::s_fStandardDeviation = 0.0f;
-std::vector<std::pair<float, float>> AdjustSync::s_vAutosyncTempoData;
-float AdjustSync::s_fAverageError = 0.0f;
-const float AdjustSync::ERROR_TOO_HIGH = 0.025f;
-int AdjustSync::s_iStepsFiltered = 0;
+std::vector<TimingData> AdjustSync::timing_data_original_;
+float AdjustSync::global_offset_seconds_original_ = 0.0f;
+int AdjustSync::autosync_offset_sample_ = 0;
+float AdjustSync::autosync_offset_[AdjustSync::kOffsetSampleCount];
+float AdjustSync::standard_deviation_ = 0.0f;
+std::vector<std::pair<float, float>> AdjustSync::autosync_tempo_data_;
+float AdjustSync::average_error_ = 0.0f;
+const float AdjustSync::kErrorTooHigh = 0.025f;
+int AdjustSync::steps_filtered_ = 0;
 
 void AdjustSync::ResetOriginalSyncData() {
-  s_vpTimingDataOriginal.clear();
+  timing_data_original_.clear();
 
-  if (GAMESTATE->m_pCurSong) {
-    s_vpTimingDataOriginal.push_back(GAMESTATE->m_pCurSong->m_SongTiming);
-    const std::vector<Steps*>& vpSteps = GAMESTATE->m_pCurSong->GetAllSteps();
-    for (const Steps* s : vpSteps) {
-      s_vpTimingDataOriginal.push_back(s->m_Timing);
+  if (GAMESTATE->cur_song_) {
+    timing_data_original_.push_back(GAMESTATE->cur_song_->song_timing_);
+    const std::vector<Steps*>& steps = GAMESTATE->cur_song_->GetAllSteps();
+    for (const Steps* s : steps) {
+      timing_data_original_.push_back(s->timing_);
     }
   } else {
-    s_vpTimingDataOriginal.push_back(TimingData());
+    timing_data_original_.push_back(TimingData());
   }
-  s_fGlobalOffsetSecondsOriginal = PREFSMAN->m_fGlobalOffsetSeconds;
+  global_offset_seconds_original_ = PREFSMAN->global_offset_seconds_;
 
   ResetAutosync();
 }
 
 void AdjustSync::ResetAutosync() {
-  s_iAutosyncOffsetSample = 0;
-  s_vAutosyncTempoData.clear();
+  autosync_offset_sample_ = 0;
+  autosync_tempo_data_.clear();
 }
 
 bool AdjustSync::IsSyncDataChanged() {
@@ -105,67 +105,67 @@ void AdjustSync::SaveSyncChanges() {
 
   /* TODO: Save all of the timing data changes.
    * Luckily, only the song timing data needs comparing here. */
-  if (GAMESTATE->m_pCurSong &&
-      s_vpTimingDataOriginal[0] != GAMESTATE->m_pCurSong->m_SongTiming) {
+  if (GAMESTATE->cur_song_ &&
+      timing_data_original_[0] != GAMESTATE->cur_song_->song_timing_) {
     if (GAMESTATE->IsEditing()) {
       MESSAGEMAN->Broadcast(Message_SongModified);
     } else {
-      GAMESTATE->m_pCurSong->Save();
+      GAMESTATE->cur_song_->Save();
     }
   }
-  if (s_fGlobalOffsetSecondsOriginal != PREFSMAN->m_fGlobalOffsetSeconds) {
+  if (global_offset_seconds_original_ != PREFSMAN->global_offset_seconds_) {
     PREFSMAN->SavePrefsToDisk();
   }
   ResetOriginalSyncData();
-  s_fStandardDeviation = 0.0f;
-  s_fAverageError = 0.0f;
+  standard_deviation_ = 0.0f;
+  average_error_ = 0.0f;
 }
 
 void AdjustSync::RevertSyncChanges() {
   if (GAMESTATE->IsCourseMode()) {
     return;
   }
-  PREFSMAN->m_fGlobalOffsetSeconds.Set(s_fGlobalOffsetSecondsOriginal);
+  PREFSMAN->global_offset_seconds_.Set(global_offset_seconds_original_);
 
   // The first one is ALWAYS the song timing.
-  GAMESTATE->m_pCurSong->m_SongTiming = s_vpTimingDataOriginal[0];
+  GAMESTATE->cur_song_->song_timing_ = timing_data_original_[0];
 
   unsigned location = 1;
-  const std::vector<Steps*>& vpSteps = GAMESTATE->m_pCurSong->GetAllSteps();
-  for (Steps* s : vpSteps) {
-    s->m_Timing = s_vpTimingDataOriginal[location];
+  const std::vector<Steps*>& steps = GAMESTATE->cur_song_->GetAllSteps();
+  for (Steps* s : steps) {
+    s->timing_ = timing_data_original_[location];
     location++;
   }
 
   ResetOriginalSyncData();
-  s_fStandardDeviation = 0.0f;
-  s_fAverageError = 0.0f;
+  standard_deviation_ = 0.0f;
+  average_error_ = 0.0f;
 }
 
 static LocalizedString AUTOSYNC_CORRECTION_APPLIED(
     "AdjustSync", "Autosync: Correction applied.");
 static LocalizedString AUTOSYNC_CORRECTION_NOT_APPLIED(
     "AdjustSync", "Autosync: Correction NOT applied. Deviation too high.");
-void AdjustSync::HandleAutosync(float fNoteOffBySeconds, float fStepTime) {
+void AdjustSync::HandleAutosync(float note_off_by_seconds, float step_time) {
   if (GAMESTATE->IsCourseMode()) {
     return;
   }
-  AutosyncType type = GAMESTATE->m_SongOptions.GetCurrent().m_AutosyncType;
+  AutosyncType type = GAMESTATE->song_options_.GetCurrent().autosync_type_;
   switch (type) {
     case AutosyncType_Off:
       return;
     case AutosyncType_Tempo: {
       // We collect all of the data and process it at the end
-      s_vAutosyncTempoData.push_back(
-          std::make_pair(fStepTime, fNoteOffBySeconds));
+      autosync_tempo_data_.push_back(
+          std::make_pair(step_time, note_off_by_seconds));
       break;
     }
     case AutosyncType_Machine:
     case AutosyncType_Song: {
-      s_fAutosyncOffset[s_iAutosyncOffsetSample] = fNoteOffBySeconds;
-      ++s_iAutosyncOffsetSample;
+      autosync_offset_[autosync_offset_sample_] = note_off_by_seconds;
+      ++autosync_offset_sample_;
 
-      if (s_iAutosyncOffsetSample < OFFSET_SAMPLE_COUNT) {
+      if (autosync_offset_sample_ < kOffsetSampleCount) {
         break;  // need more
       }
 
@@ -181,7 +181,7 @@ void AdjustSync::HandleSongEnd() {
   if (GAMESTATE->IsCourseMode()) {
     return;
   }
-  if (GAMESTATE->m_SongOptions.GetCurrent().m_AutosyncType ==
+  if (GAMESTATE->song_options_.GetCurrent().autosync_type_ ==
       AutosyncType_Tempo) {
     AutosyncTempo();
   }
@@ -191,33 +191,32 @@ void AdjustSync::HandleSongEnd() {
 
 void AdjustSync::AutosyncOffset() {
   const float mean =
-      calc_mean(s_fAutosyncOffset, s_fAutosyncOffset + OFFSET_SAMPLE_COUNT);
+      calc_mean(autosync_offset_, autosync_offset_ + kOffsetSampleCount);
   const float stddev =
-      calc_stddev(s_fAutosyncOffset, s_fAutosyncOffset + OFFSET_SAMPLE_COUNT);
+      calc_stddev(autosync_offset_, autosync_offset_ + kOffsetSampleCount);
 
-  AutosyncType type = GAMESTATE->m_SongOptions.GetCurrent().m_AutosyncType;
+  AutosyncType type = GAMESTATE->song_options_.GetCurrent().autosync_type_;
 
   if (stddev < .03f)  // If they stepped with less than .03 error
   {
     switch (type) {
       case AutosyncType_Song: {
-        GAMESTATE->m_pCurSong->m_SongTiming.m_fBeat0OffsetInSeconds += mean;
-        const std::vector<Steps*>& vpSteps =
-            GAMESTATE->m_pCurSong->GetAllSteps();
-        for (Steps* s : vpSteps) {
+        GAMESTATE->cur_song_->song_timing_.beat0_offset_in_seconds_ += mean;
+        const std::vector<Steps*>& steps = GAMESTATE->cur_song_->GetAllSteps();
+        for (Steps* s : steps) {
           // Empty TimingData means it's inherited
           // from the song and is already changed.
-          if (s->m_Timing.empty()) {
+          if (s->timing_.empty()) {
             continue;
           }
-          s->m_Timing.m_fBeat0OffsetInSeconds += mean;
+          s->timing_.beat0_offset_in_seconds_ += mean;
         }
         break;
       }
       case AutosyncType_Machine:
         // Step timing is not needed for this operation.
-        PREFSMAN->m_fGlobalOffsetSeconds.Set(
-            PREFSMAN->m_fGlobalOffsetSeconds + mean);
+        PREFSMAN->global_offset_seconds_.Set(
+            PREFSMAN->global_offset_seconds_ + mean);
         break;
       default:
         FAIL_M(ssprintf("Invalid autosync type: %i", type));
@@ -228,45 +227,45 @@ void AdjustSync::AutosyncOffset() {
     SCREENMAN->SystemMessage(AUTOSYNC_CORRECTION_NOT_APPLIED.GetValue());
   }
 
-  s_iAutosyncOffsetSample = 0;
-  s_fStandardDeviation = stddev;
+  autosync_offset_sample_ = 0;
+  standard_deviation_ = stddev;
 }
 
 void AdjustSync::AutosyncTempo() {
-  float fSlope = 0.0f;
-  float fIntercept = 0.0f;
+  float slope = 0.0f;
+  float intercept = 0.0f;
   if (!CalcLeastSquares(
-          s_vAutosyncTempoData, fSlope, fIntercept, s_fAverageError)) {
-    s_vAutosyncTempoData.clear();
+          autosync_tempo_data_, slope, intercept, average_error_)) {
+    autosync_tempo_data_.clear();
     return;
   }
 
-  if (s_fAverageError < ERROR_TOO_HIGH) {
+  if (average_error_ < kErrorTooHigh) {
     /* Here we filter out any steps that are too far off.
      * If it turns out that we want to be even more selective, we can keep
      * only a fraction of the data, such as the 80% with the lowest error.
      * However, throwing away the ones with high error should be enough
      * in most cases. */
-    float fFilteredError = 0;
-    s_iStepsFiltered = s_vAutosyncTempoData.size();
+    float filtered_error = 0;
+    steps_filtered_ = autosync_tempo_data_.size();
     FilterHighErrorPoints(
-        s_vAutosyncTempoData, fSlope, fIntercept, ERROR_TOO_HIGH);
-    s_iStepsFiltered -= s_vAutosyncTempoData.size();
+        autosync_tempo_data_, slope, intercept, kErrorTooHigh);
+    steps_filtered_ -= autosync_tempo_data_.size();
 
     if (!CalcLeastSquares(
-            s_vAutosyncTempoData, fSlope, fIntercept, fFilteredError)) {
+            autosync_tempo_data_, slope, intercept, filtered_error)) {
       return;
     }
 
-    GAMESTATE->m_pCurSong->m_SongTiming.m_fBeat0OffsetInSeconds += fIntercept;
-    const float fScaleBPM = 1.0f / (1.0f - fSlope);
-    TimingData& timing = GAMESTATE->m_pCurSong->m_SongTiming;
+    GAMESTATE->cur_song_->song_timing_.beat0_offset_in_seconds_ += intercept;
+    const float scale_bpm = 1.0f / (1.0f - slope);
+    TimingData& timing = GAMESTATE->cur_song_->song_timing_;
 
     const std::vector<TimingSegment*>& bpms =
         timing.GetTimingSegments(SEGMENT_BPM);
     for (unsigned i = 0; i < bpms.size(); i++) {
       const BPMSegment* b = ToBPM(bpms[i]);
-      timing.AddSegment(BPMSegment(b->GetRow(), b->GetBPM() * fScaleBPM));
+      timing.AddSegment(BPMSegment(b->GetRow(), b->GetBPM() * scale_bpm));
     }
 
     /* We assume that the stops were measured as a number of beats.
@@ -277,7 +276,7 @@ void AdjustSync::AutosyncTempo() {
     for (unsigned i = 0; i < stops.size(); i++) {
       const StopSegment* s = ToStop(stops[i]);
       timing.AddSegment(
-          StopSegment(s->GetRow(), s->GetPause() * (1.0f - fSlope)));
+          StopSegment(s->GetRow(), s->GetPause() * (1.0f - slope)));
     }
     // Do the same for delays.
     const std::vector<TimingSegment*>& delays =
@@ -285,7 +284,7 @@ void AdjustSync::AutosyncTempo() {
     for (unsigned i = 0; i < delays.size(); i++) {
       const DelaySegment* s = ToDelay(delays[i]);
       timing.AddSegment(
-          DelaySegment(s->GetRow(), s->GetPause() * (1.0f - fSlope)));
+          DelaySegment(s->GetRow(), s->GetPause() * (1.0f - slope)));
     }
 
     SCREENMAN->SystemMessage(AUTOSYNC_CORRECTION_APPLIED.GetValue());
@@ -294,7 +293,7 @@ void AdjustSync::AutosyncTempo() {
     SCREENMAN->SystemMessage(AUTOSYNC_CORRECTION_NOT_APPLIED.GetValue());
   }
 
-  s_vAutosyncTempoData.clear();
+  autosync_tempo_data_.clear();
 }
 
 static LocalizedString EARLIER("AdjustSync", "earlier");
@@ -317,23 +316,23 @@ static LocalizedString ERROR("AdjustSync", "Average Error %.5fs");
 static LocalizedString ETC("AdjustSync", "Etc.");
 static LocalizedString TAPS_IGNORED("AdjustSync", "%d taps ignored.");
 
-void AdjustSync::GetSyncChangeTextGlobal(std::vector<std::string>& vsAddTo) {
+void AdjustSync::GetSyncChangeTextGlobal(std::vector<std::string>& add_to) {
   {
-    float fOld = Quantize(AdjustSync::s_fGlobalOffsetSecondsOriginal, 0.001f);
-    float fNew = Quantize(PREFSMAN->m_fGlobalOffsetSeconds, 0.001f);
-    float fDelta = fNew - fOld;
+    float old = Quantize(AdjustSync::global_offset_seconds_original_, 0.001f);
+    float f_new = Quantize(PREFSMAN->global_offset_seconds_, 0.001f);
+    float delta = f_new - old;
 
-    if (std::abs(fDelta) > 0.0001f) {
-      vsAddTo.push_back(ssprintf(
-          GLOBAL_OFFSET_FROM.GetValue().c_str(), fOld, fNew,
-          (fDelta > 0 ? EARLIER : LATER).GetValue().c_str()));
+    if (std::abs(delta) > 0.0001f) {
+      add_to.push_back(ssprintf(
+          GLOBAL_OFFSET_FROM.GetValue().c_str(), old, f_new,
+          (delta > 0 ? EARLIER : LATER).GetValue().c_str()));
     }
   }
 }
 
 // XXX: needs cleanup still -- vyhd
-void AdjustSync::GetSyncChangeTextSong(std::vector<std::string>& vsAddTo) {
-  if (GAMESTATE->m_pCurSong.Get()) {
+void AdjustSync::GetSyncChangeTextSong(std::vector<std::string>& add_to) {
+  if (GAMESTATE->cur_song_.Get()) {
 #define SEGMENTS_MISMATCH_MESSAGE(orig, test, segments_name)                 \
   if (orig.size() != test.size()) {                                          \
     LuaHelpers::ReportScriptError(                                           \
@@ -342,107 +341,107 @@ void AdjustSync::GetSyncChangeTextSong(std::vector<std::string>& vsAddTo) {
         "this bug with steps to reproduce it.");                             \
   }
 
-    unsigned int iOriginalSize = vsAddTo.size();
-    TimingData& original = s_vpTimingDataOriginal[0];
-    TimingData& testing = GAMESTATE->m_pCurSong->m_SongTiming;
+    unsigned int original_size = add_to.size();
+    TimingData& original = timing_data_original_[0];
+    TimingData& testing = GAMESTATE->cur_song_->song_timing_;
 
     {
-      float fOld = Quantize(original.m_fBeat0OffsetInSeconds, 0.001f);
-      float fNew = Quantize(testing.m_fBeat0OffsetInSeconds, 0.001f);
-      float fDelta = fNew - fOld;
+      float old = Quantize(original.beat0_offset_in_seconds_, 0.001f);
+      float f_new = Quantize(testing.beat0_offset_in_seconds_, 0.001f);
+      float delta = f_new - old;
 
-      if (std::abs(fDelta) > 0.0001f) {
-        vsAddTo.push_back(ssprintf(
-            SONG_OFFSET_FROM.GetValue().c_str(), fOld, fNew,
-            (fDelta > 0 ? EARLIER : LATER).GetValue().c_str()));
+      if (std::abs(delta) > 0.0001f) {
+        add_to.push_back(ssprintf(
+            SONG_OFFSET_FROM.GetValue().c_str(), old, f_new,
+            (delta > 0 ? EARLIER : LATER).GetValue().c_str()));
       }
     }
 
-    const std::vector<TimingSegment*>& bpmTest =
+    const std::vector<TimingSegment*>& bpm_test =
         testing.GetTimingSegments(SEGMENT_BPM);
-    const std::vector<TimingSegment*>& bpmOrig =
+    const std::vector<TimingSegment*>& bpm_orig =
         original.GetTimingSegments(SEGMENT_BPM);
-    SEGMENTS_MISMATCH_MESSAGE(bpmOrig, bpmTest, bpm);
-    for (size_t i = 0; i < bpmTest.size() && i < bpmOrig.size(); i++) {
-      float fNew = Quantize(ToBPM(bpmTest[i])->GetBPM(), 0.001f);
-      float fOld = Quantize(ToBPM(bpmOrig[i])->GetBPM(), 0.001f);
+    SEGMENTS_MISMATCH_MESSAGE(bpm_orig, bpm_test, bpm);
+    for (size_t i = 0; i < bpm_test.size() && i < bpm_orig.size(); i++) {
+      float f_new = Quantize(ToBPM(bpm_test[i])->GetBPM(), 0.001f);
+      float old = Quantize(ToBPM(bpm_orig[i])->GetBPM(), 0.001f);
 
-      if (std::abs(fNew - fOld) < 1e-4) {
+      if (std::abs(f_new - old) < 1e-4) {
         continue;
       }
 
       if (i >= 4) {
-        vsAddTo.push_back(ETC.GetValue());
+        add_to.push_back(ETC.GetValue());
         break;
       }
 
       std::string s = ssprintf(
           TEMPO_SEGMENT_FROM.GetValue().c_str(),
-          FormatNumberAndSuffix(i + 1).c_str(), fOld, fNew);
+          FormatNumberAndSuffix(i + 1).c_str(), old, f_new);
 
-      vsAddTo.push_back(s);
+      add_to.push_back(s);
     }
 
-    const std::vector<TimingSegment*>& stopTest =
+    const std::vector<TimingSegment*>& stop_test =
         testing.GetTimingSegments(SEGMENT_STOP);
-    const std::vector<TimingSegment*>& stopOrig =
+    const std::vector<TimingSegment*>& stop_orig =
         original.GetTimingSegments(SEGMENT_STOP);
 
-    SEGMENTS_MISMATCH_MESSAGE(stopOrig, stopTest, stop);
-    for (size_t i = 0; i < stopTest.size() && i < stopOrig.size(); i++) {
-      float fOld = Quantize(ToStop(stopOrig[i])->GetPause(), 0.001f);
-      float fNew = Quantize(ToStop(stopTest[i])->GetPause(), 0.001f);
-      float fDelta = fNew - fOld;
+    SEGMENTS_MISMATCH_MESSAGE(stop_orig, stop_test, stop);
+    for (size_t i = 0; i < stop_test.size() && i < stop_orig.size(); i++) {
+      float old = Quantize(ToStop(stop_orig[i])->GetPause(), 0.001f);
+      float f_new = Quantize(ToStop(stop_test[i])->GetPause(), 0.001f);
+      float delta = f_new - old;
 
-      if (std::abs(fDelta) < 1e-4) {
+      if (std::abs(delta) < 1e-4) {
         continue;
       }
 
       if (i >= 4) {
-        vsAddTo.push_back(ETC.GetValue());
+        add_to.push_back(ETC.GetValue());
         break;
       }
 
       std::string s =
-          ssprintf(CHANGED_STOP.GetValue().c_str(), i + 1, fOld, fNew, fDelta);
-      vsAddTo.push_back(s);
+          ssprintf(CHANGED_STOP.GetValue().c_str(), i + 1, old, f_new, delta);
+      add_to.push_back(s);
     }
 
-    const std::vector<TimingSegment*>& delyTest =
+    const std::vector<TimingSegment*>& dely_test =
         testing.GetTimingSegments(SEGMENT_DELAY);
-    const std::vector<TimingSegment*>& delyOrig =
+    const std::vector<TimingSegment*>& dely_orig =
         original.GetTimingSegments(SEGMENT_DELAY);
 
-    SEGMENTS_MISMATCH_MESSAGE(delyOrig, delyTest, delay);
-    for (size_t i = 0; i < delyTest.size() && i < delyOrig.size(); i++) {
-      if (delyTest[i] == delyOrig[i]) {
+    SEGMENTS_MISMATCH_MESSAGE(dely_orig, dely_test, delay);
+    for (size_t i = 0; i < dely_test.size() && i < dely_orig.size(); i++) {
+      if (dely_test[i] == dely_orig[i]) {
         continue;
       }
 
-      float fOld = Quantize(ToDelay(delyOrig[i])->GetPause(), 0.001f);
-      float fNew = Quantize(ToDelay(delyTest[i])->GetPause(), 0.001f);
-      float fDelta = fNew - fOld;
+      float old = Quantize(ToDelay(dely_orig[i])->GetPause(), 0.001f);
+      float f_new = Quantize(ToDelay(dely_test[i])->GetPause(), 0.001f);
+      float delta = f_new - old;
 
-      if (std::abs(fDelta) < 1e-4) {
+      if (std::abs(delta) < 1e-4) {
         continue;
       }
 
       if (i >= 4) {
-        vsAddTo.push_back(ETC.GetValue());
+        add_to.push_back(ETC.GetValue());
         break;
       }
 
       std::string s =
-          ssprintf(CHANGED_STOP.GetValue().c_str(), i + 1, fOld, fNew, fDelta);
-      vsAddTo.push_back(s);
+          ssprintf(CHANGED_STOP.GetValue().c_str(), i + 1, old, f_new, delta);
+      add_to.push_back(s);
     }
 
-    if (vsAddTo.size() > iOriginalSize && s_fAverageError > 0.0f) {
-      vsAddTo.push_back(ssprintf(ERROR.GetValue().c_str(), s_fAverageError));
+    if (add_to.size() > original_size && average_error_ > 0.0f) {
+      add_to.push_back(ssprintf(ERROR.GetValue().c_str(), average_error_));
     }
-    if (vsAddTo.size() > iOriginalSize && s_iStepsFiltered > 0) {
-      vsAddTo.push_back(
-          ssprintf(TAPS_IGNORED.GetValue().c_str(), s_iStepsFiltered));
+    if (add_to.size() > original_size && steps_filtered_ > 0) {
+      add_to.push_back(
+          ssprintf(TAPS_IGNORED.GetValue().c_str(), steps_filtered_));
     }
 #undef SEGMENTS_MISMATCH_MESSAGE
   }

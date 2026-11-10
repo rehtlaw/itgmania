@@ -16,11 +16,11 @@ class ScreenOptionsManageProfiles : public ScreenOptions {
   void Init();
   virtual void BeginScreen();
 
-  virtual void HandleScreenMessage(const ScreenMessage SM);
+  virtual void HandleScreenMessage(const ScreenMessage sm);
 
  protected:
-  virtual void ImportOptions(int iRow, const std::vector<PlayerNumber>& vpns);
-  virtual void ExportOptions(int iRow, const std::vector<PlayerNumber>& vpns);
+  virtual void ImportOptions(int row, const std::vector<PlayerNumber>& vpns);
+  virtual void ExportOptions(int row, const std::vector<PlayerNumber>& vpns);
 
   virtual void AfterChangeRow(PlayerNumber pn);
   virtual void ProcessMenuStart(const InputEventPlus& input);
@@ -28,7 +28,7 @@ class ScreenOptionsManageProfiles : public ScreenOptions {
   int GetLocalProfileIndexWithFocus() const;
   std::string GetLocalProfileIDWithFocus() const;
 
-  std::vector<std::string> m_vsLocalProfileID;
+  std::vector<std::string> local_profile_id_;
 };
 
 #endif

@@ -68,10 +68,12 @@ list(APPEND SMDATA_RAGE_GRAPHICS_SRC
             "RageSurface_Load_GIF.cpp"
             "RageSurface_Load_JPEG.cpp"
             "RageSurface_Load_PNG.cpp"
-            "RageSurface_Load_XPM.cpp"
+            "RageSurface_Load_STB.cpp"
+
             "RageSurface_Save_BMP.cpp"
             "RageSurface_Save_JPEG.cpp"
             "RageSurface_Save_PNG.cpp"
+            "RageSurface_Save_STB.cpp"
             "RageSurfaceUtils.cpp"
             "RageSurfaceUtils_Dither.cpp"
             "RageSurfaceUtils_Palettize.cpp"
@@ -95,10 +97,11 @@ list(APPEND SMDATA_RAGE_GRAPHICS_HPP
             "RageSurface_Load_GIF.h"
             "RageSurface_Load_JPEG.h"
             "RageSurface_Load_PNG.h"
-            "RageSurface_Load_XPM.h"
+            "RageSurface_Load_STB.h"
             "RageSurface_Save_BMP.h"
             "RageSurface_Save_JPEG.h"
             "RageSurface_Save_PNG.h"
+            "RageSurface_Save_STB.h"
             "RageSurfaceUtils.h"
             "RageSurfaceUtils_Dither.h"
             "RageSurfaceUtils_Palettize.h"
@@ -112,11 +115,6 @@ list(APPEND SMDATA_RAGE_GRAPHICS_HPP
 if(WIN32)
   list(APPEND SMDATA_RAGE_GRAPHICS_SRC "RageDisplay_D3D.cpp")
   list(APPEND SMDATA_RAGE_GRAPHICS_HPP "RageDisplay_D3D.h")
-elseif(LINUX)
-  if(WITH_GLES2)
-    list(APPEND SMDATA_RAGE_GRAPHICS_SRC "RageDisplay_GLES2.cpp")
-    list(APPEND SMDATA_RAGE_GRAPHICS_HPP "RageDisplay_GLES2.h")
-  endif()
 endif()
 
 source_group("Rage\\\\Graphics"
@@ -132,12 +130,10 @@ list(APPEND SMDATA_RAGE_FILE_SRC
             "RageFileDriverDirect.cpp"
             "RageFileDriverDirectHelpers.cpp"
             "RageFileDriverMemory.cpp"
-            "RageFileDriverReadAhead.cpp"
             "RageFileDriverSlice.cpp"
             "RageFileDriverTimeout.cpp"
             "RageFileDriverZip.cpp"
-            "RageFileManager.cpp"
-            "RageFileManager_ReadAhead.cpp")
+            "RageFileManager.cpp")
 
 list(APPEND SMDATA_RAGE_FILE_HPP
             "RageFile.h"
@@ -147,12 +143,10 @@ list(APPEND SMDATA_RAGE_FILE_HPP
             "RageFileDriverDirect.h"
             "RageFileDriverDirectHelpers.h"
             "RageFileDriverMemory.h"
-            "RageFileDriverReadAhead.h"
             "RageFileDriverSlice.h"
             "RageFileDriverTimeout.h"
             "RageFileDriverZip.h"
-            "RageFileManager.h"
-            "RageFileManager_ReadAhead.h")
+            "RageFileManager.h")
 
 source_group("Rage\\\\File"
              FILES
@@ -163,14 +157,11 @@ list(APPEND SMDATA_RAGE_SOUND_SRC
             "RageSound.cpp"
             "RageSoundManager.cpp"
             "RageSoundMixBuffer.cpp"
-            "RageSoundPosMap.cpp"
             "RageSoundReader.cpp"
             "RageSoundReader_Chain.cpp"
-            "RageSoundReader_ChannelSplit.cpp"
             "RageSoundReader_Extend.cpp"
             "RageSoundReader_FileReader.cpp"
             "RageSoundReader_MP3.cpp"
-            "RageSoundReader_Merge.cpp"
             "RageSoundReader_Pan.cpp"
             "RageSoundReader_PitchChange.cpp"
             "RageSoundReader_PostBuffering.cpp"
@@ -187,15 +178,12 @@ list(APPEND SMDATA_RAGE_SOUND_HPP
             "RageSoundConstants.h"
             "RageSoundManager.h"
             "RageSoundMixBuffer.h"
-            "RageSoundPosMap.h"
             "RageSoundReader.h"
             "RageSoundReader_Chain.h"
-            "RageSoundReader_ChannelSplit.h"
             "RageSoundReader_Extend.h"
             "RageSoundReader_FileReader.h"
             "RageSoundReader_Filter.h"
             "RageSoundReader_MP3.h"
-            "RageSoundReader_Merge.h"
             "RageSoundReader_Pan.h"
             "RageSoundReader_PitchChange.h"
             "RageSoundReader_PostBuffering.h"

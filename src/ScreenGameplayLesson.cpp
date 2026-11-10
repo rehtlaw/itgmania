@@ -26,15 +26,15 @@
 
 REGISTER_SCREEN_CLASS(ScreenGameplayLesson);
 ScreenGameplayLesson::ScreenGameplayLesson() {
-  m_iCurrentPageIndex = 0;
-  m_Try = Try_1;
+  current_page_index_ = 0;
+  try_ = Try_1;
 }
 
 void ScreenGameplayLesson::Init() {
   ASSERT(
       GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber()) !=
       nullptr);
-  ASSERT(GAMESTATE->m_pCurSong != nullptr);
+  ASSERT(GAMESTATE->cur_song_ != nullptr);
 
   /* Now that we've set up, init the base class. */
   ScreenGameplayNormal::Init();
@@ -42,22 +42,22 @@ void ScreenGameplayLesson::Init() {
   ClearMessageQueue();  // remove all of the messages set in ScreenGameplay that
                         // animate "ready", "here we go", etc.
 
-  GAMESTATE->m_bGameplayLeadIn.Set(false);
+  GAMESTATE->gameplay_lead_in_.Set(false);
 
-  m_DancingState = STATE_DANCING;
+  dancing_state_ = STATE_DANCING;
 
   // Load pages
-  Song* pSong = GAMESTATE->m_pCurSong;
-  std::string sDir = pSong->GetSongDir();
+  Song* song = GAMESTATE->cur_song_;
+  std::string dir = song->GetSongDir();
   std::vector<std::string> vs;
-  GetDirListing(sDir + "Page*", vs, true, true);
-  m_vPages.resize(vs.size());
+  GetDirListing(dir + "Page*", vs, true, true);
+  pages_.resize(vs.size());
   int i = 0;
   for (const std::string& s : vs) {
-    AutoActor& aa = m_vPages[i];
+    AutoActor& aa = pages_[i];
 
-    LuaThreadVariable iIndex("PageIndex", LuaReference::Create(i++));
-    LuaThreadVariable iPages("NumPages", LuaReference::Create((int)vs.size()));
+    LuaThreadVariable index("PageIndex", LuaReference::Create(i++));
+    LuaThreadVariable pages("NumPages", LuaReference::Create((int)vs.size()));
     aa.Load(s);
 
     aa->SetDrawOrder(DRAW_ORDER_OVERLAY + 1);
@@ -65,26 +65,26 @@ void ScreenGameplayLesson::Init() {
   }
 
   i = 0;
-  for (AutoActor& aa : m_vPages) {
-    bool bIsFirst = (i++ == 0);
-    aa->PlayCommand(bIsFirst ? "Show" : "Hide");
+  for (AutoActor& aa : pages_) {
+    bool is_first = (i++ == 0);
+    aa->PlayCommand(is_first ? "Show" : "Hide");
     aa->PlayCommand("On");
   }
 
   // Reset stage number (not relevant in lessons)
-  GAMESTATE->m_iCurrentStageIndex = 0;
+  GAMESTATE->current_stage_index_ = 0;
   FOREACH_ENUM(PlayerNumber, p)
-  GAMESTATE->m_iPlayerStageTokens[p] = 1;
+  GAMESTATE->player_stage_tokens_[p] = 1;
 
   // Autoplay during demonstration
-  FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) pi->GetPlayerState()
-      ->m_PlayerController = PC_AUTOPLAY;
+  FOREACH_EnabledPlayerInfo(player_info_, pi) pi->GetPlayerState()
+      ->player_controller_ = PC_AUTOPLAY;
 }
 
 bool ScreenGameplayLesson::Input(const InputEventPlus& input) {
   // LOG->Trace( "ScreenGameplayLesson::Input()" );
 
-  if (m_iCurrentPageIndex != -1) {
+  if (current_page_index_ != -1) {
     // show a lesson page
     return Screen::Input(input);
   } else {
@@ -93,34 +93,34 @@ bool ScreenGameplayLesson::Input(const InputEventPlus& input) {
   }
 }
 
-void ScreenGameplayLesson::HandleScreenMessage(const ScreenMessage SM) {
-  if (SM == SM_NotesEnded) {
-    bool bShowingAPage = m_iCurrentPageIndex != -1;
+void ScreenGameplayLesson::HandleScreenMessage(const ScreenMessage sm) {
+  if (sm == SM_NotesEnded) {
+    bool showing_a_page = current_page_index_ != -1;
 
     // While showing a page, loop the music.
-    if (bShowingAPage) {
+    if (showing_a_page) {
       ResetAndRestartCurrentSong();
     } else {
-      PlayerStageStats& pss = STATSMAN->m_CurStageStats.m_player[PLAYER_1];
-      int iActual = pss.GetLessonScoreActual();
-      int iNeeded = pss.GetLessonScoreNeeded();
-      bool bCleared = iActual >= iNeeded;
-      bool bAnyTriesLeft = m_Try + 1 < NUM_Try;
+      PlayerStageStats& pss = STATSMAN->cur_stage_stats_.player_[PLAYER_1];
+      int actual = pss.GetLessonScoreActual();
+      int needed = pss.GetLessonScoreNeeded();
+      bool cleared = actual >= needed;
+      bool any_tries_left = try_ + 1 < NUM_Try;
 
-      if (bCleared) {
+      if (cleared) {
         MESSAGEMAN->Broadcast(Message_LessonCleared);
         this->HandleScreenMessage(SM_LeaveGameplay);
 
         // Commit scores here since we don't go through an eval screen.
         // Only commit if we've cleared.  Don't commit if we've failed all 3
         // tries.
-        STATSMAN->m_CurStageStats.FinalizeScores(false);
-      } else if (bAnyTriesLeft) {
+        STATSMAN->cur_stage_stats_.FinalizeScores(false);
+      } else if (any_tries_left) {
         ResetAndRestartCurrentSong();
 
-        m_Try = (Try)(m_Try + 1);
+        try_ = (Try)(try_ + 1);
         MESSAGEMAN->Broadcast(
-            (MessageID)(Message_LessonTry1 + Enum::to_integral(m_Try)));
+            (MessageID)(Message_LessonTry1 + Enum::to_integral(try_)));
       } else {
         this->HandleScreenMessage(SM_BeginFailed);
         MESSAGEMAN->Broadcast(Message_LessonFailed);
@@ -129,12 +129,12 @@ void ScreenGameplayLesson::HandleScreenMessage(const ScreenMessage SM) {
     return;  // handled
   }
 
-  ScreenGameplay::HandleScreenMessage(SM);
+  ScreenGameplay::HandleScreenMessage(sm);
 }
 
 bool ScreenGameplayLesson::MenuStart(const InputEventPlus& input) {
   // XXX: Allow repeats?
-  if (m_iCurrentPageIndex == -1) {
+  if (current_page_index_ == -1) {
     return false;
   }
   ChangeLessonPage(+1);
@@ -143,54 +143,54 @@ bool ScreenGameplayLesson::MenuStart(const InputEventPlus& input) {
 
 bool ScreenGameplayLesson::MenuBack(const InputEventPlus& input) {
   // XXX: Allow repeats?
-  if (m_iCurrentPageIndex == 0) {
+  if (current_page_index_ == 0) {
     BeginBackingOutFromGameplay();
     return true;
   }
-  if (m_iCurrentPageIndex == -1) {
+  if (current_page_index_ == -1) {
     return false;
   }
   ChangeLessonPage(-1);
   return true;
 }
 
-void ScreenGameplayLesson::ChangeLessonPage(int iDir) {
-  if (m_iCurrentPageIndex + iDir < 0) {
+void ScreenGameplayLesson::ChangeLessonPage(int dir) {
+  if (current_page_index_ + dir < 0) {
     // don't change
     return;
-  } else if (m_iCurrentPageIndex + iDir >= (int)m_vPages.size()) {
-    m_vPages[m_iCurrentPageIndex]->PlayCommand("Hide");
-    m_iCurrentPageIndex = -1;
+  } else if (current_page_index_ + dir >= (int)pages_.size()) {
+    pages_[current_page_index_]->PlayCommand("Hide");
+    current_page_index_ = -1;
 
     ResetAndRestartCurrentSong();
 
     MESSAGEMAN->Broadcast(
-        (MessageID)(Message_LessonTry1 + Enum::to_integral(m_Try)));
+        (MessageID)(Message_LessonTry1 + Enum::to_integral(try_)));
 
     // Change back to the current autoplay setting (in most cases, human
     // controlled).
-    FOREACH_EnabledPlayerInfo(m_vPlayerInfo, pi) {
+    FOREACH_EnabledPlayerInfo(player_info_, pi) {
       /* Mike: I'm not sure if you can actually have the player options enabled
        * in this mode, but I'm putting the check here anyways to play it safe.
        * If it's unnecessary, then it should be removed. */
       if (pi->GetPlayerState()
-              ->m_PlayerOptions.GetCurrent()
-              .m_fPlayerAutoPlay != 0) {
-        pi->GetPlayerState()->m_PlayerController = PC_AUTOPLAY;
+              ->player_options_.GetCurrent()
+              .player_auto_play_ != 0) {
+        pi->GetPlayerState()->player_controller_ = PC_AUTOPLAY;
       } else {
-        pi->GetPlayerState()->m_PlayerController = GamePreferences::m_AutoPlay;
+        pi->GetPlayerState()->player_controller_ = GamePreferences::m_AutoPlay;
       }
     }
   } else {
-    m_vPages[m_iCurrentPageIndex]->PlayCommand("Hide");
-    m_iCurrentPageIndex += iDir;
-    m_vPages[m_iCurrentPageIndex]->PlayCommand("Show");
+    pages_[current_page_index_]->PlayCommand("Hide");
+    current_page_index_ += dir;
+    pages_[current_page_index_]->PlayCommand("Show");
   }
 }
 
 void ScreenGameplayLesson::ResetAndRestartCurrentSong() {
-  STATSMAN->m_CurStageStats.m_player[PLAYER_1].ResetScoreForLesson();
-  m_pSoundMusic->Stop();
+  STATSMAN->cur_stage_stats_.player_[PLAYER_1].ResetScoreForLesson();
+  sound_music_->Stop();
   ReloadCurrentSong();
   StartPlayingSong(2, 0);
 }

@@ -86,6 +86,8 @@ static Preference<bool> g_bEditorShowBGChangesPlay(
 constexpr static float record_hold_default = 0.3f;
 float record_hold_seconds = record_hold_default;
 constexpr static float time_between_autosave = 300.0f;  // 5 minutes. -Kyz
+static float GetMouseScreenX();
+static float GetMouseScreenY();
 
 #define PLAYER_X (SCREEN_CENTER_X)
 #define PLAYER_Y (SCREEN_CENTER_Y)
@@ -99,8 +101,8 @@ constexpr static float time_between_autosave = 300.0f;  // 5 minutes. -Kyz
 #define RECORD_X (SCREEN_CENTER_X)
 #define RECORD_Y (SCREEN_CENTER_Y)
 
-#define PLAY_RECORD_HELP_TEXT THEME->GetString(m_sName, "PlayRecordHelpText")
-#define EDIT_HELP_TEXT THEME->GetString(m_sName, "EditHelpText")
+#define PLAY_RECORD_HELP_TEXT THEME->GetString(name_, "PlayRecordHelpText")
+#define EDIT_HELP_TEXT THEME->GetString(name_, "EditHelpText")
 
 #define SET_MOD_SCREEN THEME->GetMetric("ScreenEdit", "SetModScreen")
 #define OPTIONS_SCREEN THEME->GetMetric("ScreenEdit", "OptionsScreen")
@@ -135,6 +137,7 @@ AutoScreenMessage(SM_DoRevertFromDisk);
 AutoScreenMessage(SM_ConfirmClearArea);
 AutoScreenMessage(SM_BackFromTimingDataInformation);
 AutoScreenMessage(SM_BackFromTimingDataChangeInformation);
+AutoScreenMessage(SM_BackFromAdjustSyncMenu);
 AutoScreenMessage(SM_BackFromDifficultyMeterChange);
 AutoScreenMessage(SM_BackFromBeat0Change);
 AutoScreenMessage(SM_BackFromBPMChange);
@@ -280,6 +283,11 @@ void ScreenEdit::InitEditMappings() {
   name_to_edit_button["SAVE"] = EDIT_BUTTON_SAVE;
 
   name_to_edit_button["UNDO"] = EDIT_BUTTON_UNDO;
+  name_to_edit_button["REDO"] = EDIT_BUTTON_REDO;
+  name_to_edit_button["COPY"] = EDIT_BUTTON_COPY;
+  name_to_edit_button["CUT"] = EDIT_BUTTON_CUT;
+  name_to_edit_button["PASTE"] = EDIT_BUTTON_PASTE;
+  name_to_edit_button["TOGGLE_WAVEFORM"] = EDIT_BUTTON_TOGGLE_WAVEFORM;
 
   name_to_edit_button["ADD_COURSE_MODS"] = EDIT_BUTTON_ADD_COURSE_MODS;
 
@@ -287,154 +295,154 @@ void ScreenEdit::InitEditMappings() {
 
   name_to_edit_button["SWITCH_TIMINGS"] = EDIT_BUTTON_SWITCH_TIMINGS;
 
-  m_EditMappingsDeviceInput.Clear();
+  edit_mappings_device_input_.Clear();
 
   // Common mappings:
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_UP_LINE][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_UP_LINE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_UP);
-  m_EditMappingsMenuButton.button[EDIT_BUTTON_SCROLL_UP_LINE][0] =
+  edit_mappings_menu_button_.button_[EDIT_BUTTON_SCROLL_UP_LINE][0] =
       GAME_BUTTON_UP;
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_DOWN_LINE][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_DOWN_LINE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_DOWN);
-  m_EditMappingsMenuButton.button[EDIT_BUTTON_SCROLL_DOWN_LINE][0] =
+  edit_mappings_menu_button_.button_[EDIT_BUTTON_SCROLL_DOWN_LINE][0] =
       GAME_BUTTON_DOWN;
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_UP_PAGE][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_UP_PAGE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_PGUP);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_UP_PAGE][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_UP_PAGE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_SEMICOLON);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_DOWN_PAGE][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_DOWN_PAGE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_PGDN);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_DOWN_PAGE][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_DOWN_PAGE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_SQUOTE);
 
 #if defined(MACOSX)
   // On macOS, Control+Up/Down are reserved for Mission Control
   // Use different keys instead
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_SPEED_UP][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_SPEED_UP][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_UP);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_SPEED_UP][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_SPEED_UP][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LALT);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_SPEED_UP][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_SPEED_UP][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RALT);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_SPEED_DOWN][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_SPEED_DOWN][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_DOWN);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_SPEED_DOWN][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_SPEED_DOWN][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LALT);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_SPEED_DOWN][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_SPEED_DOWN][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RALT);
 #else
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_SPEED_UP][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_SPEED_UP][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_UP);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_SPEED_UP][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_SPEED_UP][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_SPEED_UP][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_SPEED_UP][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_SPEED_DOWN][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_SPEED_DOWN][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_DOWN);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_SPEED_DOWN][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_SPEED_DOWN][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_SPEED_DOWN][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_SPEED_DOWN][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 #endif
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_SELECT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_SELECT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_SELECT][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_SELECT][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SNAP_NEXT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SNAP_NEXT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LEFT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SNAP_PREV][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SNAP_PREV][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RIGHT);
 
 #if defined(MACOSX)
   // On macOS, Control+PgUp/PgDn are reserved for Mission Control
   // Use Alt instead of Ctrl to avoid conflicts
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_UP_TS][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_UP_TS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LALT);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_UP_TS][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_UP_TS][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RALT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_UP_TS][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_UP_TS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_PGUP);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_UP_TS][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_UP_TS][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_SEMICOLON);
 
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_DOWN_TS][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_DOWN_TS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LALT);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_DOWN_TS][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_DOWN_TS][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RALT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_DOWN_TS][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_DOWN_TS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_PGDN);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_DOWN_TS][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_DOWN_TS][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_SQUOTE);
 #else
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_UP_TS][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_UP_TS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_UP_TS][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_UP_TS][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_UP_TS][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_UP_TS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_PGUP);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_UP_TS][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_UP_TS][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_SEMICOLON);
 
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_DOWN_TS][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_DOWN_TS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SCROLL_DOWN_TS][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SCROLL_DOWN_TS][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_DOWN_TS][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_DOWN_TS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_PGDN);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_DOWN_TS][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_DOWN_TS][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_SQUOTE);
 #endif
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_HOME][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_HOME][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_HOME);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_END][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_END][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_END);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_NEXT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_NEXT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_PERIOD);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_PREV][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_PREV][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_COMMA);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SEGMENT_NEXT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SEGMENT_NEXT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_PERIOD);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SEGMENT_NEXT][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SEGMENT_NEXT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SEGMENT_NEXT][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SEGMENT_NEXT][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SEGMENT_PREV][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SEGMENT_PREV][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_COMMA);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SEGMENT_PREV][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SEGMENT_PREV][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SEGMENT_PREV][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SEGMENT_PREV][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_SELECT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_SELECT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SCROLL_SELECT][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SCROLL_SELECT][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_LAY_SELECT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_LAY_SELECT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_SPACE);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_PLAY_FROM_START][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_PLAY_FROM_START][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cp);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_PLAY_FROM_START][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_PLAY_FROM_START][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_PLAY_FROM_START][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_PLAY_FROM_START][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_PLAY_FROM_CURSOR][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_PLAY_FROM_CURSOR][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cp);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_PLAY_FROM_CURSOR][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_PLAY_FROM_CURSOR][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_PLAY_FROM_CURSOR][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_PLAY_FROM_CURSOR][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_PLAY_SELECTION][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_PLAY_SELECTION][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cp);
 
   // EditMode-specific mappings, for overriding options that don't make sense in
@@ -442,339 +450,391 @@ void ScreenEdit::InitEditMappings() {
   switch (EDIT_MODE.GetValue()) {
     case EditMode_Practice:
       // F1 = Show help popup
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_INPUT_HELP][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_INPUT_HELP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F1);
 
       // Esc = Show Edit Menu
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_ESC);
-      m_EditMappingsMenuButton.button[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
+      edit_mappings_menu_button_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
           GAME_BUTTON_START;
-      m_EditMappingsMenuButton.button[EDIT_BUTTON_OPEN_EDIT_MENU][1] =
+      edit_mappings_menu_button_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][1] =
           GAME_BUTTON_BACK;
 
       // Escape, Enter = exit play/record
-      m_PlayMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][0] =
+      play_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_ENTER);
-      m_PlayMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][1] =
+      play_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_ESC);
-      m_PlayMappingsMenuButton.button[EDIT_BUTTON_RETURN_TO_EDIT][1] =
+      play_mappings_menu_button_.button_[EDIT_BUTTON_RETURN_TO_EDIT][1] =
           GAME_BUTTON_BACK;
       return;
     case EditMode_CourseMods:
       // Left/Right = Snap to Next/Prev
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_SNAP_NEXT][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_SNAP_NEXT][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LEFT);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_SNAP_PREV][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_SNAP_PREV][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RIGHT);
 
-      // v = course playback menu
+      // k = course playback menu
       // m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_COURSE_ATTACK_MENU][0]
       // = DeviceInput(DEVICE_KEYBOARD, KEY_Cv);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_ADD_COURSE_MODS][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_ADD_COURSE_MODS][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_Co);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_COURSE_MENU][0] =
-          DeviceInput(DEVICE_KEYBOARD, KEY_Cv);
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_COURSE_MENU][0] =
+          DeviceInput(DEVICE_KEYBOARD, KEY_Ck);
 
       // F1 = Show help popup
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_INPUT_HELP][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_INPUT_HELP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F1);
 
       // Esc = Show Edit Menu
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_ESC);
-      m_EditMappingsMenuButton.button[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
+      edit_mappings_menu_button_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
           GAME_BUTTON_START;
-      m_EditMappingsMenuButton.button[EDIT_BUTTON_OPEN_EDIT_MENU][1] =
+      edit_mappings_menu_button_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][1] =
           GAME_BUTTON_BACK;
 
       // Escape, Enter = exit play/record
-      m_PlayMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][0] =
+      play_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_ENTER);
-      m_PlayMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][1] =
+      play_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_ESC);
-      m_PlayMappingsMenuButton.button[EDIT_BUTTON_RETURN_TO_EDIT][0] =
+      play_mappings_menu_button_.button_[EDIT_BUTTON_RETURN_TO_EDIT][0] =
           GAME_BUTTON_START;
       return;
     case EditMode_Full:
       // F4 = Show timing menu
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_TIMING_MENU][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_TIMING_MENU][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F4);
 
       /* Don't allow F5/F6 in home mode. It breaks the "delay creation until
        * first save" logic. */
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_PREV_STEPS][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_PREV_STEPS][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F5);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_NEXT_STEPS][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_NEXT_STEPS][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F6);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_BPM_DOWN][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_BPM_DOWN][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F7);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_BPM_UP][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_BPM_UP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F8);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_STOP_DOWN][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_STOP_DOWN][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F9);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_STOP_UP][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_STOP_UP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F10);
 
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_DELAY_DOWN][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_DELAY_DOWN][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F9);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_DELAY_DOWN][0] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_DELAY_DOWN][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_DELAY_DOWN][1] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_DELAY_DOWN][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_DELAY_UP][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_DELAY_UP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F10);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_DELAY_UP][0] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_DELAY_UP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_DELAY_UP][1] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_DELAY_UP][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
 
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OFFSET_DOWN][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OFFSET_DOWN][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F11);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_OFFSET_UP][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_OFFSET_UP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_F12);
 
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_SAMPLE_START_UP][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_SAMPLE_START_UP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RBRACKET);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_SAMPLE_START_DOWN][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_SAMPLE_START_DOWN][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LBRACKET);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_SAMPLE_LENGTH_UP][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_SAMPLE_LENGTH_UP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RBRACKET);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SAMPLE_LENGTH_UP][0] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_SAMPLE_LENGTH_UP][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SAMPLE_LENGTH_UP][1] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_SAMPLE_LENGTH_UP][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_SAMPLE_LENGTH_DOWN][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_SAMPLE_LENGTH_DOWN][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LBRACKET);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SAMPLE_LENGTH_DOWN][0] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_SAMPLE_LENGTH_DOWN][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SAMPLE_LENGTH_DOWN][1] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_SAMPLE_LENGTH_DOWN][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
 
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_PLAY_SAMPLE_MUSIC][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_PLAY_SAMPLE_MUSIC][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_Cl);
 
-      m_EditMappingsDeviceInput
-          .button[EDIT_BUTTON_OPEN_BGCHANGE_LAYER1_MENU][0] =
+      edit_mappings_device_input_
+          .button_[EDIT_BUTTON_OPEN_BGCHANGE_LAYER1_MENU][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_Cb);
-      m_EditMappingsDeviceInput
-          .button[EDIT_BUTTON_OPEN_BGCHANGE_LAYER2_MENU][0] =
+      edit_mappings_device_input_
+          .button_[EDIT_BUTTON_OPEN_BGCHANGE_LAYER2_MENU][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_Cb);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_OPEN_BGCHANGE_LAYER2_MENU][0] =
+      edit_mappings_device_input_
+          .hold_[EDIT_BUTTON_OPEN_BGCHANGE_LAYER2_MENU][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_OPEN_BGCHANGE_LAYER2_MENU][1] =
+      edit_mappings_device_input_
+          .hold_[EDIT_BUTTON_OPEN_BGCHANGE_LAYER2_MENU][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
       // m_EditMappingsDeviceInput.button[EDIT_BUTTON_ADD_STEP_MODS][0] =
       // DeviceInput(DEVICE_KEYBOARD, KEY_Cc);
       // m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_STEP_ATTACK_MENU][0]
       // = DeviceInput(DEVICE_KEYBOARD, KEY_Cv);
 
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_INSERT_SHIFT_PAUSES][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_INSERT_SHIFT_PAUSES][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_INSERT);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_INSERT_SHIFT_PAUSES][0] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_INSERT_SHIFT_PAUSES][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_INSERT_SHIFT_PAUSES][1] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_INSERT_SHIFT_PAUSES][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_DELETE_SHIFT_PAUSES][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_DELETE_SHIFT_PAUSES][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_DEL);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_DELETE_SHIFT_PAUSES][0] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_DELETE_SHIFT_PAUSES][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-      m_EditMappingsDeviceInput.hold[EDIT_BUTTON_DELETE_SHIFT_PAUSES][1] =
+      edit_mappings_device_input_.hold_[EDIT_BUTTON_DELETE_SHIFT_PAUSES][1] =
           DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_RECORD_HOLD_LESS][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_RECORD_HOLD_LESS][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_Cq);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_RECORD_HOLD_MORE][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_RECORD_HOLD_MORE][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_Cw);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_RECORD_HOLD_RESET][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_RECORD_HOLD_RESET][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_Ce);
-      m_EditMappingsDeviceInput.button[EDIT_BUTTON_RECORD_HOLD_OFF][0] =
+      edit_mappings_device_input_.button_[EDIT_BUTTON_RECORD_HOLD_OFF][0] =
           DeviceInput(DEVICE_KEYBOARD, KEY_Cr);
       break;
     default:
       break;
   }
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_0][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_0][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C1);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_1][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_1][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C2);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_2][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_2][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C3);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_3][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_3][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C4);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_4][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_4][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C5);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_5][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_5][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C6);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_6][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_6][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C7);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_7][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_7][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C8);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_8][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_8][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C9);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_COLUMN_9][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COLUMN_9][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_C0);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_RIGHT_SIDE][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_RIGHT_SIDE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LALT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_RIGHT_SIDE][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_RIGHT_SIDE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RALT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_LAY_ROLL][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_LAY_ROLL][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_LAY_ROLL][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_LAY_ROLL][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_CYCLE_TAP_LEFT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_CYCLE_TAP_LEFT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cn);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_CYCLE_TAP_RIGHT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_CYCLE_TAP_RIGHT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cm);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_CYCLE_SEGMENT_LEFT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_CYCLE_SEGMENT_LEFT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cn);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_CYCLE_SEGMENT_LEFT][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_CYCLE_SEGMENT_LEFT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_CYCLE_SEGMENT_LEFT][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_CYCLE_SEGMENT_LEFT][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_CYCLE_SEGMENT_RIGHT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_CYCLE_SEGMENT_RIGHT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cm);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_CYCLE_SEGMENT_RIGHT][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_CYCLE_SEGMENT_RIGHT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_CYCLE_SEGMENT_RIGHT][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_CYCLE_SEGMENT_RIGHT][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_ESC);
-  m_EditMappingsMenuButton.button[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
+  edit_mappings_menu_button_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][0] =
       GAME_BUTTON_START;
-  m_EditMappingsMenuButton.button[EDIT_BUTTON_OPEN_EDIT_MENU][1] =
+  edit_mappings_menu_button_.button_[EDIT_BUTTON_OPEN_EDIT_MENU][1] =
       GAME_BUTTON_BACK;
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_AREA_MENU][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_AREA_MENU][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_ENTER);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_ALTER_MENU][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_ALTER_MENU][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Ca);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_OPEN_INPUT_HELP][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_OPEN_INPUT_HELP][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_F1);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP][0] =
+  edit_mappings_device_input_
+      .button_[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cb);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP][0] =
+  edit_mappings_device_input_
+      .hold_[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LALT);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP][1] =
+  edit_mappings_device_input_
+      .hold_[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RALT);
-  m_EditMappingsDeviceInput
-      .button[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE][0] =
+  edit_mappings_device_input_
+      .button_[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cb);
-  m_EditMappingsDeviceInput
-      .hold[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE][0] =
+  edit_mappings_device_input_
+      .hold_[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput
-      .hold[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE][1] =
+  edit_mappings_device_input_
+      .hold_[EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_RECORD_SELECTION][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_RECORD_SELECTION][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cr);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_RECORD_SELECTION][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_RECORD_SELECTION][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_RECORD_SELECTION][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_RECORD_SELECTION][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_INSERT][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_INSERT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_INSERT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_INSERT][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_INSERT][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_BACKSLASH);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_DELETE][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_DELETE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_DEL);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_ADJUST_FINE][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_ADJUST_FINE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RALT);
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_ADJUST_FINE][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_ADJUST_FINE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LALT);
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SAVE][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SAVE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cs);
 #if defined(MACOSX)
   /* use cmd */
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SAVE][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SAVE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LMETA);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SAVE][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SAVE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RMETA);
 #else
   /* use ctrl */
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SAVE][0] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SAVE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_EditMappingsDeviceInput.hold[EDIT_BUTTON_SAVE][1] =
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_SAVE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 #endif
 
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_UNDO][1] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_UNDO][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_Cz);
+  edit_mappings_device_input_.button_[EDIT_BUTTON_UNDO][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cu);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_UNDO][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_UNDO][1] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
+
+  edit_mappings_device_input_.button_[EDIT_BUTTON_REDO][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_Cy);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_REDO][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_REDO][1] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
+
+  edit_mappings_device_input_.button_[EDIT_BUTTON_CUT][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_Cx);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_CUT][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_CUT][1] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
+
+  edit_mappings_device_input_.button_[EDIT_BUTTON_COPY][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_Cc);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_COPY][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_COPY][1] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
+
+  edit_mappings_device_input_.button_[EDIT_BUTTON_PASTE][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_Cv);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_PASTE][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_PASTE][1] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
+
+  edit_mappings_device_input_.button_[EDIT_BUTTON_TOGGLE_WAVEFORM][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_Cg);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_TOGGLE_WAVEFORM][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
+  edit_mappings_device_input_.hold_[EDIT_BUTTON_TOGGLE_WAVEFORM][1] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
   // Switch players, if it makes sense to do so.
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SWITCH_PLAYERS][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SWITCH_PLAYERS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_SLASH);
 
   // Allow song and step timing to be swapped.
-  m_EditMappingsDeviceInput.button[EDIT_BUTTON_SWITCH_TIMINGS][0] =
+  edit_mappings_device_input_.button_[EDIT_BUTTON_SWITCH_TIMINGS][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Ct);
 
-  m_PlayMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][0] =
+  play_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_ENTER);
-  m_PlayMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][1] =
+  play_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_ESC);
-  m_PlayMappingsMenuButton.button[EDIT_BUTTON_RETURN_TO_EDIT][0] =
+  play_mappings_menu_button_.button_[EDIT_BUTTON_RETURN_TO_EDIT][0] =
       GAME_BUTTON_BACK;
-  m_PlayMappingsMenuButton.button[EDIT_BUTTON_RETURN_TO_EDIT][1] =
+  play_mappings_menu_button_.button_[EDIT_BUTTON_RETURN_TO_EDIT][1] =
       GAME_BUTTON_START;
 
-  m_RecordMappingsDeviceInput.button[EDIT_BUTTON_LAY_ROLL][0] =
+  record_mappings_device_input_.button_[EDIT_BUTTON_LAY_ROLL][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT);
-  m_RecordMappingsDeviceInput.button[EDIT_BUTTON_LAY_ROLL][1] =
+  record_mappings_device_input_.button_[EDIT_BUTTON_LAY_ROLL][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT);
-  m_RecordMappingsDeviceInput.button[EDIT_BUTTON_REMOVE_NOTE][0] =
+  record_mappings_device_input_.button_[EDIT_BUTTON_REMOVE_NOTE][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LALT);
-  m_RecordMappingsDeviceInput.button[EDIT_BUTTON_REMOVE_NOTE][1] =
+  record_mappings_device_input_.button_[EDIT_BUTTON_REMOVE_NOTE][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RALT);
-  m_RecordMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][0] =
+  record_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_ESC);
-  m_RecordMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][1] =
+  record_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_ENTER);
-  m_RecordMappingsMenuButton.button[EDIT_BUTTON_RETURN_TO_EDIT][0] =
+  record_mappings_menu_button_.button_[EDIT_BUTTON_RETURN_TO_EDIT][0] =
       GAME_BUTTON_BACK;
-  m_RecordMappingsMenuButton.button[EDIT_BUTTON_RETURN_TO_EDIT][1] =
+  record_mappings_menu_button_.button_[EDIT_BUTTON_RETURN_TO_EDIT][1] =
       GAME_BUTTON_START;
 
-  m_RecordPausedMappingsDeviceInput.button[EDIT_BUTTON_PLAY_SELECTION][0] =
+  record_paused_mappings_device_input_.button_[EDIT_BUTTON_PLAY_SELECTION][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cp);
-  m_RecordPausedMappingsDeviceInput.button[EDIT_BUTTON_RECORD_SELECTION][0] =
+  record_paused_mappings_device_input_
+      .button_[EDIT_BUTTON_RECORD_SELECTION][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cr);
-  m_RecordPausedMappingsDeviceInput.hold[EDIT_BUTTON_RECORD_SELECTION][0] =
+  record_paused_mappings_device_input_.hold_[EDIT_BUTTON_RECORD_SELECTION][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
-  m_RecordPausedMappingsDeviceInput.hold[EDIT_BUTTON_RECORD_SELECTION][1] =
+  record_paused_mappings_device_input_.hold_[EDIT_BUTTON_RECORD_SELECTION][1] =
       DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
-  m_RecordPausedMappingsDeviceInput.button[EDIT_BUTTON_RECORD_FROM_CURSOR][0] =
+  record_paused_mappings_device_input_
+      .button_[EDIT_BUTTON_RECORD_FROM_CURSOR][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cr);
-  m_RecordPausedMappingsDeviceInput.button[EDIT_BUTTON_RETURN_TO_EDIT][0] =
+  record_paused_mappings_device_input_.button_[EDIT_BUTTON_RETURN_TO_EDIT][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_ESC);
-  m_RecordPausedMappingsMenuButton.button[EDIT_BUTTON_RETURN_TO_EDIT][1] =
+  record_paused_mappings_menu_button_.button_[EDIT_BUTTON_RETURN_TO_EDIT][1] =
       GAME_BUTTON_BACK;
-  m_RecordPausedMappingsDeviceInput.button[EDIT_BUTTON_UNDO][0] =
+  record_paused_mappings_device_input_.button_[EDIT_BUTTON_UNDO][0] =
       DeviceInput(DEVICE_KEYBOARD, KEY_Cu);
+  record_paused_mappings_device_input_.hold_[EDIT_BUTTON_UNDO][0] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL);
+  record_paused_mappings_device_input_.hold_[EDIT_BUTTON_UNDO][1] =
+      DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL);
 
   IniFile mapping_ini;
   // Only use the mappings file if it exists.  It's meant to be optional, and
   // only used in rare cases like someone having critical keys broken. -Kyz
   if (mapping_ini.ReadFile(SpecialFiles::EDIT_MODE_KEYMAPS_PATH)) {
     LoadKeymapSectionIntoMappingsMember(
-        mapping_ini.GetChild("Edit"), m_EditMappingsDeviceInput);
+        mapping_ini.GetChild("Edit"), edit_mappings_device_input_);
     LoadKeymapSectionIntoMappingsMember(
-        mapping_ini.GetChild("Play"), m_PlayMappingsDeviceInput);
+        mapping_ini.GetChild("Play"), play_mappings_device_input_);
     LoadKeymapSectionIntoMappingsMember(
-        mapping_ini.GetChild("Record"), m_RecordMappingsDeviceInput);
+        mapping_ini.GetChild("Record"), record_mappings_device_input_);
     LoadKeymapSectionIntoMappingsMember(
         mapping_ini.GetChild("RecordPaused"),
-        m_RecordPausedMappingsDeviceInput);
+        record_paused_mappings_device_input_);
   }
 }
 
@@ -796,7 +856,7 @@ void ScreenEdit::LoadKeymapSectionIntoMappingsMember(
         DeviceInput devi;
         devi.FromString(key_names[k]);
         if (devi.IsValid()) {
-          mappings.button[name_entry->second][k] = devi;
+          mappings.button_[name_entry->second][k] = devi;
         }
       }
     }
@@ -805,22 +865,22 @@ void ScreenEdit::LoadKeymapSectionIntoMappingsMember(
 
 /* Given a DeviceInput that was just depressed, return an active edit function.
  */
-EditButton ScreenEdit::DeviceToEdit(const DeviceInput& DeviceI) const {
-  ASSERT(DeviceI.IsValid());
+EditButton ScreenEdit::DeviceToEdit(const DeviceInput& device_i) const {
+  ASSERT(device_i.IsValid());
 
-  const MapEditToDI* pCurrentMap = GetCurrentDeviceInputMap();
+  const MapEditToDI* current_map = GetCurrentDeviceInputMap();
 
   /* First, search to see if a key that requires a modifier is pressed. */
   FOREACH_EditButton(e) {
     for (int slot = 0; slot < NUM_EDIT_TO_DEVICE_SLOTS; ++slot) {
-      if (pCurrentMap->button[e][slot] == DeviceI &&
-          pCurrentMap->hold[e][0].IsValid()) {
+      if (current_map->button_[e][slot] == device_i &&
+          current_map->hold_[e][0].IsValid()) {
         /* The button maps to this function, and has one or more shift modifiers
          * attached. */
         for (int holdslot = 0; holdslot < NUM_EDIT_TO_DEVICE_SLOTS;
              ++holdslot) {
-          DeviceInput hDI = pCurrentMap->hold[e][holdslot];
-          if (hDI.IsValid() && INPUTFILTER->IsBeingPressed(hDI)) {
+          DeviceInput di = current_map->hold_[e][holdslot];
+          if (di.IsValid() && INPUTFILTER->IsBeingPressed(di)) {
             return e;
           }
         }
@@ -832,8 +892,8 @@ EditButton ScreenEdit::DeviceToEdit(const DeviceInput& DeviceI) const {
    * key. */
   FOREACH_EditButton(e) {
     for (int slot = 0; slot < NUM_EDIT_TO_DEVICE_SLOTS; ++slot) {
-      if (pCurrentMap->button[e][slot] == DeviceI &&
-          !pCurrentMap->hold[e][0].IsValid()) {
+      if (current_map->button_[e][slot] == device_i &&
+          !current_map->hold_[e][0].IsValid()) {
         /* The button maps to this function. */
         return e;
       }
@@ -845,12 +905,16 @@ EditButton ScreenEdit::DeviceToEdit(const DeviceInput& DeviceI) const {
 
 /* Given a DeviceInput that was just depressed, return an active edit function.
  */
-EditButton ScreenEdit::MenuButtonToEditButton(GameButton MenuI) const {
-  const MapEditButtonToMenuButton* pCurrentMap = GetCurrentMenuButtonMap();
+EditButton ScreenEdit::MenuButtonToEditButton(GameButton menu_i) const {
+  if (menu_i == GameButton_Invalid) {
+    return EditButton_Invalid;
+  }
+
+  const MapEditButtonToMenuButton* current_map = GetCurrentMenuButtonMap();
 
   FOREACH_EditButton(e) {
     for (int slot = 0; slot < NUM_EDIT_TO_MENU_SLOTS; ++slot) {
-      if (pCurrentMap->button[e][slot] == MenuI) {
+      if (current_map->button_[e][slot] == menu_i) {
         /* The button maps to this function. */
         return e;
       }
@@ -862,32 +926,32 @@ EditButton ScreenEdit::MenuButtonToEditButton(GameButton MenuI) const {
 
 /* If DeviceI was just pressed, return true if button is triggered.  (More than
  * one function may be mapped to a key.) */
-bool ScreenEdit::EditPressed(EditButton button, const DeviceInput& DeviceI) {
-  ASSERT(DeviceI.IsValid());
+bool ScreenEdit::EditPressed(EditButton button, const DeviceInput& device_i) {
+  ASSERT(device_i.IsValid());
 
-  const MapEditToDI* pCurrentMap = GetCurrentDeviceInputMap();
+  const MapEditToDI* current_map = GetCurrentDeviceInputMap();
 
   /* First, search to see if a key that requires a modifier is pressed. */
-  bool bPrimaryButtonPressed = false;
+  bool primary_button_pressed = false;
   for (int slot = 0; slot < NUM_EDIT_TO_DEVICE_SLOTS; ++slot) {
-    if (pCurrentMap->button[button][slot] == DeviceI) {
-      bPrimaryButtonPressed = true;
+    if (current_map->button_[button][slot] == device_i) {
+      primary_button_pressed = true;
     }
   }
 
-  if (!bPrimaryButtonPressed) {
+  if (!primary_button_pressed) {
     return false;
   }
 
   /* The button maps to this function.  Does the function has one or more shift
    * modifiers attached? */
-  if (!pCurrentMap->hold[button][0].IsValid()) {
+  if (!current_map->hold_[button][0].IsValid()) {
     return true;
   }
 
   for (int holdslot = 0; holdslot < NUM_EDIT_TO_DEVICE_SLOTS; ++holdslot) {
-    DeviceInput hDI = pCurrentMap->hold[button][holdslot];
-    if (INPUTFILTER->IsBeingPressed(hDI)) {
+    DeviceInput di = current_map->hold_[button][holdslot];
+    if (INPUTFILTER->IsBeingPressed(di)) {
       return true;
     }
   }
@@ -897,22 +961,22 @@ bool ScreenEdit::EditPressed(EditButton button, const DeviceInput& DeviceI) {
 }
 
 bool ScreenEdit::EditToDevice(
-    EditButton button, int iSlotNum, DeviceInput& DeviceI) const {
-  ASSERT(iSlotNum < NUM_EDIT_TO_DEVICE_SLOTS);
-  const MapEditToDI* pCurrentMap = GetCurrentDeviceInputMap();
-  if (pCurrentMap->button[button][iSlotNum].IsValid()) {
-    DeviceI = pCurrentMap->button[button][iSlotNum];
-  } else if (pCurrentMap->hold[button][iSlotNum].IsValid()) {
-    DeviceI = pCurrentMap->hold[button][iSlotNum];
+    EditButton button, int slot_num, DeviceInput& device_i) const {
+  ASSERT(slot_num < NUM_EDIT_TO_DEVICE_SLOTS);
+  const MapEditToDI* current_map = GetCurrentDeviceInputMap();
+  if (current_map->button_[button][slot_num].IsValid()) {
+    device_i = current_map->button_[button][slot_num];
+  } else if (current_map->hold_[button][slot_num].IsValid()) {
+    device_i = current_map->hold_[button][slot_num];
   }
-  return DeviceI.IsValid();
+  return device_i.IsValid();
 }
 
 bool ScreenEdit::EditIsBeingPressed(EditButton button) const {
   for (int slot = 0; slot < NUM_EDIT_TO_DEVICE_SLOTS; ++slot) {
-    DeviceInput DeviceI;
-    if (EditToDevice(button, slot, DeviceI) &&
-        INPUTFILTER->IsBeingPressed(DeviceI)) {
+    DeviceInput device_i;
+    if (EditToDevice(button, slot, device_i) &&
+        INPUTFILTER->IsBeingPressed(device_i)) {
       return true;
     }
   }
@@ -921,30 +985,30 @@ bool ScreenEdit::EditIsBeingPressed(EditButton button) const {
 }
 
 const MapEditToDI* ScreenEdit::GetCurrentDeviceInputMap() const {
-  switch (m_EditState) {
-    DEFAULT_FAIL(m_EditState);
+  switch (edit_state_) {
+    DEFAULT_FAIL(edit_state_);
     case STATE_EDITING:
-      return &m_EditMappingsDeviceInput;
+      return &edit_mappings_device_input_;
     case STATE_PLAYING:
-      return &m_PlayMappingsDeviceInput;
+      return &play_mappings_device_input_;
     case STATE_RECORDING:
-      return &m_RecordMappingsDeviceInput;
+      return &record_mappings_device_input_;
     case STATE_RECORDING_PAUSED:
-      return &m_RecordPausedMappingsDeviceInput;
+      return &record_paused_mappings_device_input_;
   }
 }
 
 const MapEditButtonToMenuButton* ScreenEdit::GetCurrentMenuButtonMap() const {
-  switch (m_EditState) {
-    DEFAULT_FAIL(m_EditState);
+  switch (edit_state_) {
+    DEFAULT_FAIL(edit_state_);
     case STATE_EDITING:
-      return &m_EditMappingsMenuButton;
+      return &edit_mappings_menu_button_;
     case STATE_PLAYING:
-      return &m_PlayMappingsMenuButton;
+      return &play_mappings_menu_button_;
     case STATE_RECORDING:
-      return &m_RecordMappingsMenuButton;
+      return &record_mappings_menu_button_;
     case STATE_RECORDING_PAUSED:
-      return &m_RecordPausedMappingsMenuButton;
+      return &record_paused_mappings_menu_button_;
   }
 }
 
@@ -1022,6 +1086,20 @@ static MenuDef g_IndividualAttack(
 static MenuDef g_KeysoundTrack(
     "ScreenMiniMenuKeysoundTrack");  // fill this in dynamically
 
+static MenuDef g_AdjustSyncMenu(
+    "ScreenMiniMenuAdjustSyncMenu"
+    // fill this in dynamically
+);
+
+static LocalizedString DETECTING_BPM(
+    "ScreenEdit", "Analyzing music, this may take a moment...");
+static LocalizedString DETECT_BPM_FAILED(
+    "ScreenEdit", "Could not analyze the music: %s");
+static LocalizedString DETECT_BPM_NO_RESULTS(
+    "ScreenEdit", "No BPM could be detected for this music.");
+static LocalizedString APPLIED_SYNC(
+    "ScreenEdit", "Applied %.3f BPM with an offset of %+.3f.");
+
 static MenuDef g_MainMenu(
     "ScreenMiniMenuMainMenu",
     MenuRowDef(
@@ -1059,6 +1137,9 @@ static MenuDef g_MainMenu(
     MenuRowDef(
         ScreenEdit::edit_timing_data, "Edit Timing Data", true, EditMode_Full,
         true, true, 0, nullptr),
+    MenuRowDef(
+        ScreenEdit::adjust_sync, "Adjust Sync", true, EditMode_Full, true, true,
+        0, nullptr),
     MenuRowDef(
         ScreenEdit::view_steps_data, "View steps data", true, EditMode_Full,
         true, true, 0, nullptr),
@@ -1539,94 +1620,94 @@ static MenuDef g_BackgroundChange(
         ScreenEdit::delete_change, "Remove Change", true, EditMode_Full, true,
         true, 0, nullptr));
 static bool EnabledIfSet1SongBGAnimation() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file1_type] ==
              song_bganimation &&
-         !g_BackgroundChange.rows[ScreenEdit::file1_song_bganimation]
-              .choices.empty();
+         !g_BackgroundChange.rows_[ScreenEdit::file1_song_bganimation]
+              .choices_.empty();
 }
 static bool EnabledIfSet1SongMovie() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] ==
-             song_movie &&
-         !g_BackgroundChange.rows[ScreenEdit::file1_song_movie].choices.empty();
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file1_type] == song_movie &&
+         !g_BackgroundChange.rows_[ScreenEdit::file1_song_movie]
+              .choices_.empty();
 }
 static bool EnabledIfSet1SongBitmap() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] ==
-             song_bitmap &&
-         !g_BackgroundChange.rows[ScreenEdit::file1_song_still].choices.empty();
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file1_type] == song_bitmap &&
+         !g_BackgroundChange.rows_[ScreenEdit::file1_song_still]
+              .choices_.empty();
 }
 static bool EnabledIfSet1GlobalBGAnimation() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file1_type] ==
              global_bganimation &&
-         !g_BackgroundChange.rows[ScreenEdit::file1_global_bganimation]
-              .choices.empty();
+         !g_BackgroundChange.rows_[ScreenEdit::file1_global_bganimation]
+              .choices_.empty();
 }
 static bool EnabledIfSet1GlobalMovie() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file1_type] ==
              global_movie &&
-         !g_BackgroundChange.rows[ScreenEdit::file1_global_movie]
-              .choices.empty();
+         !g_BackgroundChange.rows_[ScreenEdit::file1_global_movie]
+              .choices_.empty();
 }
 static bool EnabledIfSet1GlobalMovieSongGroup() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file1_type] ==
              global_movie_song_group &&
-         !g_BackgroundChange.rows[ScreenEdit::file1_global_movie_song_group]
-              .choices.empty();
+         !g_BackgroundChange.rows_[ScreenEdit::file1_global_movie_song_group]
+              .choices_.empty();
 }
 static bool EnabledIfSet1GlobalMovieSongGroupAndGenre() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file1_type] ==
              global_movie_song_group_and_genre &&
          !g_BackgroundChange
-              .rows[ScreenEdit::file1_global_movie_song_group_and_genre]
-              .choices.empty();
+              .rows_[ScreenEdit::file1_global_movie_song_group_and_genre]
+              .choices_.empty();
 }
 static bool EnabledIfSet2SongBGAnimation() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file2_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file2_type] ==
              song_bganimation &&
-         !g_BackgroundChange.rows[ScreenEdit::file2_song_bganimation]
-              .choices.empty();
+         !g_BackgroundChange.rows_[ScreenEdit::file2_song_bganimation]
+              .choices_.empty();
 }
 static bool EnabledIfSet2SongMovie() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file2_type] ==
-             song_movie &&
-         !g_BackgroundChange.rows[ScreenEdit::file2_song_movie].choices.empty();
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file2_type] == song_movie &&
+         !g_BackgroundChange.rows_[ScreenEdit::file2_song_movie]
+              .choices_.empty();
 }
 static bool EnabledIfSet2SongBitmap() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file2_type] ==
-             song_bitmap &&
-         !g_BackgroundChange.rows[ScreenEdit::file2_song_still].choices.empty();
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file2_type] == song_bitmap &&
+         !g_BackgroundChange.rows_[ScreenEdit::file2_song_still]
+              .choices_.empty();
 }
 static bool EnabledIfSet2GlobalBGAnimation() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file2_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file2_type] ==
              global_bganimation &&
-         !g_BackgroundChange.rows[ScreenEdit::file2_global_bganimation]
-              .choices.empty();
+         !g_BackgroundChange.rows_[ScreenEdit::file2_global_bganimation]
+              .choices_.empty();
 }
 static bool EnabledIfSet2GlobalMovie() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file2_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file2_type] ==
              global_movie &&
-         !g_BackgroundChange.rows[ScreenEdit::file2_global_movie]
-              .choices.empty();
+         !g_BackgroundChange.rows_[ScreenEdit::file2_global_movie]
+              .choices_.empty();
 }
 static bool EnabledIfSet2GlobalMovieSongGroup() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file2_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file2_type] ==
              global_movie_song_group &&
-         !g_BackgroundChange.rows[ScreenEdit::file2_global_movie_song_group]
-              .choices.empty();
+         !g_BackgroundChange.rows_[ScreenEdit::file2_global_movie_song_group]
+              .choices_.empty();
 }
 static bool EnabledIfSet2GlobalMovieSongGroupAndGenre() {
-  return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file2_type] ==
+  return ScreenMiniMenu::last_answers_[ScreenEdit::file2_type] ==
              global_movie_song_group_and_genre &&
          !g_BackgroundChange
-              .rows[ScreenEdit::file2_global_movie_song_group_and_genre]
-              .choices.empty();
+              .rows_[ScreenEdit::file2_global_movie_song_group_and_genre]
+              .choices_.empty();
 }
 
-static std::string GetOneBakedRandomFile(Song* pSong, bool bTryGenre = true) {
-  std::vector<std::string> vsPaths;
-  std::vector<std::string> vsNames;
-  BackgroundUtil::GetGlobalRandomMovies(pSong, "", vsPaths, vsNames, bTryGenre);
+static std::string GetOneBakedRandomFile(Song* song, bool try_genre = true) {
+  std::vector<std::string> paths;
+  std::vector<std::string> names;
+  BackgroundUtil::GetGlobalRandomMovies(song, "", paths, names, try_genre);
 
-  return vsNames.empty() ? std::string() : vsNames[RandomInt(vsNames.size())];
+  return names.empty() ? std::string() : names[RandomInt(names.size())];
 }
 
 static MenuDef g_InsertTapAttack(
@@ -1650,18 +1731,6 @@ static MenuDef g_InsertCourseAttack(
         ScreenEdit::remove, "Remove", true, EditMode_Practice, true, true, 0,
         "Press Start"));
 
-static MenuDef g_InsertStepAttack(
-    "ScreenMiniMenuInsertCourseAttack",
-    MenuRowDef(
-        ScreenEdit::sa_duration, "Duration seconds", true, EditMode_Practice,
-        true, false, 3, "5", "10", "15", "20", "25", "30", "35", "40", "45"),
-    MenuRowDef(
-        ScreenEdit::sa_set_mods, "Set modifiers", true, EditMode_Practice, true,
-        true, 0, "Press Start"),
-    MenuRowDef(
-        ScreenEdit::sa_remove, "Remove", true, EditMode_Practice, true, true, 0,
-        "Press Start"));
-
 static MenuDef g_CourseMode(
     "ScreenMiniMenuCourseDisplay",
     MenuRowDef(
@@ -1676,11 +1745,23 @@ static float g_fLastInsertAttackPositionSeconds = -1;
 static BackgroundLayer g_CurrentBGChangeLayer = BACKGROUND_LAYER_Invalid;
 
 static void SetDefaultEditorNoteSkin(
-    size_t num, std::string& sNameOut, std::string& defaultValueOut) {
-  sNameOut = ssprintf("EditorNoteSkinP%d", int(num + 1));
+    size_t num, std::string& name_out, std::string& default_value_out) {
+  name_out = ssprintf("EditorNoteSkinP%d", int(num + 1));
 
   // XXX: We need more supported noteskins.
-  defaultValueOut = "cel";
+  default_value_out = "cel";
+}
+
+// In routine/couples (TwoPlayersSharedSides) default to a per-player noteskin
+// configured via the RoutineEditorNoteSkinP1/P2 theme metrics
+static std::string RoutineEditorNoteSkinName(size_t i) {
+  return ssprintf("RoutineEditorNoteSkinP%i", int(i + 1));
+}
+static ThemeMetric1D<std::string> ROUTINE_EDITOR_NOTE_SKIN(
+    "ScreenEdit", RoutineEditorNoteSkinName, NUM_PLAYERS);
+
+static std::string GetRoutineEditorNoteSkin(PlayerNumber pn) {
+  return ROUTINE_EDITOR_NOTE_SKIN.GetValue(pn);
 }
 
 static Preference1D<std::string> EDITOR_NOTE_SKINS(
@@ -1690,142 +1771,346 @@ static ThemeMetric<std::string> EDIT_MODIFIERS("ScreenEdit", "EditModifiers");
 
 static ThemeMetric<bool> LOOP_ON_CHART_END("ScreenEdit", "LoopOnChartEnd");
 
+// Determines how fast the scroll wheel scrolls through the chart
+static ThemeMetric<float> SCROLL_WHEEL_ACCELERATION_RATE(
+    "ScreenEdit", "ScrollWheelAccelerationRate");
+
+// Discrete speed steps used by EDIT_BUTTON_SCROLL_SPEED_UP/DOWN,
+// In practice, this affects how much we can zoom the spacing of the chart
+static ThemeMetric<std::string> SCROLL_SPEED_PRESETS_STR(
+    "ScreenEdit", "ScrollSpeedPresets");
+
+static ThemeMetric<bool> INVERT_SCROLL_BUTTONS(
+    "ScreenEdit", "InvertScrollSpeedButtons");
+
+// How fast the notefield's displayed scroll speed catches up to
+// it's new value. Lower values will make it take longer to reach the new value
+// Higher values will make it reach the new value faster.
+static ThemeMetric<float> SCROLL_SPEED_APPROACH_RATE(
+    "ScreenEdit", "ScrollSpeedApproachRate");
+
 REGISTER_SCREEN_CLASS(ScreenEdit);
 
-void ScreenEdit::Init() {
-  m_pSoundMusic = nullptr;
+// Static so the clipboard (notes + full timing) persists across
+// ScreenEdit instances, which lets Cut/Copy/Paste work between charts.
+NoteData ScreenEdit::clipboard_;
+TimingData ScreenEdit::clipboard_full_timing_;
+bool ScreenEdit::clipboard_has_timing_ = false;
 
-  GAMESTATE->m_bIsUsingStepTiming = false;
-  GAMESTATE->m_bInStepEditor = true;
+// Time in seconds to reset the scroll acceleration counter
+const float ScreenEdit::kScrollAccelerationResetTime = 0.5f;
+const float ScreenEdit::kMaxScrollAccelerationMultiplier = 8.0f;
+
+// The cursor is reported in window pixels, so scale it the same way the Lua
+// bindings do.
+static float GetMouseScreenX() {
+  return SCALE(
+      INPUTFILTER->GetCursorX(), 0.0f,
+      (float)(PREFSMAN->display_height_ * PREFSMAN->display_aspect_ratio_),
+      SCREEN_LEFT, SCREEN_RIGHT);
+}
+
+static float GetMouseScreenY() {
+  return SCALE(
+      INPUTFILTER->GetCursorY(), 0.0f, (float)PREFSMAN->display_height_,
+      SCREEN_TOP, SCREEN_BOTTOM);
+}
+
+float ScreenEdit::MouseYToBeat(float screen_y) {
+  const float zoom = note_field_edit_.GetZoomY();
+
+  if (std::abs(zoom) < 0.0001f) {
+    return GetBeat();
+  }
+
+  /*
+   * The editor NoteField is drawn using m_fTrailingBeat rather than the
+   * instantaneous editor cursor beat.  This is what gives scrolling its
+   * smooth/trailing appearance.
+   *
+   * Mouse hit testing therefore has to temporarily use the same song
+   * position that DrawPrimitives() uses, otherwise the beat under the
+   * mouse will not match the arrows currently visible on screen.
+   */
+  const float displayed_beat = trailing_beat_;
+
+  PlayerState* player_state =
+      const_cast<PlayerState*>(note_field_edit_.GetPlayerState());
+
+  /*
+   * Save the real positions.
+   *
+   * DrawPrimitives() normally restores these after drawing the NoteField,
+   * so by the time a mouse event happens they no longer represent what
+   * was actually used to render the arrows.
+   */
+  const float player_song_beat = player_state->position_.song_beat_;
+  const float player_song_beat_no_offset =
+      player_state->position_.song_beat_no_offset_;
+  const float player_song_beat_visible =
+      player_state->position_.song_beat_visible_;
+
+  const float game_song_beat = GAMESTATE->position_.song_beat_;
+  const float game_song_beat_no_offset =
+      GAMESTATE->position_.song_beat_no_offset_;
+  const float game_song_beat_visible = GAMESTATE->position_.song_beat_visible_;
+
+  /*
+   * Reproduce the exact position state used by DrawPrimitives().
+   */
+  player_state->position_.song_beat_ = displayed_beat;
+  player_state->position_.song_beat_no_offset_ = displayed_beat;
+  player_state->position_.song_beat_visible_ = displayed_beat;
+
+  GAMESTATE->position_.song_beat_ = displayed_beat;
+  GAMESTATE->position_.song_beat_no_offset_ = displayed_beat;
+  GAMESTATE->position_.song_beat_visible_ = displayed_beat;
+
+  ArrowEffects::SetCurrentOptions(
+      &player_state_edit_.player_options_.GetCurrent());
+
+  const float reverse_offset_pixels = PLAYER_HEIGHT * 2;
+
+  /*
+   * Convert from ScreenEdit coordinates into NoteField-local coordinates.
+   */
+  const float local_y = (screen_y - note_field_edit_.GetY()) / zoom;
+
+  /*
+   * Determine where the displayed beat and the next beat are actually
+   * being drawn.
+   */
+  const float y0 = ArrowEffects::GetYPos(
+      player_state, 0,
+      ArrowEffects::GetYOffset(player_state, 0, displayed_beat),
+      reverse_offset_pixels);
+
+  const float y1 = ArrowEffects::GetYPos(
+      player_state, 0,
+      ArrowEffects::GetYOffset(player_state, 0, displayed_beat + 1.0f),
+      reverse_offset_pixels);
+
+  /*
+   * Restore the real song positions immediately.
+   */
+  player_state->position_.song_beat_ = player_song_beat;
+  player_state->position_.song_beat_no_offset_ = player_song_beat_no_offset;
+  player_state->position_.song_beat_visible_ = player_song_beat_visible;
+
+  GAMESTATE->position_.song_beat_ = game_song_beat;
+  GAMESTATE->position_.song_beat_no_offset_ = game_song_beat_no_offset;
+  GAMESTATE->position_.song_beat_visible_ = game_song_beat_visible;
+
+  const float pixels_per_beat = y1 - y0;
+
+  if (std::abs(pixels_per_beat) < 0.0001f) {
+    return displayed_beat;
+  }
+
+  /*
+   * Translate the mouse's Y position into the beat currently underneath it.
+   */
+  return displayed_beat + ((local_y - y0) / pixels_per_beat);
+}
+
+void ScreenEdit::Init() {
+  sound_music_ = nullptr;
+  mouse_dragging_ = false;
+  mouse_drag_start_x_ = mouse_drag_start_y_ = 0;
+  mouse_drag_current_x_ = mouse_drag_current_y_ = 0;
+  tempo_detector_ = nullptr;
+
+  // Initialize scroll acceleration tracking
+  consecutive_wheel_scrolls_ = 0;
+  scroll_acceleration_multiplier_ = 1.0f;
+
+  // Parse the configurable scroll-speed presets; fall back to a sane default
+  // if the metric is empty or malformed.
+  scroll_speed_presets_.clear();
+  std::vector<std::string> presets;
+  split(SCROLL_SPEED_PRESETS_STR.GetValue(), ",", presets, true);
+  for (const std::string& preset : presets) {
+    scroll_speed_presets_.push_back(StringToFloat(preset));
+  }
+  if (scroll_speed_presets_.empty()) {
+    scroll_speed_presets_ = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
+  }
+
+  GAMESTATE->is_using_step_timing_ = false;
+  GAMESTATE->in_step_editor_ = true;
+  // Is already zero if going into EditMode, but not always zero upon entering
+  // PracticeMode
+  GAMESTATE->position_.music_seconds_ = 0.0;
 
   SubscribeToMessage("Judgment");
   main_player_ = GAMESTATE->GetMasterPlayerNumber();
 
-  ASSERT(GAMESTATE->m_pCurSong != nullptr);
-  ASSERT(GAMESTATE->m_pCurSteps[main_player_] != nullptr);
+  ASSERT(GAMESTATE->cur_song_ != nullptr);
+  ASSERT(GAMESTATE->cur_steps_[main_player_] != nullptr);
 
-  EDIT_MODE.Load(m_sName, "EditMode");
+  // In TwoPlayersSharedSides (routine/couples) editing, both players share
+  // the same chart. Ensure every enabled player's m_pCurSteps slot points at
+  // the master player's Steps
+  if (GAMESTATE->GetCurrentStyle(main_player_) != nullptr &&
+      GAMESTATE->GetCurrentStyle(main_player_)->style_type_ ==
+          StyleType_TwoPlayersSharedSides) {
+    Steps* shared_steps = GAMESTATE->cur_steps_[main_player_];
+    FOREACH_EnabledPlayer(pn) {
+      if (GAMESTATE->cur_steps_[pn] != shared_steps) {
+        GAMESTATE->cur_steps_[pn].Set(shared_steps);
+      }
+    }
+  }
+
+  EDIT_MODE.Load(name_, "EditMode");
   ScreenWithMenuElements::Init();
 
   InitEditMappings();
 
-  currentCycleSegment = SEGMENT_LABEL;
+  current_cycle_segment_ = SEGMENT_LABEL;
 
   // save the originals for reverting later
   CopyToLastSave();
 
-  m_CurrentAction = MAIN_MENU_CHOICE_INVALID;
-  m_InputPlayerNumber = PLAYER_INVALID;
+  current_action_ = MAIN_MENU_CHOICE_INVALID;
+  input_player_number_ = PLAYER_INVALID;
 
   if (GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-          ->m_StyleType == StyleType_TwoPlayersSharedSides) {
-    m_InputPlayerNumber = main_player_;
+          ->style_type_ == StyleType_TwoPlayersSharedSides) {
+    input_player_number_ = main_player_;
   }
 
-  m_pSong = GAMESTATE->m_pCurSong;
-  m_pSteps = GAMESTATE->m_pCurSteps[main_player_];
+  song_ = GAMESTATE->cur_song_;
+  steps_ = GAMESTATE->cur_steps_[main_player_];
 
   /*	The user will most likely switch into Step Timing after laying down
           some initial notes. It also throws off many people at first glance.
   */
-  if (m_pSong->IsStepsUsingDifferentTiming(m_pSteps)) {
-    GAMESTATE->m_bIsUsingStepTiming = true;
+  if (song_->IsStepsUsingDifferentTiming(steps_)) {
+    GAMESTATE->is_using_step_timing_ = true;
   }
 
-  m_bReturnToRecordMenuAfterPlay = false;
-  m_fBeatToReturnTo = 0;
+  return_to_record_menu_after_play_ = false;
+  beat_to_return_to_ = 0;
 
-  m_selectedTap = TAP_ORIGINAL_TAP;
+  selected_tap_ = TAP_ORIGINAL_TAP;
 
-  GAMESTATE->m_bGameplayLeadIn.Set(true);
-  GAMESTATE->m_EditMode = EDIT_MODE.GetValue();
+  GAMESTATE->gameplay_lead_in_.Set(true);
+  GAMESTATE->edit_mode_ = EDIT_MODE.GetValue();
   SetBeat(0);
-  m_fTrailingBeat = 0;
+  trailing_beat_ = 0;
 
-  m_iShiftAnchor = -1;
-  m_iStartPlayingAt = -1;
-  m_iStopPlayingAt = -1;
+  shift_anchor_ = -1;
+  start_playing_at_ = -1;
+  stop_playing_at_ = -1;
 
-  attackInProcess = -1;
-  modInProcess = -1;
+  selected_attack_.reset();
+  mod_in_process_ = -1;
 
-  this->AddChild(&m_Background);
+  this->AddChild(&background_);
 
-  m_SnapDisplay.SetXY(EDIT_X, PLAYER_Y_STANDARD);
-  m_SnapDisplay.Load();
+  snap_display_.SetXY(EDIT_X, PLAYER_Y_STANDARD);
+  snap_display_.Load();
   // xxx: hardcoded command -aj
-  m_SnapDisplay.SetZoom(SCREEN_HEIGHT / 480 * 0.5);
-  this->AddChild(&m_SnapDisplay);
+  snap_display_.SetZoom(SCREEN_HEIGHT / 480 * 0.5);
+  this->AddChild(&snap_display_);
 
   // We keep track of this bit of state so that when the user is in Edit/Sync
   // Songs and makes a change to the NoteSkins, that change is "sticky" across
   // multiple ScreenEdits.  That is the way the rest of the options work.
   // TODO: It would be cleaner to do this by making it possible to set an option
   // in metrics.ini.
-  if (!GAMESTATE->m_bDidModeChangeNoteSkin) {
-    GAMESTATE->m_bDidModeChangeNoteSkin = true;
+  const bool routine_edit =
+      GAMESTATE->GetCurrentStyle(main_player_) != nullptr &&
+      GAMESTATE->GetCurrentStyle(main_player_)->style_type_ ==
+          StyleType_TwoPlayersSharedSides;
+
+  if (!GAMESTATE->did_mode_change_note_skin_) {
+    GAMESTATE->did_mode_change_note_skin_ = true;
     FOREACH_PlayerNumber(pn) {
-      const std::string& sNoteSkin = EDITOR_NOTE_SKINS[pn].Get();
-      if (NOTESKIN->DoesNoteSkinExist(sNoteSkin)) {
+      std::string note_skin = routine_edit ? GetRoutineEditorNoteSkin(pn)
+                                           : EDITOR_NOTE_SKINS[pn].Get();
+      if (!NOTESKIN->DoesNoteSkinExist(note_skin)) {
+        // Fall back to the user's editor preference if the routine variant
+        // is missing (e.g. user removed the couples noteskin).
+        note_skin = EDITOR_NOTE_SKINS[pn].Get();
+      }
+      if (NOTESKIN->DoesNoteSkinExist(note_skin)) {
         PO_GROUP_ASSIGN(
-            GAMESTATE->m_pPlayerState[pn]->m_PlayerOptions, ModsLevel_Preferred,
-            m_sNoteSkin, sNoteSkin);
+            GAMESTATE->player_state_[pn]->player_options_, ModsLevel_Preferred,
+            note_skin_, note_skin);
       }
     }
   }
 
-  m_PlayerStateEdit.SetPlayerNumber(main_player_);
-  m_PlayerStateEdit.m_NotefieldZoom = 1.0f;
+  player_state_edit_.SetPlayerNumber(main_player_);
+  player_state_edit_.notefield_zoom_ = 1.0f;
 
   // If we always go with the GAMESTATE NoteSkin, we will have fun effects
   // like Vivid or Flat in the editor notefield. This is not conducive to
   // productive editing.
   // todo: We should allow certain noteskins (note-colored/rhythm) to be
   // displayed. (Perhaps this should be a noteskin metric.) -aj
-  if (NOTESKIN->DoesNoteSkinExist(EDITOR_NOTE_SKINS[main_player_].Get())) {
+  std::string edit_note_skin = routine_edit
+                                   ? GetRoutineEditorNoteSkin(main_player_)
+                                   : EDITOR_NOTE_SKINS[main_player_].Get();
+  if (!NOTESKIN->DoesNoteSkinExist(edit_note_skin)) {
+    edit_note_skin = EDITOR_NOTE_SKINS[main_player_].Get();
+  }
+  if (NOTESKIN->DoesNoteSkinExist(edit_note_skin)) {
     PO_GROUP_ASSIGN(
-        m_PlayerStateEdit.m_PlayerOptions, ModsLevel_Stage, m_sNoteSkin,
-        EDITOR_NOTE_SKINS[main_player_].Get());
+        player_state_edit_.player_options_, ModsLevel_Stage, note_skin_,
+        edit_note_skin);
   } else {
     PO_GROUP_ASSIGN(
-        m_PlayerStateEdit.m_PlayerOptions, ModsLevel_Stage, m_sNoteSkin,
-        GAMESTATE->m_pPlayerState[main_player_]
-            ->m_PlayerOptions.GetStage()
-            .m_sNoteSkin);
+        player_state_edit_.player_options_, ModsLevel_Stage, note_skin_,
+        GAMESTATE->player_state_[main_player_]
+            ->player_options_.GetStage()
+            .note_skin_);
   }
-  m_PlayerStateEdit.m_PlayerOptions.FromString(ModsLevel_Stage, EDIT_MODIFIERS);
+  player_state_edit_.player_options_.FromString(
+      ModsLevel_Stage, EDIT_MODIFIERS);
 
-  this->originalPlayerOptions.FromString(ModsLevel_Stage, EDIT_MODIFIERS);
+  this->original_player_options_.FromString(ModsLevel_Stage, EDIT_MODIFIERS);
 
-  m_pSteps->GetNoteData(m_NoteDataEdit);
-  m_NoteFieldEdit.SetXY(EDIT_X, EDIT_Y);
-  m_NoteFieldEdit.SetZoom(SCREEN_HEIGHT / 480 * 0.5);
-  m_NoteFieldEdit.Init(&m_PlayerStateEdit, PLAYER_HEIGHT * 2, false);
-  m_NoteFieldEdit.Load(&m_NoteDataEdit, -240, 850);
-  this->AddChild(&m_NoteFieldEdit);
+  // Make CTRL+Up/Down and CTRL+wheel scroll-speed changes catch up configurable
+  // instead of using gameplay's slow multi-second approach.
+  PO_GROUP_ASSIGN(
+      player_state_edit_.player_options_, ModsLevel_Stage, speed_scroll_speed_,
+      SCROLL_SPEED_APPROACH_RATE.GetValue());
 
-  m_NoteDataRecord.SetNumTracks(m_NoteDataEdit.GetNumTracks());
-  m_NoteFieldRecord.SetXY(RECORD_X, RECORD_Y);
-  m_NoteFieldRecord.Init(
-      GAMESTATE->m_pPlayerState[main_player_], PLAYER_HEIGHT);
-  m_NoteFieldRecord.Load(&m_NoteDataRecord, -120, 425);
-  this->AddChild(&m_NoteFieldRecord);
+  steps_->GetNoteData(note_data_edit_);
+  note_field_edit_.SetXY(EDIT_X, EDIT_Y);
+  note_field_edit_.SetZoom(SCREEN_HEIGHT / 480 * 0.5);
+  note_field_edit_.Init(&player_state_edit_, PLAYER_HEIGHT * 2, false);
+  note_field_edit_.Load(&note_data_edit_, -240, 850);
+  note_field_edit_.LoadWaveform(steps_->GetMusicPath());
+  this->AddChild(&note_field_edit_);
 
-  m_EditState = EditState_Invalid;
+  note_data_record_.SetNumTracks(note_data_edit_.GetNumTracks());
+  note_field_record_.SetXY(RECORD_X, RECORD_Y);
+  note_field_record_.Init(
+      GAMESTATE->player_state_[main_player_], PLAYER_HEIGHT);
+  note_field_record_.Load(&note_data_record_, -120, 425);
+  this->AddChild(&note_field_record_);
 
-  m_bRemoveNoteButtonDown = false;
+  edit_state_ = EditState_Invalid;
 
-  m_Clipboard.SetNumTracks(m_NoteDataEdit.GetNumTracks());
+  remove_note_button_down_ = false;
 
-  clipboardFullTiming =
-      GAMESTATE->m_pCurSong->m_SongTiming;  // always have a backup.
-  clipboard_full_timing = &clipboardFullTiming;
+  clipboard_.SetNumTracks(note_data_edit_.GetNumTracks());
 
-  m_bHasUndo = false;
-  m_Undo.SetNumTracks(m_NoteDataEdit.GetNumTracks());
+  // clipboardFullTiming is static and only initialized with a backup the
+  // first time any ScreenEdit is created, so it persists useful data.
+  if (clipboard_full_timing == nullptr) {
+    clipboard_full_timing_ = GAMESTATE->cur_song_->song_timing_;
+  }
+  clipboard_full_timing = &clipboard_full_timing_;
 
-  SetDirty(m_NoteDataEdit.IsEmpty());  // require saving if empty.
-  if (GAMESTATE->m_pCurSong->WasLoadedFromAutosave()) {
+  ClearUndo();
+
+  SetDirty(note_data_edit_.IsEmpty());  // require saving if empty.
+  if (GAMESTATE->cur_song_->WasLoadedFromAutosave()) {
     SetDirty(true);
   }
 
@@ -1840,76 +2125,80 @@ void ScreenEdit::Init() {
   allow_center.Load("ScreenGameplay", "AllowCenter1Player");
   bool center_enabled =
       (Preference<bool>::GetPreferenceByName("Center1Player")->Get() &&
-       GAMESTATE->GetCurrentStyle(PLAYER_INVALID)->m_StyleType ==
+       GAMESTATE->GetCurrentStyle(PLAYER_INVALID)->style_type_ ==
            StyleType_OnePlayerOneSide) &&
-      GAMESTATE->m_PlayMode != PLAY_MODE_BATTLE &&
-      GAMESTATE->m_PlayMode != PLAY_MODE_RAVE && allow_center;
+      GAMESTATE->play_mode_ != PLAY_MODE_BATTLE &&
+      GAMESTATE->play_mode_ != PLAY_MODE_RAVE && allow_center;
 
-  bool edit_mode_screen = (m_sName == "ScreenEdit");
+  bool edit_mode_screen = (name_ == "ScreenEdit");
 
   player_manager_.SetCenter(edit_mode_screen || center_enabled);
 
-  player_manager_.AddPlayers(m_NoteDataEdit);
+  player_manager_.AddPlayers(note_data_edit_);
   player_manager_.AddPlayersToActorFrame(*this);
   TransitionEditState(STATE_EDITING);
 
-  this->AddChild(&m_Foreground);
+  this->AddChild(&foreground_);
 
-  m_textInputTips.SetName("EditHelp");
-  m_textInputTips.LoadFromFont(THEME->GetPathF("ScreenEdit", "EditHelp"));
-  m_textInputTips.SetText(EDIT_HELP_TEXT);
-  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(m_textInputTips);
-  this->AddChild(&m_textInputTips);
+  text_input_tips_.SetName("EditHelp");
+  text_input_tips_.LoadFromFont(THEME->GetPathF("ScreenEdit", "EditHelp"));
+  text_input_tips_.SetText(EDIT_HELP_TEXT);
+  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(text_input_tips_);
+  this->AddChild(&text_input_tips_);
 
-  m_textInfo.SetName("Info");
-  m_textInfo.LoadFromFont(THEME->GetPathF("ScreenEdit", "Info"));
-  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(m_textInfo);
-  this->AddChild(&m_textInfo);
+  text_info_.SetName("Info");
+  text_info_.LoadFromFont(THEME->GetPathF("ScreenEdit", "Info"));
+  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(text_info_);
+  this->AddChild(&text_info_);
+  text_info_needs_update_ = false;
 
-  m_textPlayRecordHelp.SetName("PlayRecordHelp");
-  m_textPlayRecordHelp.LoadFromFont(
+  text_play_record_help_.SetName("PlayRecordHelp");
+  text_play_record_help_.LoadFromFont(
       THEME->GetPathF("ScreenEdit", "PlayRecordHelp"));
-  m_textPlayRecordHelp.SetText(PLAY_RECORD_HELP_TEXT);
-  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(m_textPlayRecordHelp);
-  this->AddChild(&m_textPlayRecordHelp);
+  text_play_record_help_.SetText(PLAY_RECORD_HELP_TEXT);
+  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(text_play_record_help_);
+  this->AddChild(&text_play_record_help_);
 
-  m_soundAddNote.Load(THEME->GetPathS("ScreenEdit", "AddNote"), true);
-  m_soundRemoveNote.Load(THEME->GetPathS("ScreenEdit", "RemoveNote"), true);
-  m_soundChangeLine.Load(THEME->GetPathS("ScreenEdit", "line"), true);
-  m_soundChangeSnap.Load(THEME->GetPathS("ScreenEdit", "snap"), true);
-  m_soundMarker.Load(THEME->GetPathS("ScreenEdit", "marker"), true);
-  m_soundValueIncrease.Load(
+  sound_add_note_.Load(THEME->GetPathS("ScreenEdit", "AddNote"), true);
+  sound_remove_note_.Load(THEME->GetPathS("ScreenEdit", "RemoveNote"), true);
+  sound_change_line_.Load(THEME->GetPathS("ScreenEdit", "line"), true);
+  sound_change_snap_.Load(THEME->GetPathS("ScreenEdit", "snap"), true);
+  sound_marker_.Load(THEME->GetPathS("ScreenEdit", "marker"), true);
+  sound_value_increase_.Load(
       THEME->GetPathS("ScreenEdit", "value increase"), true);
-  m_soundValueDecrease.Load(
+  sound_value_decrease_.Load(
       THEME->GetPathS("ScreenEdit", "value decrease"), true);
-  m_soundSwitchPlayer.Load(
+  sound_switch_player_.Load(
       THEME->GetPathS("ScreenEdit", "switch player"), true);
-  m_soundSwitchTiming.Load(
+  sound_switch_timing_.Load(
       THEME->GetPathS("ScreenEdit", "switch timing"), true);
-  m_soundSwitchSteps.Load(THEME->GetPathS("ScreenEdit", "switch steps"));
-  m_soundSave.Load(THEME->GetPathS("ScreenEdit", "save"));
-  m_GameplayAssist.Init();
+  sound_switch_steps_.Load(THEME->GetPathS("ScreenEdit", "switch steps"));
+  sound_save_.Load(THEME->GetPathS("ScreenEdit", "save"));
+  gameplay_assist_.Init();
 
-  m_AutoKeysounds.FinishLoading();
-  m_pSoundMusic = m_AutoKeysounds.GetSound();
+  auto_keysounds_.FinishLoading();
+  sound_music_ = auto_keysounds_.GetSound();
 
   this->HandleScreenMessage(SM_UpdateTextInfo);
-  m_bTextInfoNeedsUpdate = true;
+  text_info_needs_update_ = true;
 
   SubscribeToMessage(Message_SongModified);
 }
 
 ScreenEdit::~ScreenEdit() {
   // UGLY: Don't delete the Song's steps.
-  m_SongLastSave.DetachSteps();
+  song_last_save_.DetachSteps();
 
   LOG->Trace("ScreenEdit::~ScreenEdit()");
-  m_pSoundMusic->StopPlaying();
+  sound_music_->StopPlaying();
+
+  // Blocks until the analysis thread notices it should stop.
+  RageUtil::SafeDelete(tempo_detector_);
 
   // Go back to Step Timing on leave.
-  GAMESTATE->m_bIsUsingStepTiming = true;
+  GAMESTATE->is_using_step_timing_ = true;
   // DEFINITELY reset the InStepEditor variable.
-  GAMESTATE->m_bInStepEditor = false;
+  GAMESTATE->in_step_editor_ = false;
 }
 
 void ScreenEdit::BeginScreen() {
@@ -1927,10 +2216,10 @@ void ScreenEdit::EndScreen() {
 
 // play assist ticks
 void ScreenEdit::PlayTicks() {
-  if (m_EditState != STATE_PLAYING) {
+  if (edit_state_ != STATE_PLAYING) {
     return;
   }
-  player_manager_.PlayTicks(m_GameplayAssist);
+  player_manager_.PlayTicks(gameplay_assist_);
 }
 
 static ThemeMetric<float> FADE_IN_PREVIEW("ScreenEdit", "FadeInPreview");
@@ -1939,71 +2228,91 @@ static ThemeMetric<float> FADE_OUT_PREVIEW("ScreenEdit", "FadeOutPreview");
 void ScreenEdit::PlayPreviewMusic() {
   SOUND->StopMusic();
   SOUND->PlayMusic(
-      m_pSong->GetPreviewMusicPath(), nullptr, false,
-      m_pSong->GetPreviewStartSeconds(), m_pSong->m_fMusicSampleLengthSeconds,
+      song_->GetPreviewMusicPath(), nullptr, false,
+      song_->GetPreviewStartSeconds(), song_->music_sample_length_seconds_,
       FADE_IN_PREVIEW, FADE_OUT_PREVIEW);
 }
 
-void ScreenEdit::MakeFilteredMenuDef(const MenuDef* pDef, MenuDef& menu) {
-  menu = *pDef;
-  menu.rows.clear();
-
-  std::vector<MenuRowDef> aRows;
-  for (const MenuRowDef& r : pDef->rows) {
+void ScreenEdit::MakeFilteredMenuDef(const MenuDef* def, MenuDef& menu) {
+  menu = *def;
+  menu.rows_.clear();
+  for (const MenuRowDef& r : def->rows_) {
     // Don't add rows that aren't applicable to this edit mode.
-    if (EDIT_MODE >= r.emShowIn) {
-      menu.rows.push_back(r);
+    if (EDIT_MODE >= r.show_in_) {
+      menu.rows_.push_back(r);
     }
   }
 }
 
 void ScreenEdit::EditMiniMenu(
-    const MenuDef* pDef, ScreenMessage SM_SendOnOK,
-    ScreenMessage SM_SendOnCancel) {
+    const MenuDef* def, ScreenMessage sm_send_on_ok,
+    ScreenMessage sm_send_on_cancel) {
   // Reload options.
   MenuDef menu("");
-  MakeFilteredMenuDef(pDef, menu);
-  ScreenMiniMenu::MiniMenu(&menu, SM_SendOnOK, SM_SendOnCancel);
+  MakeFilteredMenuDef(def, menu);
+  ScreenMiniMenu::MiniMenu(&menu, sm_send_on_ok, sm_send_on_cancel);
 }
 
-void ScreenEdit::Update(float fDeltaTime) {
-  m_PlayerStateEdit.Update(fDeltaTime);
+void ScreenEdit::Update(float delta_time) {
+  player_state_edit_.Update(delta_time);
 
-  const float fRate = PREFSMAN->m_bRateModsAffectTweens
-                          ? GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate
-                          : 1.0f;
-
-  if (m_pSoundMusic->IsPlaying()) {
-    RageTimer tm;
-    const float fSeconds = m_pSoundMusic->GetPositionSeconds(&tm);
-    GAMESTATE->UpdateSongPosition(
-        fSeconds, GAMESTATE->m_pCurSong->m_SongTiming, tm);
+  if (mouse_dragging_) {
+    mouse_drag_current_x_ = GetMouseScreenX();
+    mouse_drag_current_y_ = GetMouseScreenY();
   }
 
-  if (m_EditState == STATE_EDITING) {
-    if (IsDirty() && m_next_autosave_time > -1.0f &&
-        RageTimer::GetTimeSinceStart() > m_next_autosave_time) {
+  if (tempo_detector_ != nullptr) {
+    if (tempo_detector_->IsFinished()) {
+      tempo_results_ = tempo_detector_->GetResults();
+      RageUtil::SafeDelete(tempo_detector_);
+      if (tempo_results_.empty()) {
+        SCREENMAN->SystemMessage(DETECT_BPM_NO_RESULTS);
+      }
+      DisplayAdjustSyncMenu();
+    } else {
+      std::string progress = tempo_detector_->GetProgress();
+      if (progress != tempo_progress_) {
+        tempo_progress_ = progress;
+        SCREENMAN->SystemMessage(progress);
+      }
+    }
+  }
+
+  const float rate = PREFSMAN->rate_mods_affect_tweens_
+                         ? GAMESTATE->song_options_.GetCurrent().music_rate_
+                         : 1.0f;
+
+  if (sound_music_->IsPlaying()) {
+    RageTimer tm;
+    const float seconds = sound_music_->GetPositionSeconds(&tm);
+    GAMESTATE->UpdateSongPosition(
+        seconds, GAMESTATE->cur_song_->song_timing_, tm);
+  }
+
+  if (edit_state_ == STATE_EDITING) {
+    if (IsDirty() && next_autosave_time_ > -1.0f &&
+        RageTimer::GetTimeSinceStart() > next_autosave_time_) {
       PerformSave(true);
     }
   }
 
-  if (m_EditState == STATE_RECORDING) {
+  if (edit_state_ == STATE_RECORDING) {
     // TODO: Find a way to prevent STATE_RECORDING when in Song Timing.
 
     for (int t = 0;
          t < GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-                 ->m_iColsPerPlayer;
+                 ->cols_per_player_;
          t++)  // for each track
     {
-      std::vector<GameInput> GameI;
+      std::vector<GameInput> game_i;
       GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-          ->StyleInputToGameInput(t, PLAYER_1, GameI);
-      float fSecsHeld = 0.0f;
-      for (size_t i = 0; i < GameI.size(); ++i) {
-        fSecsHeld = std::max(fSecsHeld, INPUTMAPPER->GetSecsHeld(GameI[i]));
+          ->StyleInputToGameInput(t, PLAYER_1, game_i);
+      float secs_held = 0.0f;
+      for (size_t i = 0; i < game_i.size(); ++i) {
+        secs_held = std::max(secs_held, INPUTMAPPER->GetSecsHeld(game_i[i]));
       }
-      fSecsHeld = std::min(fSecsHeld, m_RemoveNoteButtonLastChanged.Ago());
-      if (fSecsHeld == 0) {
+      secs_held = std::min(secs_held, remove_note_button_last_changed_.Ago());
+      if (secs_held == 0) {
         continue;
       }
 
@@ -2011,42 +2320,42 @@ void ScreenEdit::Update(float fDeltaTime) {
       // held past the end of selection.  Ideally the hold
       // note should be created, ending right at the end of
       // selection (or appropriate quantization).
-      float fStartPlayingAtBeat = NoteRowToBeat(m_iStartPlayingAt);
-      float fStopPlayingAtBeat = NoteRowToBeat(m_iStopPlayingAt);
-      if (GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat <=
-              fStartPlayingAtBeat ||
-          GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat >=
-              fStopPlayingAtBeat) {
+      float start_playing_at_beat = NoteRowToBeat(start_playing_at_);
+      float stop_playing_at_beat = NoteRowToBeat(stop_playing_at_);
+      if (GAMESTATE->player_state_[main_player_]->position_.song_beat_ <=
+              start_playing_at_beat ||
+          GAMESTATE->player_state_[main_player_]->position_.song_beat_ >=
+              stop_playing_at_beat) {
         continue;
       }
 
-      float fStartedHoldingSeconds =
-          m_pSoundMusic->GetPositionSeconds() - fSecsHeld;
-      float fStartBeat = std::max(
-          fStartPlayingAtBeat,
-          m_pSteps->GetTimingData()->GetBeatFromElapsedTime(
-              fStartedHoldingSeconds));
-      float fEndBeat = std::max(fStartBeat, GetBeat());
-      fEndBeat = std::min(fEndBeat, fStopPlayingAtBeat);
+      float started_holding_seconds =
+          sound_music_->GetPositionSeconds() - secs_held;
+      float start_beat = std::max(
+          start_playing_at_beat,
+          steps_->GetTimingData()->GetBeatFromElapsedTime(
+              started_holding_seconds));
+      float end_beat = std::max(start_beat, GetBeat());
+      end_beat = std::min(end_beat, stop_playing_at_beat);
 
       // Round start and end to the nearest snap interval
-      fStartBeat =
-          Quantize(fStartBeat, NoteTypeToBeat(m_SnapDisplay.GetNoteType()));
-      fEndBeat =
-          Quantize(fEndBeat, NoteTypeToBeat(m_SnapDisplay.GetNoteType()));
+      start_beat =
+          Quantize(start_beat, NoteTypeToBeat(snap_display_.GetNoteType()));
+      end_beat =
+          Quantize(end_beat, NoteTypeToBeat(snap_display_.GetNoteType()));
 
-      if (m_bRemoveNoteButtonDown) {
-        m_NoteDataRecord.ClearRangeForTrack(
-            BeatToNoteRow(fStartBeat), BeatToNoteRow(fEndBeat), t);
-      } else if (fSecsHeld > record_hold_seconds) {
+      if (remove_note_button_down_) {
+        note_data_record_.ClearRangeForTrack(
+            BeatToNoteRow(start_beat), BeatToNoteRow(end_beat), t);
+      } else if (secs_held > record_hold_seconds) {
         // create or extend a hold or roll note
         TapNote tn = EditIsBeingPressed(EDIT_BUTTON_LAY_ROLL)
                          ? TAP_ORIGINAL_ROLL_HEAD
                          : TAP_ORIGINAL_HOLD_HEAD;
 
-        tn.pn = m_InputPlayerNumber;
-        m_NoteDataRecord.AddHoldNote(
-            t, BeatToNoteRow(fStartBeat), BeatToNoteRow(fEndBeat), tn);
+        tn.pn_ = input_player_number_;
+        note_data_record_.AddHoldNote(
+            t, BeatToNoteRow(start_beat), BeatToNoteRow(end_beat), tn);
       }
     }
   }
@@ -2054,7 +2363,7 @@ void ScreenEdit::Update(float fDeltaTime) {
   //
   // check for end of playback/record
   //
-  if (m_EditState == STATE_RECORDING || m_EditState == STATE_PLAYING) {
+  if (edit_state_ == STATE_RECORDING || edit_state_ == STATE_PLAYING) {
     ArrowEffects::Update();
     /*
      * If any arrow is being held, continue for up to half a second after
@@ -2062,74 +2371,82 @@ void ScreenEdit::Update(float fDeltaTime) {
      * the end of the range.  We won't allow placing anything outside of the
      * range.
      */
-    bool bButtonIsBeingPressed = false;
+    bool button_is_being_pressed = false;
     for (int t = 0;
          t < GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-                 ->m_iColsPerPlayer;
+                 ->cols_per_player_;
          t++)  // for each track
     {
-      std::vector<GameInput> GameI;
+      std::vector<GameInput> game_i;
       GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-          ->StyleInputToGameInput(t, PLAYER_1, GameI);
-      if (INPUTMAPPER->IsBeingPressed(GameI)) {
-        bButtonIsBeingPressed = true;
+          ->StyleInputToGameInput(t, PLAYER_1, game_i);
+      if (INPUTMAPPER->IsBeingPressed(game_i)) {
+        button_is_being_pressed = true;
       }
     }
 
-    float fLastBeat = NoteRowToBeat(m_iStopPlayingAt);
-    if (bButtonIsBeingPressed && m_EditState == STATE_RECORDING) {
-      float fSeconds =
-          m_pSteps->GetTimingData()->GetElapsedTimeFromBeat(fLastBeat);
-      fLastBeat =
-          m_pSteps->GetTimingData()->GetBeatFromElapsedTime(fSeconds + 0.5f);
+    float last_beat = NoteRowToBeat(stop_playing_at_);
+    if (button_is_being_pressed && edit_state_ == STATE_RECORDING) {
+      float seconds =
+          steps_->GetTimingData()->GetElapsedTimeFromBeat(last_beat);
+      last_beat =
+          steps_->GetTimingData()->GetBeatFromElapsedTime(seconds + 0.5f);
     }
 
-    float fStopAtSeconds = m_pSteps->GetTimingData()->GetElapsedTimeFromBeat(
-                               NoteRowToBeat(m_iStopPlayingAt)) +
-                           1;
-    if (GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fMusicSeconds >
-        fStopAtSeconds) {
+    float stop_at_seconds = steps_->GetTimingData()->GetElapsedTimeFromBeat(
+                                NoteRowToBeat(stop_playing_at_)) +
+                            1;
+    if (GAMESTATE->player_state_[main_player_]->position_.music_seconds_ >
+        stop_at_seconds) {
       TransitionEditState((LOOP_ON_CHART_END ? STATE_PLAYING : STATE_EDITING));
     }
   }
 
   // LOG->Trace( "ScreenEdit::Update(%f)", fDeltaTime );
-  if (m_EditState == STATE_PLAYING) {
-    ScreenWithMenuElements::Update(fDeltaTime * fRate);
+  if (edit_state_ == STATE_PLAYING) {
+    ScreenWithMenuElements::Update(delta_time * rate);
   } else {
-    ScreenWithMenuElements::Update(fDeltaTime);
+    ScreenWithMenuElements::Update(delta_time);
   }
 
-  // Update trailing beat
-  float fDelta = GetBeat() - m_fTrailingBeat;
-  if (std::abs(fDelta) < 10) {
+  // Update trailing beat. Only speed up the catch-up once acceleration is
+  // more than halfway to its max, so ordinary scrolling keeps its normal
+  // ease instead of visibly crawling only after a heavy accelerated burst.
+  const float catch_up_multiplier =
+      scroll_acceleration_multiplier_ > (kMaxScrollAccelerationMultiplier / 2)
+          ? scroll_acceleration_multiplier_
+          : 1.0f;
+  float delta = GetBeat() - trailing_beat_;
+  if (std::abs(delta) < 10) {
     fapproach(
-        m_fTrailingBeat, GetBeat(),
-        fDeltaTime * 40 /
-            m_NoteFieldEdit.GetPlayerState()
-                ->m_PlayerOptions.GetCurrent()
-                .m_fScrollSpeed);
+        trailing_beat_, GetBeat(),
+        catch_up_multiplier * delta_time * 40 /
+            note_field_edit_.GetPlayerState()
+                ->player_options_.GetCurrent()
+                .scroll_speed_);
   } else {
-    fapproach(m_fTrailingBeat, GetBeat(), std::abs(fDelta) * fDeltaTime * 5);
+    fapproach(
+        trailing_beat_, GetBeat(),
+        catch_up_multiplier * std::abs(delta) * delta_time * 5);
   }
 
   PlayTicks();
 }
 
 static std::vector<int> FindAllAttacksAtTime(
-    const AttackArray& attacks, float fStartTime) {
+    const AttackArray& attacks, float start_time) {
   std::vector<int> ret;
   for (unsigned i = 0; i < attacks.size(); ++i) {
-    if (std::abs(attacks[i].fStartSecond - fStartTime) < 0.001f) {
+    if (std::abs(attacks[i].start_second_ - start_time) < 0.001f) {
       ret.push_back(i);
     }
   }
   return ret;
 }
 
-static int FindAttackAtTime(const AttackArray& attacks, float fStartTime) {
+static int FindAttackAtTime(const AttackArray& attacks, float start_time) {
   for (unsigned i = 0; i < attacks.size(); ++i) {
-    if (std::abs(attacks[i].fStartSecond - fStartTime) < 0.001f) {
+    if (std::abs(attacks[i].start_second_ - start_time) < 0.001f) {
       return i;
     }
   }
@@ -2145,8 +2462,6 @@ static LocalizedString SELECTION_BEAT("ScreenEdit", "Selection beat");
 static LocalizedString DIFFICULTY("ScreenEdit", "Difficulty");
 static LocalizedString ROUTINE_PLAYER("ScreenEdit", "Routine Player");
 static LocalizedString CHART_NAME("ScreenEdit", "Chart Name");
-static LocalizedString DESCRIPTION("ScreenEdit", "Description");
-static LocalizedString CHART_STYLE("ScreenEdit", "Chart Style");
 static LocalizedString STEP_AUTHOR("ScreenEdit", "Step Author");
 static LocalizedString MAIN_TITLE("ScreenEdit", "Main title");
 static LocalizedString SUBTITLE("ScreenEdit", "Subtitle");
@@ -2185,10 +2500,6 @@ static ThemeMetric<std::string> ROUTINE_PLAYER_FORMAT(
     "ScreenEdit", "RoutinePlayerFormat");
 static ThemeMetric<std::string> CHART_NAME_FORMAT(
     "ScreenEdit", "ChartNameFormat");
-static ThemeMetric<std::string> DESCRIPTION_FORMAT(
-    "ScreenEdit", "DescriptionFormat");
-static ThemeMetric<std::string> CHART_STYLE_FORMAT(
-    "ScreenEdit", "ChartStyleFormat");
 static ThemeMetric<std::string> STEP_AUTHOR_FORMAT(
     "ScreenEdit", "StepAuthorFormat");
 static ThemeMetric<std::string> MAIN_TITLE_FORMAT(
@@ -2241,32 +2552,32 @@ static ThemeMetric<std::string> PREVIEW_LENGTH_FORMAT(
 static ThemeMetric<std::string> RECORD_HOLD_TIME_FORMAT(
     "ScreenEdit", "RecordHoldTimeFormat");
 void ScreenEdit::UpdateTextInfo() {
-  if (m_pSteps == nullptr) {
+  if (steps_ == nullptr) {
     return;
   }
 
   // Don't update the text during playback or record.  It causes skips.
-  if (m_EditState != STATE_EDITING) {
+  if (edit_state_ != STATE_EDITING) {
     return;
   }
 
-  if (!m_bTextInfoNeedsUpdate) {
+  if (!text_info_needs_update_) {
     return;
   }
 
-  m_bTextInfoNeedsUpdate = false;
+  text_info_needs_update_ = false;
 
-  std::string sNoteType = ssprintf(
+  std::string note_type = ssprintf(
       NOTES.GetValue().c_str(),
-      NoteTypeToLocalizedString(m_SnapDisplay.GetNoteType()).c_str());
+      NoteTypeToLocalizedString(snap_display_.GetNoteType()).c_str());
 
-  std::string sText;
-  sText += ssprintf(
+  std::string text;
+  text += ssprintf(
       CURRENT_BEAT_FORMAT.GetValue().c_str(), CURRENT_BEAT.GetValue().c_str(),
       GetBeat());
   float second =
       GetAppropriateTiming().GetElapsedTimeFromBeatNoOffset(GetBeat());
-  sText += ssprintf(
+  text += ssprintf(
       CURRENT_SECOND_FORMAT.GetValue().c_str(),
       CURRENT_SECOND.GetValue().c_str(), second);
   switch (EDIT_MODE.GetValue()) {
@@ -2276,132 +2587,128 @@ void ScreenEdit::UpdateTextInfo() {
     case EditMode_CourseMods:
     case EditMode_Home:
     case EditMode_Full:
-      sText += ssprintf(
+      text += ssprintf(
           SNAP_TO_FORMAT.GetValue().c_str(), SNAP_TO.GetValue().c_str(),
-          sNoteType.c_str());
+          note_type.c_str());
       break;
   }
 
-  if (m_NoteFieldEdit.m_iBeginMarker != -1) {
-    sText += ssprintf(
+  if (note_field_edit_.begin_marker_ != -1) {
+    text += ssprintf(
         SELECTION_BEAT_BEGIN_FORMAT.GetValue().c_str(),
         SELECTION_BEAT.GetValue().c_str(),
-        NoteRowToBeat(m_NoteFieldEdit.m_iBeginMarker));
+        NoteRowToBeat(note_field_edit_.begin_marker_));
 
-    if (m_NoteFieldEdit.m_iEndMarker != -1) {
-      sText += ssprintf(
+    if (note_field_edit_.end_marker_ != -1) {
+      text += ssprintf(
           SELECTION_BEAT_END_FORMAT.GetValue().c_str(),
-          NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker));
+          NoteRowToBeat(note_field_edit_.end_marker_));
     } else {
-      sText += SELECTION_BEAT_UNFINISHED_FORMAT;
+      text += SELECTION_BEAT_UNFINISHED_FORMAT;
     }
   }
 
   if (EDIT_MODE.GetValue() == EditMode_Full) {
-    sText += ssprintf(
+    text += ssprintf(
         DIFFICULTY_FORMAT.GetValue().c_str(), DIFFICULTY.GetValue().c_str(),
-        DifficultyToString(m_pSteps->GetDifficulty()).c_str());
-    if (m_InputPlayerNumber != PLAYER_INVALID) {
-      sText += ssprintf(
+        DifficultyToString(steps_->GetDifficulty()).c_str());
+    if (input_player_number_ != PLAYER_INVALID) {
+      text += ssprintf(
           ROUTINE_PLAYER_FORMAT.GetValue().c_str(),
-          ROUTINE_PLAYER.GetValue().c_str(), m_InputPlayerNumber + 1);
+          ROUTINE_PLAYER.GetValue().c_str(), input_player_number_ + 1);
     }
-    // sText += ssprintf( DESCRIPTION_FORMAT.GetValue(),
-    // DESCRIPTION.GetValue().c_str(), m_pSteps->GetDescription().c_str() );
-    sText += ssprintf(
+    text += ssprintf(
         CHART_NAME_FORMAT.GetValue().c_str(), CHART_NAME.GetValue().c_str(),
-        m_pSteps->GetChartName().c_str());
-    sText += ssprintf(
+        steps_->GetChartName().c_str());
+    text += ssprintf(
         STEP_AUTHOR_FORMAT.GetValue().c_str(), STEP_AUTHOR.GetValue().c_str(),
-        m_pSteps->GetCredit().c_str());
-    // sText += ssprintf( CHART_STYLE_FORMAT.GetValue(),
-    // CHART_STYLE.GetValue().c_str(), m_pSteps->GetChartStyle().c_str() );
-    sText += ssprintf(
+        steps_->GetCredit().c_str());
+    text += ssprintf(
         MAIN_TITLE_FORMAT.GetValue().c_str(), MAIN_TITLE.GetValue().c_str(),
-        m_pSong->m_sMainTitle.c_str());
-    if (m_pSong->m_sSubTitle.size()) {
-      sText += ssprintf(
+        song_->main_title_.c_str());
+    if (song_->sub_title_.size()) {
+      text += ssprintf(
           SUBTITLE_FORMAT.GetValue().c_str(), SUBTITLE.GetValue().c_str(),
-          m_pSong->m_sSubTitle.c_str());
+          song_->sub_title_.c_str());
     }
-    sText += ssprintf(
+    text += ssprintf(
         SEGMENT_TYPE_FORMAT.GetValue().c_str(), SEGMENT_TYPE.GetValue().c_str(),
-        TimingSegmentTypeToString(currentCycleSegment).c_str());
-    const std::string tapnoteType = TapNoteTypeToString(m_selectedTap.type);
-    sText += ssprintf(
+        TimingSegmentTypeToString(current_cycle_segment_).c_str());
+    const std::string tapnote_type = TapNoteTypeToString(selected_tap_.type_);
+    text += ssprintf(
         TAP_NOTE_TYPE_FORMAT.GetValue().c_str(),
-        TAP_NOTE_TYPE.GetValue().c_str(), tapnoteType.c_str());
+        TAP_NOTE_TYPE.GetValue().c_str(), tapnote_type.c_str());
 
-    AttackArray& attacks =
-        (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                         : m_pSong->m_Attacks);
+    AttackArray attacks =
+        (GAMESTATE->is_using_step_timing_ ? steps_->GetAttacks()
+                                          : song_->attacks_);
     float beat = GetAppropriateTiming().GetElapsedTimeFromBeat(GetBeat());
-    sText += ssprintf(
+    text += ssprintf(
         "Attack here?: %s\n",
         FindAttackAtTime(attacks, beat) > -1 ? "YES" : "NO");
   }
 
-  GAMESTATE->SetProcessedTimingData(m_pSteps->GetTimingData());
+  GAMESTATE->SetProcessedTimingData(steps_->GetTimingData());
   const StepsTypeCategory& cat =
-      GAMEMAN->GetStepsTypeInfo(m_pSteps->m_StepsType).m_StepsTypeCategory;
+      GAMEMAN->GetStepsTypeInfo(steps_->steps_type_).steps_type_category_;
   if (cat == StepsTypeCategory_Couple || cat == StepsTypeCategory_Routine) {
-    std::pair<int, int> tmp = m_NoteDataEdit.GetNumTapNotesTwoPlayer();
-    sText += ssprintf(
+    std::pair<int, int> tmp = note_data_edit_.GetNumTapNotesTwoPlayer();
+    text += ssprintf(
         NUM_STEPS_FORMAT_TWO_PLAYER.GetValue().c_str(),
         TAP_STEPS.GetValue().c_str(), tmp.first, tmp.second);
-    tmp = m_NoteDataEdit.GetNumJumpsTwoPlayer();
-    sText += ssprintf(
+    tmp = note_data_edit_.GetNumJumpsTwoPlayer();
+    text += ssprintf(
         NUM_JUMPS_FORMAT_TWO_PLAYER.GetValue().c_str(),
         JUMPS.GetValue().c_str(), tmp.first, tmp.second);
-    tmp = m_NoteDataEdit.GetNumHandsTwoPlayer();
-    sText += ssprintf(
+    tmp = note_data_edit_.GetNumHandsTwoPlayer();
+    text += ssprintf(
         NUM_HANDS_FORMAT_TWO_PLAYER.GetValue().c_str(),
         HANDS.GetValue().c_str(), tmp.first, tmp.second);
-    tmp = m_NoteDataEdit.GetNumHoldNotesTwoPlayer();
-    sText += ssprintf(
+    tmp = note_data_edit_.GetNumHoldNotesTwoPlayer();
+    text += ssprintf(
         NUM_HOLDS_FORMAT_TWO_PLAYER.GetValue().c_str(),
         HOLDS.GetValue().c_str(), tmp.first, tmp.second);
-    tmp = m_NoteDataEdit.GetNumMinesTwoPlayer();
-    sText += ssprintf(
+    tmp = note_data_edit_.GetNumMinesTwoPlayer();
+    text += ssprintf(
         NUM_MINES_FORMAT_TWO_PLAYER.GetValue().c_str(),
         MINES.GetValue().c_str(), tmp.first, tmp.second);
-    tmp = m_NoteDataEdit.GetNumRollsTwoPlayer();
-    sText += ssprintf(
+    tmp = note_data_edit_.GetNumRollsTwoPlayer();
+    text += ssprintf(
         NUM_ROLLS_FORMAT_TWO_PLAYER.GetValue().c_str(),
         ROLLS.GetValue().c_str(), tmp.first, tmp.second);
-    tmp = m_NoteDataEdit.GetNumLiftsTwoPlayer();
-    sText += ssprintf(
+    tmp = note_data_edit_.GetNumLiftsTwoPlayer();
+    text += ssprintf(
         NUM_LIFTS_FORMAT_TWO_PLAYER.GetValue().c_str(),
         LIFTS.GetValue().c_str(), tmp.first, tmp.second);
-    tmp = m_NoteDataEdit.GetNumFakesTwoPlayer();
-    sText += ssprintf(
+    tmp = note_data_edit_.GetNumFakesTwoPlayer();
+    text += ssprintf(
         NUM_FAKES_FORMAT_TWO_PLAYER.GetValue().c_str(),
         FAKES.GetValue().c_str(), tmp.first, tmp.second);
   } else {
-    sText += ssprintf(
+    text += ssprintf(
         NUM_STEPS_FORMAT.GetValue().c_str(), TAP_STEPS.GetValue().c_str(),
-        m_NoteDataEdit.GetNumTapNotes());
-    sText += ssprintf(
+        note_data_edit_.GetNumTapNotes());
+    text += ssprintf(
         NUM_JUMPS_FORMAT.GetValue().c_str(), JUMPS.GetValue().c_str(),
-        m_NoteDataEdit.GetNumJumps());
-    sText += ssprintf(
+        note_data_edit_.GetNumJumps());
+    text += ssprintf(
         NUM_HANDS_FORMAT.GetValue().c_str(), HANDS.GetValue().c_str(),
-        m_NoteDataEdit.GetNumHands());
-    sText += ssprintf(
+        note_data_edit_.GetNumHands());
+    text += ssprintf(
         NUM_HOLDS_FORMAT.GetValue().c_str(), HOLDS.GetValue().c_str(),
-        m_NoteDataEdit.GetNumHoldNotes());
-    sText += ssprintf(
+        note_data_edit_.GetNumHoldNotes());
+    text += ssprintf(
         NUM_MINES_FORMAT.GetValue().c_str(), MINES.GetValue().c_str(),
-        m_NoteDataEdit.GetNumMines());
-    sText += ssprintf(
+        note_data_edit_.GetNumMines());
+    text += ssprintf(
         NUM_ROLLS_FORMAT.GetValue().c_str(), ROLLS.GetValue().c_str(),
-        m_NoteDataEdit.GetNumRolls());
-    sText += ssprintf(
+        note_data_edit_.GetNumRolls());
+    text += ssprintf(
         NUM_LIFTS_FORMAT.GetValue().c_str(), LIFTS.GetValue().c_str(),
-        m_NoteDataEdit.GetNumLifts());
-    sText += ssprintf(
+        note_data_edit_.GetNumLifts());
+    text += ssprintf(
         NUM_FAKES_FORMAT.GetValue().c_str(), FAKES.GetValue().c_str(),
-        m_NoteDataEdit.GetNumFakes());
+        note_data_edit_.GetNumFakes());
   }
   switch (EDIT_MODE.GetValue()) {
     DEFAULT_FAIL(EDIT_MODE.GetValue());
@@ -2410,79 +2717,191 @@ void ScreenEdit::UpdateTextInfo() {
     case EditMode_Home:
       break;
     case EditMode_Full:
-      sText += ssprintf(
+      text += ssprintf(
           TIMING_MODE_FORMAT.GetValue().c_str(), TIMING_MODE.GetValue().c_str(),
-          (GAMESTATE->m_bIsUsingStepTiming ? STEP_TIMING.GetValue().c_str()
-                                           : SONG_TIMING.GetValue().c_str()));
-      sText += ssprintf(
+          (GAMESTATE->is_using_step_timing_ ? STEP_TIMING.GetValue().c_str()
+                                            : SONG_TIMING.GetValue().c_str()));
+      text += ssprintf(
           BEAT_0_OFFSET_FORMAT.GetValue().c_str(),
           BEAT_0_OFFSET.GetValue().c_str(),
-          GetAppropriateTiming().m_fBeat0OffsetInSeconds);
-      sText += ssprintf(
+          GetAppropriateTiming().beat0_offset_in_seconds_);
+      text += ssprintf(
           PREVIEW_START_FORMAT.GetValue().c_str(),
-          PREVIEW_START.GetValue().c_str(),
-          m_pSong->m_fMusicSampleStartSeconds);
-      sText += ssprintf(
+          PREVIEW_START.GetValue().c_str(), song_->music_sample_start_seconds_);
+      text += ssprintf(
           PREVIEW_LENGTH_FORMAT.GetValue().c_str(),
           PREVIEW_LENGTH.GetValue().c_str(),
-          m_pSong->m_fMusicSampleLengthSeconds);
+          song_->music_sample_length_seconds_);
       if (record_hold_seconds < record_hold_default - .001f ||
           record_hold_seconds > record_hold_default + .001f) {
-        sText += ssprintf(
+        text += ssprintf(
             RECORD_HOLD_TIME_FORMAT.GetValue().c_str(),
             RECORD_HOLD_TIME.GetValue().c_str(), record_hold_seconds);
       }
       break;
   }
 
-  m_textInfo.SetText(sText);
+  text_info_.SetText(text);
 
   GAMESTATE->SetProcessedTimingData(nullptr);
 }
 
 void ScreenEdit::DrawPrimitives() {
-  if (m_pSoundMusic->IsPlaying()) {
+  if (sound_music_->IsPlaying()) {
     ScreenWithMenuElements::DrawPrimitives();
     return;
   }
 
   // HACK:  Draw using the trailing beat
-  PlayerState* pPlayerState =
-      const_cast<PlayerState*>(m_NoteFieldEdit.GetPlayerState());
+  PlayerState* player_state =
+      const_cast<PlayerState*>(note_field_edit_.GetPlayerState());
 
-  float fPlayerSongBeat =
-      pPlayerState->m_Position.m_fSongBeat;  // save song beat
-  float fPlayerSongBeatNoOffset = pPlayerState->m_Position.m_fSongBeatNoOffset;
-  float fPlayerSongBeatVisible = pPlayerState->m_Position.m_fSongBeatVisible;
+  float player_song_beat =
+      player_state->position_.song_beat_;  // save song beat
+  float player_song_beat_no_offset =
+      player_state->position_.song_beat_no_offset_;
+  float player_song_beat_visible = player_state->position_.song_beat_visible_;
 
-  float fGameSongBeat = GAMESTATE->m_Position.m_fSongBeat;  // save song beat
-  float fGameSongBeatNoOffset = GAMESTATE->m_Position.m_fSongBeatNoOffset;
-  float fGameSongBeatVisible = GAMESTATE->m_Position.m_fSongBeatVisible;
+  float game_song_beat = GAMESTATE->position_.song_beat_;  // save song beat
+  float game_song_beat_no_offset = GAMESTATE->position_.song_beat_no_offset_;
+  float game_song_beat_visible = GAMESTATE->position_.song_beat_visible_;
 
-  pPlayerState->m_Position.m_fSongBeat =
-      m_fTrailingBeat;  // put trailing beat in effect
-  pPlayerState->m_Position.m_fSongBeatNoOffset =
-      m_fTrailingBeat;  // put trailing beat in effect
-  pPlayerState->m_Position.m_fSongBeatVisible =
-      m_fTrailingBeat;  // put trailing beat in effect
+  player_state->position_.song_beat_ =
+      trailing_beat_;  // put trailing beat in effect
+  player_state->position_.song_beat_no_offset_ =
+      trailing_beat_;  // put trailing beat in effect
+  player_state->position_.song_beat_visible_ =
+      trailing_beat_;  // put trailing beat in effect
 
-  GAMESTATE->m_Position.m_fSongBeat =
-      m_fTrailingBeat;  // put trailing beat in effect
-  GAMESTATE->m_Position.m_fSongBeatNoOffset =
-      m_fTrailingBeat;  // put trailing beat in effect
-  GAMESTATE->m_Position.m_fSongBeatVisible =
-      m_fTrailingBeat;  // put trailing beat in effect
+  GAMESTATE->position_.song_beat_ =
+      trailing_beat_;  // put trailing beat in effect
+  GAMESTATE->position_.song_beat_no_offset_ =
+      trailing_beat_;  // put trailing beat in effect
+  GAMESTATE->position_.song_beat_visible_ =
+      trailing_beat_;  // put trailing beat in effect
 
   ScreenWithMenuElements::DrawPrimitives();
 
-  pPlayerState->m_Position.m_fSongBeat =
-      fPlayerSongBeat;  // restore real song beat
-  pPlayerState->m_Position.m_fSongBeatNoOffset = fPlayerSongBeatNoOffset;
-  pPlayerState->m_Position.m_fSongBeatVisible = fPlayerSongBeatVisible;
+  player_state->position_.song_beat_ =
+      player_song_beat;  // restore real song beat
+  player_state->position_.song_beat_no_offset_ = player_song_beat_no_offset;
+  player_state->position_.song_beat_visible_ = player_song_beat_visible;
 
-  GAMESTATE->m_Position.m_fSongBeat = fGameSongBeat;  // restore real song beat
-  GAMESTATE->m_Position.m_fSongBeatNoOffset = fGameSongBeatNoOffset;
-  GAMESTATE->m_Position.m_fSongBeatVisible = fGameSongBeatVisible;
+  GAMESTATE->position_.song_beat_ = game_song_beat;  // restore real song beat
+  GAMESTATE->position_.song_beat_no_offset_ = game_song_beat_no_offset;
+  GAMESTATE->position_.song_beat_visible_ = game_song_beat_visible;
+
+  if (mouse_dragging_) {
+    rect_mouse_selection_.StretchTo(RectF(
+        std::min(mouse_drag_start_x_, mouse_drag_current_x_),
+        std::min(mouse_drag_start_y_, mouse_drag_current_y_),
+        std::max(mouse_drag_start_x_, mouse_drag_current_x_),
+        std::max(mouse_drag_start_y_, mouse_drag_current_y_)));
+    rect_mouse_selection_.SetDiffuse(RageColor(0.6f, 0.8f, 1.0f, 0.25f));
+    rect_mouse_selection_.Draw();
+  }
+}
+
+static bool IsShiftHeld() {
+  return INPUTFILTER->IsBeingPressed(
+             DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT)) ||
+         INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT));
+}
+
+void ScreenEdit::FinishMouseDragSelection() {
+  /*
+   * Treat a tiny movement as a click rather than a drag.
+   */
+  if (std::abs(mouse_drag_current_y_ - mouse_drag_start_y_) < 4.0f) {
+    note_field_edit_.begin_marker_ = -1;
+    note_field_edit_.end_marker_ = -1;
+    return;
+  }
+
+  /*
+   * Convert the top and bottom of the physical selection rectangle into
+   * the beats actually visible underneath those screen positions.
+   *
+   * MouseYToBeat() uses m_fTrailingBeat, so this follows scrolling and
+   * corresponds to the arrows the user currently sees.
+   */
+  float start_beat =
+      MouseYToBeat(std::min(mouse_drag_start_y_, mouse_drag_current_y_));
+
+  float end_beat =
+      MouseYToBeat(std::max(mouse_drag_start_y_, mouse_drag_current_y_));
+
+  /*
+   * Reverse scroll or other display conditions can cause the visual
+   * direction and beat direction to disagree, so normalize them.
+   */
+  if (start_beat > end_beat) {
+    std::swap(start_beat, end_beat);
+  }
+
+  int start_row = std::max(0, BeatToNoteRow(start_beat));
+
+  int end_row = std::max(0, BeatToNoteRow(end_beat));
+
+  if (IsShiftHeld()) {
+    /*
+     * Shift + drag:
+     *
+     * Snap the bounds to the player's currently selected editor quant.
+     *
+     * For example, if the editor is currently on 16ths, both ends of the
+     * selected area will land on 16th-note boundaries.
+     */
+    const float snap = NoteTypeToBeat(snap_display_.GetNoteType());
+
+    start_row = std::max(0, BeatToNoteRow(Quantize(start_beat, snap)));
+
+    end_row = std::max(0, BeatToNoteRow(Quantize(end_beat, snap)));
+  } else {
+    /*
+     * Normal drag:
+     *
+     * The raw rectangle may start/end between arrows.  Tighten the
+     * selection so its bounds become the first and last actual arrows
+     * covered by the rectangle.
+     */
+    int first_note = start_row - 1;
+    int last_note = end_row + 1;
+
+    const bool has_first =
+        note_data_edit_.GetNextTapNoteRowForAllTracks(first_note) &&
+        first_note <= end_row;
+
+    const bool has_last =
+        note_data_edit_.GetPrevTapNoteRowForAllTracks(last_note) &&
+        last_note >= start_row;
+
+    if (has_first && has_last && first_note <= last_note) {
+      start_row = first_note;
+      end_row = last_note;
+    } else {
+      /*
+       * There were no valid arrows inside the dragged rectangle.
+       */
+      note_field_edit_.begin_marker_ = -1;
+      note_field_edit_.end_marker_ = -1;
+      return;
+    }
+  }
+
+  /*
+   * ScreenEdit expects an actual region with separate begin/end markers.
+   */
+  if (start_row >= end_row) {
+    note_field_edit_.begin_marker_ = -1;
+    note_field_edit_.end_marker_ = -1;
+    return;
+  }
+
+  note_field_edit_.begin_marker_ = start_row;
+  note_field_edit_.end_marker_ = end_row;
+
+  sound_marker_.Play(true);
 }
 
 bool ScreenEdit::Input(const InputEventPlus& input) {
@@ -2494,48 +2913,138 @@ bool ScreenEdit::Input(const InputEventPlus& input) {
     return false;
   }
 
-  if (m_In.IsTransitioning() || m_Out.IsTransitioning()) {
+  if (in_.IsTransitioning() || out_.IsTransitioning()) {
     return false;
   }
 
-  EditButton EditB = DeviceToEdit(input.DeviceI);
-  if (EditB == EditButton_Invalid) {
-    EditB = MenuButtonToEditButton(input.MenuI);
+  if (edit_state_ == STATE_EDITING &&
+      input.device_i_ == DeviceInput(DEVICE_MOUSE, MOUSE_LEFT)) {
+    if (input.type_ == IET_FIRST_PRESS) {
+      mouse_dragging_ = true;
+      mouse_drag_start_x_ = mouse_drag_current_x_ = GetMouseScreenX();
+      mouse_drag_start_y_ = mouse_drag_current_y_ = GetMouseScreenY();
+      return true;
+    }
+    if (input.type_ == IET_RELEASE && mouse_dragging_) {
+      mouse_dragging_ = false;
+      FinishMouseDragSelection();
+      return true;
+    }
   }
 
-  if (EditB == EDIT_BUTTON_REMOVE_NOTE) {
+  EditButton edit_b = DeviceToEdit(input.device_i_);
+  if (edit_b == EditButton_Invalid) {
+    edit_b = MenuButtonToEditButton(input.menu_i_);
+  }
+
+  // Allow mouse wheel chart navigation in edit mode by mapping to existing
+  // scroll actions.
+  if (edit_b == EditButton_Invalid && edit_state_ == STATE_EDITING) {
+    const bool ctrl_held =
+        INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL)) ||
+        INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL));
+    const bool shift_held =
+        INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT)) ||
+        INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT));
+    const bool wheel_up =
+        input.device_i_ == DeviceInput(DEVICE_MOUSE, MOUSE_WHEELUP);
+    const bool wheel_down =
+        input.device_i_ == DeviceInput(DEVICE_MOUSE, MOUSE_WHEELDOWN);
+
+    if ((wheel_up || wheel_down) && input.type_ != IET_RELEASE) {
+      // Track consecutive wheel scrolls so rapid wheeling ramps up faster
+      // than the key-repeat rate of holding a key down.
+      if (last_wheel_scroll_time_.Ago() > kScrollAccelerationResetTime) {
+        consecutive_wheel_scrolls_ = 0;
+        scroll_acceleration_multiplier_ = 1.0f;
+      }
+      consecutive_wheel_scrolls_++;
+      const float acceleration_rate = SCROLL_WHEEL_ACCELERATION_RATE.GetValue();
+      scroll_acceleration_multiplier_ =
+          1.0f + (static_cast<float>(consecutive_wheel_scrolls_ - 1) *
+                  acceleration_rate);
+      // Cap so a long scroll burst can't fling the cursor across the chart.
+      scroll_acceleration_multiplier_ = std::min(
+          scroll_acceleration_multiplier_, kMaxScrollAccelerationMultiplier);
+      last_wheel_scroll_time_.Touch();
+
+      if (ctrl_held) {
+        // CTRL+wheel mirrors CTRL+Up/Down (scroll-speed presets), but jumps
+        // multiple presets per tick as the wheel accelerates, since it's much
+        // slower to get through the presets via key-repeat alone.
+        PlayerState* player_state =
+            const_cast<PlayerState*>(note_field_edit_.GetPlayerState());
+        float scroll_speed =
+            player_state->player_options_.GetSong().scroll_speed_;
+
+        int speed = 0;
+        for (size_t i = 0; i < scroll_speed_presets_.size(); ++i) {
+          if (scroll_speed_presets_[i] == scroll_speed) {
+            speed = static_cast<int>(i);
+            break;
+          }
+        }
+
+        const int base_direction = wheel_up ? +1 : -1;
+        const int direction =
+            INVERT_SCROLL_BUTTONS ? -base_direction : base_direction;
+        const int steps = std::max(
+            1, static_cast<int>(std::lround(scroll_acceleration_multiplier_)));
+        speed = std::clamp(
+            speed + direction * steps, 0,
+            (int)scroll_speed_presets_.size() - 1);
+
+        if (scroll_speed_presets_[speed] != scroll_speed) {
+          sound_marker_.Play(true);
+          scroll_speed = scroll_speed_presets_[speed];
+        }
+
+        PO_GROUP_ASSIGN(
+            player_state->player_options_, ModsLevel_Song, scroll_speed_,
+            scroll_speed);
+        return true;
+      }
+
+      edit_b = wheel_up ? (shift_held ? EDIT_BUTTON_SCROLL_UP_PAGE
+                                      : EDIT_BUTTON_SCROLL_UP_LINE)
+                        : (shift_held ? EDIT_BUTTON_SCROLL_DOWN_PAGE
+                                      : EDIT_BUTTON_SCROLL_DOWN_LINE);
+    }
+  }
+
+  if (edit_b == EDIT_BUTTON_REMOVE_NOTE) {
     /* Ugly: we need to know when the button was pressed or released, so we
      * can clamp operations to that time.  Should InputFilter keep track of
      * last release, too? */
-    m_bRemoveNoteButtonDown = (input.type != IET_RELEASE);
-    m_RemoveNoteButtonLastChanged.Touch();
+    remove_note_button_down_ = (input.type_ != IET_RELEASE);
+    remove_note_button_last_changed_.Touch();
   }
 
-  switch (m_EditState) {
-    DEFAULT_FAIL(m_EditState);
+  switch (edit_state_) {
+    DEFAULT_FAIL(edit_state_);
     case STATE_EDITING:
-      m_bTextInfoNeedsUpdate = true;
-      return InputEdit(input, EditB);
+      text_info_needs_update_ = true;
+      return InputEdit(input, edit_b);
     case STATE_RECORDING:
-      return InputRecord(input, EditB);
+      return InputRecord(input, edit_b);
     case STATE_RECORDING_PAUSED:
-      return InputRecordPaused(input, EditB);
+      return InputRecordPaused(input, edit_b);
     case STATE_PLAYING:
-      return InputPlay(input, EditB);
+      return InputPlay(input, edit_b);
   }
 }
 
-static void ShiftToRightSide(int& iCol, int iNumTracks) {
+static void ShiftToRightSide(int& col, int num_tracks) {
   switch (GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-              ->m_StyleType) {
+              ->style_type_) {
     DEFAULT_FAIL(GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-                     ->m_StyleType);
+                     ->style_type_);
     case StyleType_OnePlayerOneSide:
       break;
     case StyleType_TwoPlayersTwoSides:
     case StyleType_OnePlayerTwoSides:
     case StyleType_TwoPlayersSharedSides:
-      iCol += iNumTracks / 2;
+      col += num_tracks / 2;
       break;
   }
 }
@@ -2547,24 +3056,22 @@ static LocalizedString ALTER_MENU_NO_SELECTION(
 static LocalizedString SWITCHED_TO("ScreenEdit", "Switched to");
 static LocalizedString NO_BACKGROUNDS_AVAILABLE(
     "ScreenEdit", "No backgrounds available");
-static ThemeMetric<bool> INVERT_SCROLL_BUTTONS(
-    "ScreenEdit", "InvertScrollSpeedButtons");
 
-bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
-  if (input.type == IET_RELEASE) {
-    if (EditPressed(EDIT_BUTTON_SCROLL_SELECT, input.DeviceI)) {
-      m_iShiftAnchor = -1;
+bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton edit_b) {
+  if (input.type_ == IET_RELEASE) {
+    if (EditPressed(EDIT_BUTTON_SCROLL_SELECT, input.device_i_)) {
+      shift_anchor_ = -1;
     }
     // XXX Key releases usually don't count as "handled," but what
     // does it mean in this case?
     return false;
   }
-  const TimingData& sTiming = GetAppropriateTiming();
-  float playerBeat = GetAppropriatePosition().m_fSongBeat;
-  int beatsPerMeasure =
-      sTiming.GetTimeSignatureSegmentAtBeat(playerBeat)->GetNum();
+  const TimingData& s_timing = GetAppropriateTiming();
+  float player_beat = GetAppropriatePosition().song_beat_;
+  int beats_per_measure =
+      s_timing.GetTimeSignatureSegmentAtBeat(player_beat)->GetNum();
 
-  switch (EditB) {
+  switch (edit_b) {
     case EDIT_BUTTON_COLUMN_0:
     case EDIT_BUTTON_COLUMN_1:
     case EDIT_BUTTON_COLUMN_2:
@@ -2575,141 +3082,140 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
     case EDIT_BUTTON_COLUMN_7:
     case EDIT_BUTTON_COLUMN_8:
     case EDIT_BUTTON_COLUMN_9: {
-      if (input.type != IET_FIRST_PRESS) {
+      if (input.type_ != IET_FIRST_PRESS) {
         return false;  // We only care about first presses
       }
 
-      int iCol = EditB - EDIT_BUTTON_COLUMN_0;
+      int col = edit_b - EDIT_BUTTON_COLUMN_0;
 
       // Alt + number = input to right half
       if (EditIsBeingPressed(EDIT_BUTTON_RIGHT_SIDE)) {
-        ShiftToRightSide(iCol, m_NoteDataEdit.GetNumTracks());
+        ShiftToRightSide(col, note_data_edit_.GetNumTracks());
       }
 
-      if (iCol >= m_NoteDataEdit.GetNumTracks()) {
+      if (col >= note_data_edit_.GetNumTracks()) {
         return false;  // this button is not in the range of columns for this
                        // Style
       }
 
-      const float fSongBeat = GetBeat();
-      const int iSongIndex = BeatToNoteRow(fSongBeat);
+      const float song_beat = GetBeat();
+      const int song_index = BeatToNoteRow(song_beat);
 
       // check for to see if the user intended to remove a HoldNote
-      int iHeadRow;
-      if (m_NoteDataEdit.IsHoldNoteAtRow(iCol, iSongIndex, &iHeadRow)) {
-        m_soundRemoveNote.Play(true);
+      int head_row;
+      if (note_data_edit_.IsHoldNoteAtRow(col, song_index, &head_row)) {
+        sound_remove_note_.Play(true);
         SetDirty(true);
-        SaveUndo();
-        m_NoteDataEdit.SetTapNote(iCol, iHeadRow, TAP_EMPTY);
+        SaveUndo("Remove Hold");
+        note_data_edit_.SetTapNote(col, head_row, TAP_EMPTY);
         // Don't CheckNumberOfNotesAndUndo.  We don't want to revert any change
         // that removes notes.
       } else if (
-          m_NoteDataEdit.GetTapNote(iCol, iSongIndex).type !=
+          note_data_edit_.GetTapNote(col, song_index).type_ !=
           TapNoteType_Empty) {
-        m_soundRemoveNote.Play(true);
+        sound_remove_note_.Play(true);
         SetDirty(true);
-        SaveUndo();
-        m_NoteDataEdit.SetTapNote(iCol, iSongIndex, TAP_EMPTY);
+        SaveUndo("Remove Note");
+        note_data_edit_.SetTapNote(col, song_index, TAP_EMPTY);
         // Don't CheckNumberOfNotesAndUndo.  We don't want to revert any change
         // that removes notes.
       } else if (EditIsBeingPressed(EDIT_BUTTON_LAY_TAP_ATTACK)) {
-        g_iLastInsertTapAttackTrack = iCol;
+        g_iLastInsertTapAttackTrack = col;
         EditMiniMenu(&g_InsertTapAttack, SM_BackFromInsertTapAttack);
       } else {
-        m_soundAddNote.Play(true);
+        sound_add_note_.Play(true);
         SetDirty(true);
-        SaveUndo();
-        TapNote tn = m_selectedTap;
-        tn.pn = m_InputPlayerNumber;
-        m_NoteDataEdit.SetTapNote(iCol, iSongIndex, tn);
+        SaveUndo("Place Note");
+        TapNote tn = selected_tap_;
+        tn.pn_ = input_player_number_;
+        note_data_edit_.SetTapNote(col, song_index, tn);
         CheckNumberOfNotesAndUndo();
       }
     }
       return true;
 
     case EDIT_BUTTON_CYCLE_TAP_LEFT: {
-      switch (m_selectedTap.type) {
+      switch (selected_tap_.type_) {
         case TapNoteType_Tap:
-          m_selectedTap = TAP_ORIGINAL_FAKE;
+          selected_tap_ = TAP_ORIGINAL_FAKE;
           break;
         case TapNoteType_Mine:
-          m_selectedTap = TAP_ORIGINAL_TAP;
+          selected_tap_ = TAP_ORIGINAL_TAP;
           break;
         case TapNoteType_Lift:
-          m_selectedTap = TAP_ORIGINAL_MINE;
+          selected_tap_ = TAP_ORIGINAL_MINE;
           break;
         case TapNoteType_Fake:
-          m_selectedTap = TAP_ORIGINAL_LIFT;
+          selected_tap_ = TAP_ORIGINAL_LIFT;
           break;
-          DEFAULT_FAIL(m_selectedTap.type);
+          DEFAULT_FAIL(selected_tap_.type_);
       }
       return true;
     }
     case EDIT_BUTTON_CYCLE_TAP_RIGHT: {
-      switch (m_selectedTap.type) {
+      switch (selected_tap_.type_) {
         case TapNoteType_Tap:
-          m_selectedTap = TAP_ORIGINAL_MINE;
+          selected_tap_ = TAP_ORIGINAL_MINE;
           break;
         case TapNoteType_Mine:
-          m_selectedTap = TAP_ORIGINAL_LIFT;
+          selected_tap_ = TAP_ORIGINAL_LIFT;
           break;
         case TapNoteType_Lift:
-          m_selectedTap = TAP_ORIGINAL_FAKE;
+          selected_tap_ = TAP_ORIGINAL_FAKE;
           break;
         case TapNoteType_Fake:
-          m_selectedTap = TAP_ORIGINAL_TAP;
+          selected_tap_ = TAP_ORIGINAL_TAP;
           break;
-          DEFAULT_FAIL(m_selectedTap.type);
+          DEFAULT_FAIL(selected_tap_.type_);
       }
       return true;
     }
     case EDIT_BUTTON_CYCLE_SEGMENT_LEFT: {
-      int tmp = enum_add2(this->currentCycleSegment, -1);
+      int tmp = enum_add2(this->current_cycle_segment_, -1);
       wrap(*ConvertValue<int>(&tmp), NUM_TimingSegmentType);
-      currentCycleSegment = (TimingSegmentType)tmp;
+      current_cycle_segment_ = (TimingSegmentType)tmp;
       return true;
     }
     case EDIT_BUTTON_CYCLE_SEGMENT_RIGHT: {
-      int tmp = enum_add2(this->currentCycleSegment, +1);
+      int tmp = enum_add2(this->current_cycle_segment_, +1);
       wrap(*ConvertValue<int>(&tmp), NUM_TimingSegmentType);
-      currentCycleSegment = (TimingSegmentType)tmp;
+      current_cycle_segment_ = (TimingSegmentType)tmp;
       return true;
     }
     case EDIT_BUTTON_SCROLL_SPEED_UP:
     case EDIT_BUTTON_SCROLL_SPEED_DOWN: {
-      PlayerState* pPlayerState =
-          const_cast<PlayerState*>(m_NoteFieldEdit.GetPlayerState());
-      float fScrollSpeed =
-          pPlayerState->m_PlayerOptions.GetSong().m_fScrollSpeed;
+      PlayerState* player_state =
+          const_cast<PlayerState*>(note_field_edit_.GetPlayerState());
+      float scroll_speed =
+          player_state->player_options_.GetSong().scroll_speed_;
 
-      const float fSpeeds[] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
-      int iSpeed = 0;
-      for (unsigned i = 0; i < ARRAYLEN(fSpeeds); ++i) {
-        if (fSpeeds[i] == fScrollSpeed) {
-          iSpeed = i;
+      int speed = 0;
+      for (size_t i = 0; i < scroll_speed_presets_.size(); ++i) {
+        if (scroll_speed_presets_[i] == scroll_speed) {
+          speed = static_cast<int>(i);
           break;
         }
       }
 
-      switch (EditB) {
-        DEFAULT_FAIL(EditB);
+      switch (edit_b) {
+        DEFAULT_FAIL(edit_b);
         case EDIT_BUTTON_SCROLL_SPEED_DOWN:
-          INVERT_SCROLL_BUTTONS ? ++iSpeed : --iSpeed;
+          INVERT_SCROLL_BUTTONS ? ++speed : --speed;
           break;
         case EDIT_BUTTON_SCROLL_SPEED_UP:
-          INVERT_SCROLL_BUTTONS ? --iSpeed : ++iSpeed;
+          INVERT_SCROLL_BUTTONS ? --speed : ++speed;
           break;
       }
-      iSpeed = std::clamp(iSpeed, 0, (int)ARRAYLEN(fSpeeds) - 1);
+      speed = std::clamp(speed, 0, (int)scroll_speed_presets_.size() - 1);
 
-      if (fSpeeds[iSpeed] != fScrollSpeed) {
-        m_soundMarker.Play(true);
-        fScrollSpeed = fSpeeds[iSpeed];
+      if (scroll_speed_presets_[speed] != scroll_speed) {
+        sound_marker_.Play(true);
+        scroll_speed = scroll_speed_presets_[speed];
       }
 
       PO_GROUP_ASSIGN(
-          pPlayerState->m_PlayerOptions, ModsLevel_Song, m_fScrollSpeed,
-          fScrollSpeed);
+          player_state->player_options_, ModsLevel_Song, scroll_speed_,
+          scroll_speed);
     }
 
       return true;
@@ -2717,7 +3223,7 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       ScrollTo(0);
       return true;
     case EDIT_BUTTON_SCROLL_END:
-      ScrollTo(m_NoteDataEdit.GetLastBeat());
+      ScrollTo(note_data_edit_.GetLastBeat());
       return true;
     case EDIT_BUTTON_SCROLL_UP_LINE:
     case EDIT_BUTTON_SCROLL_UP_PAGE:
@@ -2725,140 +3231,151 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
     case EDIT_BUTTON_SCROLL_DOWN_LINE:
     case EDIT_BUTTON_SCROLL_DOWN_PAGE:
     case EDIT_BUTTON_SCROLL_DOWN_TS: {
-      float fBeatsToMove = 0.f;
-      switch (EditB) {
-        DEFAULT_FAIL(EditB);
+      float beats_to_move = 0.f;
+      switch (edit_b) {
+        DEFAULT_FAIL(edit_b);
         case EDIT_BUTTON_SCROLL_UP_LINE:
         case EDIT_BUTTON_SCROLL_DOWN_LINE:
-          fBeatsToMove = NoteTypeToBeat(m_SnapDisplay.GetNoteType());
-          if (EditB == EDIT_BUTTON_SCROLL_UP_LINE) {
-            fBeatsToMove *= -1;
+          beats_to_move = NoteTypeToBeat(snap_display_.GetNoteType());
+          if (edit_b == EDIT_BUTTON_SCROLL_UP_LINE) {
+            beats_to_move *= -1;
           }
           break;
         case EDIT_BUTTON_SCROLL_UP_PAGE:
         case EDIT_BUTTON_SCROLL_DOWN_PAGE:
-          fBeatsToMove = 4;
-          if (EditB == EDIT_BUTTON_SCROLL_UP_PAGE) {
-            fBeatsToMove *= -1;
+          beats_to_move = 4;
+          if (edit_b == EDIT_BUTTON_SCROLL_UP_PAGE) {
+            beats_to_move *= -1;
           }
           break;
         case EDIT_BUTTON_SCROLL_UP_TS:
         case EDIT_BUTTON_SCROLL_DOWN_TS:
-          fBeatsToMove = beatsPerMeasure;
-          if (EditB == EDIT_BUTTON_SCROLL_UP_TS) {
-            fBeatsToMove *= -1;
+          beats_to_move = beats_per_measure;
+          if (edit_b == EDIT_BUTTON_SCROLL_UP_TS) {
+            beats_to_move *= -1;
           }
           break;
       }
 
-      if (m_PlayerStateEdit.m_PlayerOptions.GetSong()
-              .m_fScrolls[PlayerOptions::SCROLL_REVERSE] > 0.5) {
-        fBeatsToMove *= -1;
+      // Apply scroll acceleration multiplier for LINE scrolls (mouse wheel)
+      if ((edit_b == EDIT_BUTTON_SCROLL_UP_LINE ||
+           edit_b == EDIT_BUTTON_SCROLL_DOWN_LINE) &&
+          input.device_i_.device_ == DEVICE_MOUSE &&
+          (input.device_i_.button_ == MOUSE_WHEELUP ||
+           input.device_i_.button_ == MOUSE_WHEELDOWN) &&
+          scroll_acceleration_multiplier_ > 1.0f) {
+        beats_to_move *= scroll_acceleration_multiplier_;
       }
 
-      float fDestinationBeat = GetBeat() + fBeatsToMove;
-      fDestinationBeat = Quantize(
-          fDestinationBeat, NoteTypeToBeat(m_SnapDisplay.GetNoteType()));
+      if (player_state_edit_.player_options_.GetSong()
+              .scrolls_[PlayerOptions::SCROLL_REVERSE] > 0.5) {
+        beats_to_move *= -1;
+      }
 
-      ScrollTo(fDestinationBeat);
+      float destination_beat = GetBeat() + beats_to_move;
+      destination_beat = Quantize(
+          destination_beat, NoteTypeToBeat(snap_display_.GetNoteType()));
+
+      ScrollTo(destination_beat);
     }
       return true;
     case EDIT_BUTTON_SCROLL_NEXT_MEASURE: {
-      float fDestinationBeat = GetBeat() + beatsPerMeasure;
-      fDestinationBeat = ftruncf(fDestinationBeat, (float)beatsPerMeasure);
-      ScrollTo(fDestinationBeat);
+      float destination_beat = GetBeat() + beats_per_measure;
+      destination_beat = ftruncf(destination_beat, (float)beats_per_measure);
+      ScrollTo(destination_beat);
       return true;
     }
     case EDIT_BUTTON_SCROLL_PREV_MEASURE: {
-      float fDestinationBeat = QuantizeUp(GetBeat(), (float)beatsPerMeasure);
-      fDestinationBeat -= (float)beatsPerMeasure;
-      ScrollTo(fDestinationBeat);
+      float destination_beat = QuantizeUp(GetBeat(), (float)beats_per_measure);
+      destination_beat -= (float)beats_per_measure;
+      ScrollTo(destination_beat);
       return true;
     }
     case EDIT_BUTTON_SCROLL_NEXT: {
-      int iRow = BeatToNoteRow(GetBeat());
-      NoteDataUtil::GetNextEditorPosition(m_NoteDataEdit, iRow);
-      ScrollTo(NoteRowToBeat(iRow));
+      int row = BeatToNoteRow(GetBeat());
+      NoteDataUtil::GetNextEditorPosition(note_data_edit_, row);
+      ScrollTo(NoteRowToBeat(row));
     }
       return true;
     case EDIT_BUTTON_SCROLL_PREV: {
-      int iRow = BeatToNoteRow(GetBeat());
-      NoteDataUtil::GetPrevEditorPosition(m_NoteDataEdit, iRow);
-      ScrollTo(NoteRowToBeat(iRow));
+      int row = BeatToNoteRow(GetBeat());
+      NoteDataUtil::GetPrevEditorPosition(note_data_edit_, row);
+      ScrollTo(NoteRowToBeat(row));
     }
       return true;
     case EDIT_BUTTON_SEGMENT_NEXT: {
       // TODO: Work around Stops and Delays. We MAY have to separate them.
       const TimingData& timing = GetAppropriateTiming();
       ScrollTo(timing.GetNextSegmentBeatAtBeat(
-          this->currentCycleSegment, GetBeat()));
+          this->current_cycle_segment_, GetBeat()));
     }
       return true;
     case EDIT_BUTTON_SEGMENT_PREV: {
       // TODO: Work around Stops and Delays. We MAY have to separate them.
       const TimingData& timing = GetAppropriateTiming();
       ScrollTo(timing.GetPreviousSegmentBeatAtBeat(
-          this->currentCycleSegment, GetBeat()));
+          this->current_cycle_segment_, GetBeat()));
     }
       return true;
     case EDIT_BUTTON_SNAP_NEXT:
-      if (m_SnapDisplay.PrevSnapMode()) {
+      if (snap_display_.PrevSnapMode()) {
         OnSnapModeChange();
       }
       return true;
     case EDIT_BUTTON_SNAP_PREV:
-      if (m_SnapDisplay.NextSnapMode()) {
+      if (snap_display_.NextSnapMode()) {
         OnSnapModeChange();
       }
       return true;
     case EDIT_BUTTON_LAY_SELECT: {
-      const int iCurrentRow =
-          BeatToNoteRow(GetAppropriatePosition().m_fSongBeat);
-      if (m_NoteFieldEdit.m_iBeginMarker == -1 &&
-          m_NoteFieldEdit.m_iEndMarker == -1) {
+      const int current_row =
+          BeatToNoteRow(GetAppropriatePosition().song_beat_);
+      if (note_field_edit_.begin_marker_ == -1 &&
+          note_field_edit_.end_marker_ == -1) {
         // lay begin marker
-        m_NoteFieldEdit.m_iBeginMarker =
-            BeatToNoteRow(GetAppropriatePosition().m_fSongBeat);
-      } else if (m_NoteFieldEdit.m_iEndMarker == -1)  // only begin marker is
+        note_field_edit_.begin_marker_ =
+            BeatToNoteRow(GetAppropriatePosition().song_beat_);
+      } else if (note_field_edit_.end_marker_ == -1)  // only begin marker is
                                                       // laid
       {
-        if (iCurrentRow == m_NoteFieldEdit.m_iBeginMarker) {
-          m_NoteFieldEdit.m_iBeginMarker = -1;
+        if (current_row == note_field_edit_.begin_marker_) {
+          note_field_edit_.begin_marker_ = -1;
         } else {
-          m_NoteFieldEdit.m_iEndMarker =
-              std::max(m_NoteFieldEdit.m_iBeginMarker, iCurrentRow);
-          m_NoteFieldEdit.m_iBeginMarker =
-              std::min(m_NoteFieldEdit.m_iBeginMarker, iCurrentRow);
+          note_field_edit_.end_marker_ =
+              std::max(note_field_edit_.begin_marker_, current_row);
+          note_field_edit_.begin_marker_ =
+              std::min(note_field_edit_.begin_marker_, current_row);
         }
       } else  // both markers are laid
       {
-        m_NoteFieldEdit.m_iBeginMarker = iCurrentRow;
-        m_NoteFieldEdit.m_iEndMarker = -1;
+        note_field_edit_.begin_marker_ = current_row;
+        note_field_edit_.end_marker_ = -1;
       }
-      m_soundMarker.Play(true);
+      sound_marker_.Play(true);
     }
       return true;
     case EDIT_BUTTON_OPEN_AREA_MENU: {
       // TODO: Improve behavior if timing changes are shifted down on beat 0.
-      g_AreaMenu.rows[shift_pauses_forward].bEnabled = (GetBeat() != 0);
-      g_AreaMenu.rows[paste_at_current_beat].bEnabled = !m_Clipboard.IsEmpty();
-      g_AreaMenu.rows[paste_at_begin_marker].bEnabled =
-          !m_Clipboard.IsEmpty() != 0 && m_NoteFieldEdit.m_iBeginMarker != -1;
-      g_AreaMenu.rows[undo].bEnabled = m_bHasUndo;
+      g_AreaMenu.rows_[shift_pauses_forward].b_enabled_ = (GetBeat() != 0);
+      g_AreaMenu.rows_[paste_at_current_beat].b_enabled_ =
+          !clipboard_.IsEmpty();
+      g_AreaMenu.rows_[paste_at_begin_marker].b_enabled_ =
+          !clipboard_.IsEmpty() != 0 && note_field_edit_.begin_marker_ != -1;
+      g_AreaMenu.rows_[undo].b_enabled_ = !undo_stack_.empty();
       EditMiniMenu(&g_AreaMenu, SM_BackFromAreaMenu);
     }
       return true;
     case EDIT_BUTTON_OPEN_ALTER_MENU: {
-      bool bAreaSelected = m_NoteFieldEdit.m_iBeginMarker != -1 &&
-                           m_NoteFieldEdit.m_iEndMarker != -1;
-      if (!bAreaSelected) {
+      bool area_selected = note_field_edit_.begin_marker_ != -1 &&
+                           note_field_edit_.end_marker_ != -1;
+      if (!area_selected) {
         SCREENMAN->SystemMessage(ALTER_MENU_NO_SELECTION);
         SCREENMAN->PlayInvalidSound();
       } else {
-        bool isRoutine = (m_InputPlayerNumber != PLAYER_INVALID);
-        g_AlterMenu.rows[routine_invert_notes].bEnabled = isRoutine;
-        g_AlterMenu.rows[routine_mirror_1_to_2].bEnabled = isRoutine;
-        g_AlterMenu.rows[routine_mirror_2_to_1].bEnabled = isRoutine;
+        bool is_routine = (input_player_number_ != PLAYER_INVALID);
+        g_AlterMenu.rows_[routine_invert_notes].b_enabled_ = is_routine;
+        g_AlterMenu.rows_[routine_mirror_1_to_2].b_enabled_ = is_routine;
+        g_AlterMenu.rows_[routine_mirror_2_to_1].b_enabled_ = is_routine;
         EditMiniMenu(&g_AlterMenu, SM_BackFromAlterMenu);
       }
       return true;
@@ -2879,31 +3396,31 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       ClearUndo();
 
       // get the second of the current step.
-      float curSecond =
+      float cur_second =
           GetAppropriateTiming().GetElapsedTimeFromBeat(GetBeat());
 
       // save current steps
-      Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
-      ASSERT(pSteps != nullptr);
-      pSteps->SetNoteData(m_NoteDataEdit);
+      Steps* p_steps = GAMESTATE->cur_steps_[PLAYER_1];
+      ASSERT(p_steps != nullptr);
+      p_steps->SetNoteData(note_data_edit_);
 
       // Get all Steps of this StepsType
-      const StepsType st = pSteps->m_StepsType;
-      std::vector<Steps*> vSteps;
-      SongUtil::GetSteps(GAMESTATE->m_pCurSong, vSteps, st);
+      const StepsType st = p_steps->steps_type_;
+      std::vector<Steps*> v_steps;
+      SongUtil::GetSteps(GAMESTATE->cur_song_, v_steps, st);
 
       // Sort them by difficulty.
-      StepsUtil::SortStepsByTypeAndDifficulty(vSteps);
+      StepsUtil::SortStepsByTypeAndDifficulty(v_steps);
 
       // Find out what index the current Steps are
       std::vector<Steps*>::iterator it =
-          find(vSteps.begin(), vSteps.end(), pSteps);
-      ASSERT(it != vSteps.end());
+          find(v_steps.begin(), v_steps.end(), p_steps);
+      ASSERT(it != v_steps.end());
 
-      switch (EditB) {
-        DEFAULT_FAIL(EditB);
+      switch (edit_b) {
+        DEFAULT_FAIL(edit_b);
         case EDIT_BUTTON_OPEN_PREV_STEPS:
-          if (it == vSteps.begin()) {
+          if (it == v_steps.begin()) {
             SCREENMAN->PlayInvalidSound();
             return true;
           }
@@ -2911,84 +3428,85 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
           break;
         case EDIT_BUTTON_OPEN_NEXT_STEPS:
           it++;
-          if (it == vSteps.end()) {
+          if (it == v_steps.end()) {
             SCREENMAN->PlayInvalidSound();
             return true;
           }
           break;
       }
 
-      pSteps = *it;
-      GAMESTATE->m_pCurSteps[PLAYER_1].Set(pSteps);
-      m_pSteps = pSteps;
-      pSteps->GetNoteData(m_NoteDataEdit);
+      p_steps = *it;
+      GAMESTATE->cur_steps_[PLAYER_1].Set(p_steps);
+      steps_ = p_steps;
+      p_steps->GetNoteData(note_data_edit_);
+      note_field_edit_.LoadWaveform(p_steps->GetMusicPath());
 
       std::string s = ssprintf(
           (SWITCHED_TO.GetValue() + " %s %s '%s' (%d of %d)").c_str(),
-          GAMEMAN->GetStepsTypeInfo(st).szName,
-          DifficultyToString(pSteps->GetDifficulty()).c_str(),
-          pSteps->GetChartName().c_str(), it - vSteps.begin() + 1,
-          int(vSteps.size()));
+          GAMEMAN->GetStepsTypeInfo(st).name_,
+          DifficultyToString(p_steps->GetDifficulty()).c_str(),
+          p_steps->GetChartName().c_str(), it - v_steps.begin() + 1,
+          int(v_steps.size()));
       SCREENMAN->SystemMessage(s);
-      m_soundSwitchSteps.Play(true);
+      sound_switch_steps_.Play(true);
       // Reload the music because it can be different for every steps. -Kyz
-      m_AutoKeysounds.FinishLoading();
-      m_pSoundMusic = m_AutoKeysounds.GetSound();
+      auto_keysounds_.FinishLoading();
+      sound_music_ = auto_keysounds_.GetSound();
 
-      ScrollTo(GetAppropriateTiming().GetBeatFromElapsedTime(curSecond));
+      ScrollTo(GetAppropriateTiming().GetBeatFromElapsedTime(cur_second));
     }
       return true;
     case EDIT_BUTTON_BPM_UP:
     case EDIT_BUTTON_BPM_DOWN: {
-      float fBPM = GetAppropriateTiming().GetBPMAtBeat(GetBeat());
-      float fDelta;
-      switch (EditB) {
-        DEFAULT_FAIL(EditB);
+      float bpm = GetAppropriateTiming().GetBPMAtBeat(GetBeat());
+      float delta;
+      switch (edit_b) {
+        DEFAULT_FAIL(edit_b);
         case EDIT_BUTTON_BPM_UP:
-          fDelta = +0.020f;
+          delta = +0.020f;
           break;
         case EDIT_BUTTON_BPM_DOWN:
-          fDelta = -0.020f;
+          delta = -0.020f;
           break;
       }
       if (EditIsBeingPressed(EDIT_BUTTON_ADJUST_FINE)) {
-        fDelta /= 20;  // .001 bpm
-      } else if (input.type == IET_REPEAT) {
-        if (INPUTFILTER->GetSecsHeld(input.DeviceI) < 1.0f) {
-          fDelta *= 10;
+        delta /= 20;  // .001 bpm
+      } else if (input.type_ == IET_REPEAT) {
+        if (INPUTFILTER->GetSecsHeld(input.device_i_) < 1.0f) {
+          delta *= 10;
         } else {
-          fDelta *= 40;
+          delta *= 40;
         }
       }
 
-      float fNewBPM = fBPM + fDelta;
-      if (fNewBPM > 0.0f) {
+      float new_bpm = bpm + delta;
+      if (new_bpm > 0.0f) {
         GetAppropriateTimingForUpdate().AddSegment(
-            BPMSegment(GetRow(), fNewBPM));
+            BPMSegment(GetRow(), new_bpm));
       }
-      (fDelta > 0 ? m_soundValueIncrease : m_soundValueDecrease).Play(true);
+      (delta > 0 ? sound_value_increase_ : sound_value_decrease_).Play(true);
       SetDirty(true);
     }
       return true;
     case EDIT_BUTTON_STOP_UP:
     case EDIT_BUTTON_STOP_DOWN: {
-      float fDelta;
-      switch (EditB) {
-        DEFAULT_FAIL(EditB);
+      float delta;
+      switch (edit_b) {
+        DEFAULT_FAIL(edit_b);
         case EDIT_BUTTON_STOP_UP:
-          fDelta = +0.020f;
+          delta = +0.020f;
           break;
         case EDIT_BUTTON_STOP_DOWN:
-          fDelta = -0.020f;
+          delta = -0.020f;
           break;
       }
       if (EditIsBeingPressed(EDIT_BUTTON_ADJUST_FINE)) {
-        fDelta /= 20;  // 1ms
-      } else if (input.type == IET_REPEAT) {
-        if (INPUTFILTER->GetSecsHeld(input.DeviceI) < 1.0f) {
-          fDelta *= 10;
+        delta /= 20;  // 1ms
+      } else if (input.type_ == IET_REPEAT) {
+        if (INPUTFILTER->GetSecsHeld(input.device_i_) < 1.0f) {
+          delta *= 10;
         } else {
-          fDelta *= 40;
+          delta *= 40;
         }
       }
 
@@ -2998,44 +3516,44 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       int i = timing.GetSegmentIndexAtRow(SEGMENT_STOP, GetRow());
       if (i == -1 || seg->GetRow() != GetRow())  // invalid
       {
-        if (fDelta > 0) {
-          timing.AddSegment(StopSegment(GetRow(), fDelta));
+        if (delta > 0) {
+          timing.AddSegment(StopSegment(GetRow(), delta));
         } else {
           return false;
         }
       } else {
         std::vector<TimingSegment*>& stops =
             timing.GetTimingSegments(SEGMENT_STOP);
-        seg->SetPause(seg->GetPause() + fDelta);
+        seg->SetPause(seg->GetPause() + delta);
         if (seg->GetPause() <= 0) {
           stops.erase(stops.begin() + i, stops.begin() + i + 1);
         }
       }
 
-      (fDelta > 0 ? m_soundValueIncrease : m_soundValueDecrease).Play(true);
+      (delta > 0 ? sound_value_increase_ : sound_value_decrease_).Play(true);
       SetDirty(true);
     }
       return true;
     // TODO: Combine the stop and delay call somehow?
     case EDIT_BUTTON_DELAY_UP:
     case EDIT_BUTTON_DELAY_DOWN: {
-      float fDelta;
-      switch (EditB) {
-        DEFAULT_FAIL(EditB);
+      float delta;
+      switch (edit_b) {
+        DEFAULT_FAIL(edit_b);
         case EDIT_BUTTON_DELAY_UP:
-          fDelta = +0.020f;
+          delta = +0.020f;
           break;
         case EDIT_BUTTON_DELAY_DOWN:
-          fDelta = -0.020f;
+          delta = -0.020f;
           break;
       }
       if (EditIsBeingPressed(EDIT_BUTTON_ADJUST_FINE)) {
-        fDelta /= 20;  // 1ms
-      } else if (input.type == IET_REPEAT) {
-        if (INPUTFILTER->GetSecsHeld(input.DeviceI) < 1.0f) {
-          fDelta *= 10;
+        delta /= 20;  // 1ms
+      } else if (input.type_ == IET_REPEAT) {
+        if (INPUTFILTER->GetSecsHeld(input.device_i_) < 1.0f) {
+          delta *= 10;
         } else {
-          fDelta *= 40;
+          delta *= 40;
         }
       }
 
@@ -3045,52 +3563,53 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       int i = timing.GetSegmentIndexAtRow(SEGMENT_DELAY, GetRow());
       if (i == -1 || seg->GetRow() != GetRow())  // invalid
       {
-        if (fDelta > 0) {
-          timing.AddSegment(DelaySegment(GetRow(), fDelta));
+        if (delta > 0) {
+          timing.AddSegment(DelaySegment(GetRow(), delta));
         } else {
           return false;
         }
       } else {
         std::vector<TimingSegment*>& stops =
             timing.GetTimingSegments(SEGMENT_DELAY);
-        seg->SetPause(seg->GetPause() + fDelta);
+        seg->SetPause(seg->GetPause() + delta);
         if (seg->GetPause() <= 0) {
           stops.erase(stops.begin() + i, stops.begin() + i + 1);
         }
       }
 
-      (fDelta > 0 ? m_soundValueIncrease : m_soundValueDecrease).Play(true);
+      (delta > 0 ? sound_value_increase_ : sound_value_decrease_).Play(true);
       SetDirty(true);
     }
       return true;
     case EDIT_BUTTON_OFFSET_UP:
     case EDIT_BUTTON_OFFSET_DOWN: {
-      float fDelta;
-      switch (EditB) {
-        DEFAULT_FAIL(EditB);
+      float delta;
+      switch (edit_b) {
+        DEFAULT_FAIL(edit_b);
         case EDIT_BUTTON_OFFSET_DOWN:
-          fDelta = -0.02f;
+          delta = -0.02f;
           break;
         case EDIT_BUTTON_OFFSET_UP:
-          fDelta = +0.02f;
+          delta = +0.02f;
           break;
       }
       if (EditIsBeingPressed(EDIT_BUTTON_ADJUST_FINE)) {
-        fDelta /= 20; /* 1ms */
-      } else if (input.type == IET_REPEAT) {
-        if (INPUTFILTER->GetSecsHeld(input.DeviceI) < 1.0f) {
-          fDelta *= 10;
+        delta /= 20; /* 1ms */
+      } else if (input.type_ == IET_REPEAT) {
+        if (INPUTFILTER->GetSecsHeld(input.device_i_) < 1.0f) {
+          delta *= 10;
         } else {
-          fDelta *= 40;
+          delta *= 40;
         }
       }
-      GetAppropriateTimingForUpdate().m_fBeat0OffsetInSeconds += fDelta;
-      (fDelta > 0 ? m_soundValueIncrease : m_soundValueDecrease).Play(true);
-      if (GAMESTATE->m_bIsUsingStepTiming) {
-        GAMESTATE->m_pCurSteps[PLAYER_1]->m_Attacks.UpdateStartTimes(fDelta);
+      GetAppropriateTimingForUpdate().beat0_offset_in_seconds_ += delta;
+      (delta > 0 ? sound_value_increase_ : sound_value_decrease_).Play(true);
+      if (GAMESTATE->is_using_step_timing_) {
+        GAMESTATE->cur_steps_[PLAYER_1]->GetStepsAttacks().UpdateStartTimes(
+            delta);
       } else {
-        GAMESTATE->m_pCurSong->m_Attacks.UpdateStartTimes(fDelta);
-        GAMESTATE->m_pCurSong->m_fMusicSampleStartSeconds += fDelta;
+        GAMESTATE->cur_song_->attacks_.UpdateStartTimes(delta);
+        GAMESTATE->cur_song_->music_sample_start_seconds_ += delta;
       }
       SetDirty(true);
     }
@@ -3099,42 +3618,42 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
     case EDIT_BUTTON_SAMPLE_START_DOWN:
     case EDIT_BUTTON_SAMPLE_LENGTH_DOWN:
     case EDIT_BUTTON_SAMPLE_LENGTH_UP: {
-      float fDelta;
-      switch (EditB) {
-        DEFAULT_FAIL(EditB);
+      float delta;
+      switch (edit_b) {
+        DEFAULT_FAIL(edit_b);
         case EDIT_BUTTON_SAMPLE_START_DOWN:
-          fDelta = -0.02f;
+          delta = -0.02f;
           break;
         case EDIT_BUTTON_SAMPLE_START_UP:
-          fDelta = +0.02f;
+          delta = +0.02f;
           break;
         case EDIT_BUTTON_SAMPLE_LENGTH_DOWN:
-          fDelta = -0.02f;
+          delta = -0.02f;
           break;
         case EDIT_BUTTON_SAMPLE_LENGTH_UP:
-          fDelta = +0.02f;
+          delta = +0.02f;
           break;
       }
 
-      if (input.type == IET_REPEAT) {
-        if (INPUTFILTER->GetSecsHeld(input.DeviceI) < 1.0f) {
-          fDelta *= 10;
+      if (input.type_ == IET_REPEAT) {
+        if (INPUTFILTER->GetSecsHeld(input.device_i_) < 1.0f) {
+          delta *= 10;
         } else {
-          fDelta *= 40;
+          delta *= 40;
         }
       }
 
-      if (EditB == EDIT_BUTTON_SAMPLE_LENGTH_DOWN ||
-          EditB == EDIT_BUTTON_SAMPLE_LENGTH_UP) {
-        m_pSong->m_fMusicSampleLengthSeconds += fDelta;
-        m_pSong->m_fMusicSampleLengthSeconds =
-            std::max(m_pSong->m_fMusicSampleLengthSeconds, 0.0f);
+      if (edit_b == EDIT_BUTTON_SAMPLE_LENGTH_DOWN ||
+          edit_b == EDIT_BUTTON_SAMPLE_LENGTH_UP) {
+        song_->music_sample_length_seconds_ += delta;
+        song_->music_sample_length_seconds_ =
+            std::max(song_->music_sample_length_seconds_, 0.0f);
       } else {
-        m_pSong->m_fMusicSampleStartSeconds += fDelta;
-        m_pSong->m_fMusicSampleStartSeconds =
-            std::max(m_pSong->m_fMusicSampleStartSeconds, 0.0f);
+        song_->music_sample_start_seconds_ += delta;
+        song_->music_sample_start_seconds_ =
+            std::max(song_->music_sample_start_seconds_, 0.0f);
       }
-      (fDelta > 0 ? m_soundValueIncrease : m_soundValueDecrease).Play(true);
+      (delta > 0 ? sound_value_increase_ : sound_value_decrease_).Play(true);
       SetDirty(true);
     }
       return true;
@@ -3143,9 +3662,9 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       return true;
     case EDIT_BUTTON_OPEN_BGCHANGE_LAYER1_MENU:
     case EDIT_BUTTON_OPEN_BGCHANGE_LAYER2_MENU:
-      if (!GAMESTATE->m_bIsUsingStepTiming) {
-        switch (EditB) {
-          DEFAULT_FAIL(EditB);
+      if (!GAMESTATE->is_using_step_timing_) {
+        switch (edit_b) {
+          DEFAULT_FAIL(edit_b);
           case EDIT_BUTTON_OPEN_BGCHANGE_LAYER1_MENU:
             g_CurrentBGChangeLayer = BACKGROUND_LAYER_1;
             break;
@@ -3156,74 +3675,77 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
 
         {
           // Fill in option names
-          std::vector<std::string> vThrowAway;
+          std::vector<std::string> throw_away;
 
           MenuDef& menu = g_BackgroundChange;
 
-          menu.rows[layer].choices[0] = ssprintf("%d", g_CurrentBGChangeLayer);
+          menu.rows_[layer].choices_[0] =
+              ssprintf("%d", g_CurrentBGChangeLayer);
           BackgroundUtil::GetBackgroundTransitions(
-              "", vThrowAway, menu.rows[transition].choices);
-          g_BackgroundChange.rows[transition].choices.insert(
-              g_BackgroundChange.rows[transition].choices.begin(),
+              "", throw_away, menu.rows_[transition].choices_);
+          g_BackgroundChange.rows_[transition].choices_.insert(
+              g_BackgroundChange.rows_[transition].choices_.begin(),
               "None");  // add "no transition"
           BackgroundUtil::GetBackgroundEffects(
-              "", vThrowAway, menu.rows[effect].choices);
-          menu.rows[effect].choices.insert(
-              menu.rows[effect].choices.begin(),
+              "", throw_away, menu.rows_[effect].choices_);
+          menu.rows_[effect].choices_.insert(
+              menu.rows_[effect].choices_.begin(),
               "Default");  // add "default effect"
 
           BackgroundUtil::GetSongBGAnimations(
-              m_pSong, "", vThrowAway,
-              menu.rows[file1_song_bganimation].choices);
+              song_, "", throw_away,
+              menu.rows_[file1_song_bganimation].choices_);
           BackgroundUtil::GetSongMovies(
-              m_pSong, "", vThrowAway, menu.rows[file1_song_movie].choices);
+              song_, "", throw_away, menu.rows_[file1_song_movie].choices_);
           BackgroundUtil::GetSongBitmaps(
-              m_pSong, "", vThrowAway, menu.rows[file1_song_still].choices);
+              song_, "", throw_away, menu.rows_[file1_song_still].choices_);
           BackgroundUtil::GetGlobalBGAnimations(
-              m_pSong, "", vThrowAway,
-              menu.rows[file1_global_bganimation]
-                  .choices);  // nullptr to get all background files
+              song_, "", throw_away,
+              menu.rows_[file1_global_bganimation]
+                  .choices_);  // nullptr to get all background files
           BackgroundUtil::GetGlobalRandomMovies(
-              m_pSong, "", vThrowAway, menu.rows[file1_global_movie].choices,
+              song_, "", throw_away, menu.rows_[file1_global_movie].choices_,
               false, false);  // all backgrounds
           BackgroundUtil::GetGlobalRandomMovies(
-              m_pSong, "", vThrowAway,
-              menu.rows[file1_global_movie_song_group].choices, false,
+              song_, "", throw_away,
+              menu.rows_[file1_global_movie_song_group].choices_, false,
               true);  // song group's backgrounds
           BackgroundUtil::GetGlobalRandomMovies(
-              m_pSong, "", vThrowAway,
-              menu.rows[file1_global_movie_song_group_and_genre].choices, true,
+              song_, "", throw_away,
+              menu.rows_[file1_global_movie_song_group_and_genre].choices_,
+              true,
               true);  // song group and genre's backgrounds
 
-          menu.rows[file2_type].choices = menu.rows[file1_type].choices;
-          menu.rows[file2_song_bganimation].choices =
-              menu.rows[file1_song_bganimation].choices;
-          menu.rows[file2_song_movie].choices =
-              menu.rows[file1_song_movie].choices;
-          menu.rows[file2_song_still].choices =
-              menu.rows[file1_song_still].choices;
-          menu.rows[file2_global_bganimation].choices =
-              menu.rows[file1_global_bganimation].choices;
-          menu.rows[file2_global_movie].choices =
-              menu.rows[file1_global_movie].choices;
-          menu.rows[file2_global_movie_song_group].choices =
-              menu.rows[file1_global_movie_song_group].choices;
-          menu.rows[file2_global_movie_song_group_and_genre].choices =
-              menu.rows[file1_global_movie_song_group_and_genre].choices;
+          menu.rows_[file2_type].choices_ = menu.rows_[file1_type].choices_;
+          menu.rows_[file2_song_bganimation].choices_ =
+              menu.rows_[file1_song_bganimation].choices_;
+          menu.rows_[file2_song_movie].choices_ =
+              menu.rows_[file1_song_movie].choices_;
+          menu.rows_[file2_song_still].choices_ =
+              menu.rows_[file1_song_still].choices_;
+          menu.rows_[file2_global_bganimation].choices_ =
+              menu.rows_[file1_global_bganimation].choices_;
+          menu.rows_[file2_global_movie].choices_ =
+              menu.rows_[file1_global_movie].choices_;
+          menu.rows_[file2_global_movie_song_group].choices_ =
+              menu.rows_[file1_global_movie_song_group].choices_;
+          menu.rows_[file2_global_movie_song_group_and_genre].choices_ =
+              menu.rows_[file1_global_movie_song_group_and_genre].choices_;
 
           // Fill in lines enabled/disabled
-          bool bAlreadyBGChangeHere = false;
-          BackgroundChange bgChange;
+          bool already_bg_change_here = false;
+          BackgroundChange bg_change;
           for (BackgroundChange& bgc :
-               m_pSong->GetBackgroundChanges(g_CurrentBGChangeLayer)) {
-            if (bgc.m_fStartBeat == GAMESTATE->m_pPlayerState[main_player_]
-                                        ->m_Position.m_fSongBeat) {
-              bAlreadyBGChangeHere = true;
-              bgChange = bgc;
+               song_->GetBackgroundChanges(g_CurrentBGChangeLayer)) {
+            if (bgc.start_beat_ ==
+                GAMESTATE->player_state_[main_player_]->position_.song_beat_) {
+              already_bg_change_here = true;
+              bg_change = bgc;
             }
           }
 
-#define FILL_ENABLED(x) menu.rows[x].bEnabled = menu.rows[x].choices.size() > 0;
+#define FILL_ENABLED(x) \
+  menu.rows_[x].b_enabled_ = menu.rows_[x].choices_.size() > 0;
           FILL_ENABLED(transition);
           FILL_ENABLED(effect);
           FILL_ENABLED(file1_song_bganimation);
@@ -3241,82 +3763,82 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
           FILL_ENABLED(file2_global_movie_song_group);
           FILL_ENABLED(file2_global_movie_song_group_and_genre);
 #undef FILL_ENABLED
-          menu.rows[delete_change].bEnabled = bAlreadyBGChangeHere;
+          menu.rows_[delete_change].b_enabled_ = already_bg_change_here;
 
           // set default choices
-          menu.rows[rate].SetDefaultChoiceIfPresent(
-              ssprintf("%2.0f%%", bgChange.m_fRate * 100));
-          menu.rows[transition].SetDefaultChoiceIfPresent(
-              bgChange.m_sTransition);
-          menu.rows[effect].SetDefaultChoiceIfPresent(bgChange.m_def.m_sEffect);
-          menu.rows[file1_type].iDefaultChoice = none;
-          if (bgChange.m_def.m_sFile1 == RANDOM_BACKGROUND_FILE) {
-            menu.rows[file1_type].iDefaultChoice = dynamic_random;
+          menu.rows_[rate].SetDefaultChoiceIfPresent(
+              ssprintf("%2.0f%%", bg_change.rate_ * 100));
+          menu.rows_[transition].SetDefaultChoiceIfPresent(
+              bg_change.transition_);
+          menu.rows_[effect].SetDefaultChoiceIfPresent(bg_change.def_.effect_);
+          menu.rows_[file1_type].default_choice_ = none;
+          if (bg_change.def_.file1_ == RANDOM_BACKGROUND_FILE) {
+            menu.rows_[file1_type].default_choice_ = dynamic_random;
           }
-          if (menu.rows[file1_song_bganimation].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile1)) {
-            menu.rows[file1_type].iDefaultChoice = song_bganimation;
+          if (menu.rows_[file1_song_bganimation].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file1_)) {
+            menu.rows_[file1_type].default_choice_ = song_bganimation;
           }
-          if (menu.rows[file1_song_movie].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile1)) {
-            menu.rows[file1_type].iDefaultChoice = song_movie;
+          if (menu.rows_[file1_song_movie].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file1_)) {
+            menu.rows_[file1_type].default_choice_ = song_movie;
           }
-          if (menu.rows[file1_song_still].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile1)) {
-            menu.rows[file1_type].iDefaultChoice = song_bitmap;
+          if (menu.rows_[file1_song_still].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file1_)) {
+            menu.rows_[file1_type].default_choice_ = song_bitmap;
           }
-          if (menu.rows[file1_global_bganimation].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile1)) {
-            menu.rows[file1_type].iDefaultChoice = global_bganimation;
+          if (menu.rows_[file1_global_bganimation].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file1_)) {
+            menu.rows_[file1_type].default_choice_ = global_bganimation;
           }
-          if (menu.rows[file1_global_movie].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile1)) {
-            menu.rows[file1_type].iDefaultChoice = global_movie;
+          if (menu.rows_[file1_global_movie].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file1_)) {
+            menu.rows_[file1_type].default_choice_ = global_movie;
           }
-          if (menu.rows[file1_global_movie_song_group]
-                  .SetDefaultChoiceIfPresent(bgChange.m_def.m_sFile1)) {
-            menu.rows[file1_type].iDefaultChoice = global_movie_song_group;
+          if (menu.rows_[file1_global_movie_song_group]
+                  .SetDefaultChoiceIfPresent(bg_change.def_.file1_)) {
+            menu.rows_[file1_type].default_choice_ = global_movie_song_group;
           }
-          if (menu.rows[file1_global_movie_song_group_and_genre]
-                  .SetDefaultChoiceIfPresent(bgChange.m_def.m_sFile1)) {
-            menu.rows[file1_type].iDefaultChoice =
+          if (menu.rows_[file1_global_movie_song_group_and_genre]
+                  .SetDefaultChoiceIfPresent(bg_change.def_.file1_)) {
+            menu.rows_[file1_type].default_choice_ =
                 global_movie_song_group_and_genre;
           }
-          menu.rows[file2_type].iDefaultChoice = none;
-          if (bgChange.m_def.m_sFile2 == RANDOM_BACKGROUND_FILE) {
-            menu.rows[file2_type].iDefaultChoice = dynamic_random;
+          menu.rows_[file2_type].default_choice_ = none;
+          if (bg_change.def_.file2_ == RANDOM_BACKGROUND_FILE) {
+            menu.rows_[file2_type].default_choice_ = dynamic_random;
           }
-          if (menu.rows[file2_song_bganimation].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile2)) {
-            menu.rows[file2_type].iDefaultChoice = song_bganimation;
+          if (menu.rows_[file2_song_bganimation].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file2_)) {
+            menu.rows_[file2_type].default_choice_ = song_bganimation;
           }
-          if (menu.rows[file2_song_movie].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile2)) {
-            menu.rows[file2_type].iDefaultChoice = song_movie;
+          if (menu.rows_[file2_song_movie].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file2_)) {
+            menu.rows_[file2_type].default_choice_ = song_movie;
           }
-          if (menu.rows[file2_song_still].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile2)) {
-            menu.rows[file2_type].iDefaultChoice = song_bitmap;
+          if (menu.rows_[file2_song_still].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file2_)) {
+            menu.rows_[file2_type].default_choice_ = song_bitmap;
           }
-          if (menu.rows[file2_global_bganimation].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile2)) {
-            menu.rows[file2_type].iDefaultChoice = global_bganimation;
+          if (menu.rows_[file2_global_bganimation].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file2_)) {
+            menu.rows_[file2_type].default_choice_ = global_bganimation;
           }
-          if (menu.rows[file2_global_movie].SetDefaultChoiceIfPresent(
-                  bgChange.m_def.m_sFile2)) {
-            menu.rows[file2_type].iDefaultChoice = global_movie;
+          if (menu.rows_[file2_global_movie].SetDefaultChoiceIfPresent(
+                  bg_change.def_.file2_)) {
+            menu.rows_[file2_type].default_choice_ = global_movie;
           }
-          if (menu.rows[file2_global_movie_song_group]
-                  .SetDefaultChoiceIfPresent(bgChange.m_def.m_sFile2)) {
-            menu.rows[file2_type].iDefaultChoice = global_movie_song_group;
+          if (menu.rows_[file2_global_movie_song_group]
+                  .SetDefaultChoiceIfPresent(bg_change.def_.file2_)) {
+            menu.rows_[file2_type].default_choice_ = global_movie_song_group;
           }
-          if (menu.rows[file2_global_movie_song_group_and_genre]
-                  .SetDefaultChoiceIfPresent(bgChange.m_def.m_sFile2)) {
-            menu.rows[file2_type].iDefaultChoice =
+          if (menu.rows_[file2_global_movie_song_group_and_genre]
+                  .SetDefaultChoiceIfPresent(bg_change.def_.file2_)) {
+            menu.rows_[file2_type].default_choice_ =
                 global_movie_song_group_and_genre;
           }
-          menu.rows[color1].SetDefaultChoiceIfPresent(bgChange.m_def.m_sColor1);
-          menu.rows[color2].SetDefaultChoiceIfPresent(bgChange.m_def.m_sColor2);
+          menu.rows_[color1].SetDefaultChoiceIfPresent(bg_change.def_.color1_);
+          menu.rows_[color2].SetDefaultChoiceIfPresent(bg_change.def_.color2_);
 
           EditMiniMenu(&g_BackgroundChange, SM_BackFromBGChange);
         }
@@ -3327,29 +3849,29 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       return true;
 
     case EDIT_BUTTON_OPEN_COURSE_MENU: {
-      g_CourseMode.rows[0].choices.clear();
-      g_CourseMode.rows[0].choices.push_back(
+      g_CourseMode.rows_[0].choices_.clear();
+      g_CourseMode.rows_[0].choices_.push_back(
           CommonMetrics::LocalizeOptionItem("Off", false));
-      g_CourseMode.rows[0].iDefaultChoice = 0;
+      g_CourseMode.rows_[0].default_choice_ = 0;
 
       std::vector<Course*> courses;
       SONGMAN->GetAllCourses(courses, false);
       for (unsigned i = 0; i < courses.size(); ++i) {
         const Course* crs = courses[i];
 
-        bool bUsesThisSong = false;
-        for (unsigned e = 0; e < crs->m_vEntries.size(); ++e) {
-          if (crs->m_vEntries[e].songID.ToSong() != m_pSong) {
+        bool uses_this_song = false;
+        for (unsigned e = 0; e < crs->entries_.size(); ++e) {
+          if (crs->entries_[e].song_id_.ToSong() != song_) {
             continue;
           }
-          bUsesThisSong = true;
+          uses_this_song = true;
         }
 
-        if (bUsesThisSong) {
-          g_CourseMode.rows[0].choices.push_back(crs->GetDisplayFullTitle());
-          if (crs == GAMESTATE->m_pCurCourse) {
-            g_CourseMode.rows[0].iDefaultChoice =
-                g_CourseMode.rows[0].choices.size() - 1;
+        if (uses_this_song) {
+          g_CourseMode.rows_[0].choices_.push_back(crs->GetDisplayFullTitle());
+          if (crs == GAMESTATE->cur_course_) {
+            g_CourseMode.rows_[0].default_choice_ =
+                g_CourseMode.rows_[0].choices_.size() - 1;
           }
         }
       }
@@ -3363,31 +3885,31 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
     }
     case EDIT_BUTTON_OPEN_COURSE_ATTACK_MENU: {
       // TODO: Give Song/Step Timing switches/functions here?
-      Course* pCourse = GAMESTATE->m_pCurCourse;
-      if (pCourse == nullptr) {
+      Course* course = GAMESTATE->cur_course_;
+      if (course == nullptr) {
         return false;
       }
-      CourseEntry& ce = pCourse->m_vEntries[GAMESTATE->m_iEditCourseEntryIndex];
-      float fStartTime = m_pSteps->GetTimingData()->GetElapsedTimeFromBeat(
-          GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat);
-      int iAttack = FindAttackAtTime(ce.attacks, fStartTime);
+      CourseEntry& ce = course->entries_[GAMESTATE->edit_course_entry_index_];
+      float start_time = steps_->GetTimingData()->GetElapsedTimeFromBeat(
+          GAMESTATE->player_state_[main_player_]->position_.song_beat_);
+      int attack = FindAttackAtTime(ce.attacks_, start_time);
 
-      if (iAttack >= 0) {
-        const std::string sDuration =
-            std::to_string(ce.attacks[iAttack].fSecsRemaining);
+      if (attack >= 0) {
+        const std::string s_duration =
+            std::to_string(ce.attacks_[attack].secs_remaining_);
 
-        g_InsertCourseAttack.rows[remove].bEnabled = true;
-        if (g_InsertCourseAttack.rows[duration].choices.size() == 9) {
-          g_InsertCourseAttack.rows[duration].choices.push_back(sDuration);
+        g_InsertCourseAttack.rows_[remove].b_enabled_ = true;
+        if (g_InsertCourseAttack.rows_[duration].choices_.size() == 9) {
+          g_InsertCourseAttack.rows_[duration].choices_.push_back(s_duration);
         } else {
-          g_InsertCourseAttack.rows[duration].choices.back() = sDuration;
+          g_InsertCourseAttack.rows_[duration].choices_.back() = s_duration;
         }
-        g_InsertCourseAttack.rows[duration].iDefaultChoice = 9;
+        g_InsertCourseAttack.rows_[duration].default_choice_ = 9;
       } else {
-        if (g_InsertCourseAttack.rows[duration].choices.size() == 10) {
-          g_InsertCourseAttack.rows[duration].choices.pop_back();
+        if (g_InsertCourseAttack.rows_[duration].choices_.size() == 10) {
+          g_InsertCourseAttack.rows_[duration].choices_.pop_back();
         }
-        g_InsertCourseAttack.rows[duration].iDefaultChoice = 3;
+        g_InsertCourseAttack.rows_[duration].default_choice_ = 3;
       }
 
       EditMiniMenu(&g_InsertCourseAttack, SM_BackFromInsertCourseAttack);
@@ -3397,75 +3919,75 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       float start = -1;
       float end = -1;
       PlayerOptions po;
+      selected_attack_.reset();
 
-      if (m_NoteFieldEdit.m_iBeginMarker == -1)  // not highlighted
+      if (note_field_edit_.begin_marker_ == -1)  // not highlighted
       {
         po.FromString("");
       } else {
         const TimingData& timing = GetAppropriateTiming();
         start = timing.GetElapsedTimeFromBeat(
-            NoteRowToBeat(m_NoteFieldEdit.m_iBeginMarker));
-        AttackArray& attacks =
-            (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                             : m_pSong->m_Attacks);
+            NoteRowToBeat(note_field_edit_.begin_marker_));
+        AttackArray attacks = GetAttacksForEditing();
         int index = FindAttackAtTime(attacks, start);
 
         if (index >= 0) {
           po.FromString("");
+          selected_attack_ = ResolveAttackIndex(index);
         }
-        if (m_NoteFieldEdit.m_iEndMarker == -1) {
-          end = m_pSong->m_fMusicLengthSeconds;
+        if (note_field_edit_.end_marker_ == -1) {
+          end = song_->music_length_seconds_;
         } else {
           end = timing.GetElapsedTimeFromBeat(
-              NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker));
+              NoteRowToBeat(note_field_edit_.end_marker_));
         }
       }
-      ModsGroup<PlayerOptions>& toEdit =
-          GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions;
-      this->originalPlayerOptions.Assign(
-          ModsLevel_Preferred, toEdit.GetPreferred());
+      ModsGroup<PlayerOptions>& to_edit =
+          GAMESTATE->player_state_[main_player_]->player_options_;
+      this->original_player_options_.Assign(
+          ModsLevel_Preferred, to_edit.GetPreferred());
       g_fLastInsertAttackPositionSeconds = start;
       g_fLastInsertAttackDurationSeconds = end - start;
-      toEdit.Assign(ModsLevel_Stage, po);
+      to_edit.Assign(ModsLevel_Stage, po);
       SCREENMAN->AddNewScreenToTop(
           SET_MOD_SCREEN, SM_BackFromInsertStepAttackPlayerOptions);
       return true;
     }
     case EDIT_BUTTON_ADD_COURSE_MODS: {
-      float fStart, fEnd;
+      float f_start, f_end;
       PlayerOptions po;
-      const Course* pCourse = GAMESTATE->m_pCurCourse;
-      if (pCourse == nullptr) {
+      const Course* course = GAMESTATE->cur_course_;
+      if (course == nullptr) {
         return false;
       }
       const CourseEntry& ce =
-          pCourse->m_vEntries[GAMESTATE->m_iEditCourseEntryIndex];
+          course->entries_[GAMESTATE->edit_course_entry_index_];
 
-      if (m_NoteFieldEdit.m_iBeginMarker == -1) {
-        fStart = -1;
-        fEnd = -1;
-        po.FromString(ce.sModifiers);
+      if (note_field_edit_.begin_marker_ == -1) {
+        f_start = -1;
+        f_end = -1;
+        po.FromString(ce.modifiers_);
       } else {
         // TODO: Give Song/Step Timing switches/functions here?
-        TimingData* timing = m_pSteps->GetTimingData();
-        fStart = timing->GetElapsedTimeFromBeat(
-            NoteRowToBeat(m_NoteFieldEdit.m_iBeginMarker));
-        int iAttack = FindAttackAtTime(ce.attacks, fStart);
+        TimingData* timing = steps_->GetTimingData();
+        f_start = timing->GetElapsedTimeFromBeat(
+            NoteRowToBeat(note_field_edit_.begin_marker_));
+        int attack = FindAttackAtTime(ce.attacks_, f_start);
 
-        if (iAttack >= 0) {
-          po.FromString(ce.attacks[iAttack].sModifiers);
+        if (attack >= 0) {
+          po.FromString(ce.attacks_[attack].modifiers_);
         }
 
-        if (m_NoteFieldEdit.m_iEndMarker == -1) {
-          fEnd = m_pSong->m_fMusicLengthSeconds;
+        if (note_field_edit_.end_marker_ == -1) {
+          f_end = song_->music_length_seconds_;
         } else {
-          fEnd = timing->GetElapsedTimeFromBeat(
-              NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker));
+          f_end = timing->GetElapsedTimeFromBeat(
+              NoteRowToBeat(note_field_edit_.end_marker_));
         }
       }
-      g_fLastInsertAttackPositionSeconds = fStart;
-      g_fLastInsertAttackDurationSeconds = fEnd - fStart;
-      GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions.Assign(
+      g_fLastInsertAttackPositionSeconds = f_start;
+      g_fLastInsertAttackDurationSeconds = f_end - f_start;
+      GAMESTATE->player_state_[main_player_]->player_options_.Assign(
           ModsLevel_Stage, po);
       SCREENMAN->AddNewScreenToTop(
           SET_MOD_SCREEN, SM_BackFromInsertCourseAttackPlayerOptions);
@@ -3473,27 +3995,27 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       return true;
     case EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP:
     case EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE: {
-      bool bTryGenre =
-          EditB == EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE;
-      std::string sName = GetOneBakedRandomFile(m_pSong, bTryGenre);
-      if (sName.empty()) {
+      bool try_genre =
+          edit_b == EDIT_BUTTON_BAKE_RANDOM_FROM_SONG_GROUP_AND_GENRE;
+      std::string name = GetOneBakedRandomFile(song_, try_genre);
+      if (name.empty()) {
         SCREENMAN->PlayInvalidSound();
         SCREENMAN->SystemMessage(NO_BACKGROUNDS_AVAILABLE);
       } else {
-        BackgroundLayer iLayer = BACKGROUND_LAYER_1;
-        BackgroundChange bgChange;
-        bgChange.m_fStartBeat = GAMESTATE->m_Position.m_fSongBeat;
-        auto& changes = m_pSong->GetBackgroundChanges(iLayer);
+        BackgroundLayer i_layer = BACKGROUND_LAYER_1;
+        BackgroundChange bg_change;
+        bg_change.start_beat_ = GAMESTATE->position_.song_beat_;
+        auto& changes = song_->GetBackgroundChanges(i_layer);
         for (auto bgc = changes.begin(); bgc != changes.end(); ++bgc) {
-          if (bgc->m_fStartBeat == GAMESTATE->m_Position.m_fSongBeat) {
-            bgChange = *bgc;
+          if (bgc->start_beat_ == GAMESTATE->position_.song_beat_) {
+            bg_change = *bgc;
             changes.erase(bgc);
             break;
           }
         }
-        bgChange.m_def.m_sFile1 = sName;
-        m_pSong->AddBackgroundChange(iLayer, bgChange);
-        m_soundMarker.Play(true);
+        bg_change.def_.file1_ = name;
+        song_->AddBackgroundChange(i_layer, bg_change);
+        sound_marker_.Play(true);
       }
     }
       return true;
@@ -3510,29 +4032,29 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       HandleMainMenuChoice(play_selection);
       return true;
     case EDIT_BUTTON_RECORD_SELECTION:
-      if (m_NoteFieldEdit.m_iBeginMarker != -1 &&
-          m_NoteFieldEdit.m_iEndMarker != -1) {
+      if (note_field_edit_.begin_marker_ != -1 &&
+          note_field_edit_.end_marker_ != -1) {
         HandleAlterMenuChoice(record);
       } else {
         if (g_iDefaultRecordLength.Get() == -1) {
-          m_iStartPlayingAt =
-              BeatToNoteRow(GetAppropriatePosition().m_fSongBeat);
-          m_iStopPlayingAt =
-              std::max(m_iStartPlayingAt, m_NoteDataEdit.GetLastRow() + 1);
+          start_playing_at_ =
+              BeatToNoteRow(GetAppropriatePosition().song_beat_);
+          stop_playing_at_ =
+              std::max(start_playing_at_, note_data_edit_.GetLastRow() + 1);
         } else {
-          m_iStartPlayingAt = BeatToNoteRow(ftruncf(
-              GetAppropriatePosition().m_fSongBeat,
+          start_playing_at_ = BeatToNoteRow(ftruncf(
+              GetAppropriatePosition().song_beat_,
               g_iDefaultRecordLength.Get()));
-          m_iStopPlayingAt =
-              m_iStartPlayingAt + BeatToNoteRow(g_iDefaultRecordLength.Get());
+          stop_playing_at_ =
+              start_playing_at_ + BeatToNoteRow(g_iDefaultRecordLength.Get());
         }
 
-        if (GAMESTATE->m_pCurSteps[0]->IsAnEdit()) {
-          m_iStopPlayingAt = std::min(
-              m_iStopPlayingAt, BeatToNoteRow(GetMaximumBeatForNewNote()));
+        if (GAMESTATE->cur_steps_[0]->IsAnEdit()) {
+          stop_playing_at_ = std::min(
+              stop_playing_at_, BeatToNoteRow(GetMaximumBeatForNewNote()));
         }
 
-        if (m_iStartPlayingAt >= m_iStopPlayingAt) {
+        if (start_playing_at_ >= stop_playing_at_) {
           SCREENMAN->PlayInvalidSound();
           return true;
         }
@@ -3541,9 +4063,9 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       }
       return true;
     case EDIT_BUTTON_RECORD_FROM_CURSOR:
-      m_iStartPlayingAt = BeatToNoteRow(GetAppropriatePosition().m_fSongBeat);
-      m_iStopPlayingAt =
-          std::max(m_iStartPlayingAt, m_NoteDataEdit.GetLastRow());
+      start_playing_at_ = BeatToNoteRow(GetAppropriatePosition().song_beat_);
+      stop_playing_at_ =
+          std::max(start_playing_at_, note_data_edit_.GetLastRow());
       TransitionEditState(STATE_RECORDING);
       return true;
 
@@ -3594,47 +4116,66 @@ bool ScreenEdit::InputEdit(const InputEventPlus& input, EditButton EditB) {
       Undo();
       return true;
 
+    case EDIT_BUTTON_REDO:
+      Redo();
+      return true;
+
+    case EDIT_BUTTON_CUT:
+      CutSelectionToClipboard(IsShiftHeld());
+      return true;
+
+    case EDIT_BUTTON_COPY:
+      CopySelectionToClipboard(IsShiftHeld());
+      return true;
+
+    case EDIT_BUTTON_PASTE:
+      PasteClipboardAtCurrentBeat(IsShiftHeld());
+      return true;
+
+    case EDIT_BUTTON_TOGGLE_WAVEFORM:
+      ToggleWaveform();
+      return true;
+
     case EDIT_BUTTON_SWITCH_PLAYERS:
-      if (m_InputPlayerNumber == PLAYER_INVALID) {
+      if (input_player_number_ == PLAYER_INVALID) {
         return false;
       }
-      enum_add(m_InputPlayerNumber, 1);
-      if (m_InputPlayerNumber == NUM_PLAYERS) {
-        m_InputPlayerNumber = PLAYER_1;
+      enum_add(input_player_number_, 1);
+      if (input_player_number_ == NUM_PLAYERS) {
+        input_player_number_ = PLAYER_1;
       }
-      m_soundSwitchPlayer.Play(true);
+      sound_switch_player_.Play(true);
       return true;
 
     case EDIT_BUTTON_SWITCH_TIMINGS:
-      GAMESTATE->m_bIsUsingStepTiming = !GAMESTATE->m_bIsUsingStepTiming;
-      m_soundSwitchTiming.Play(true);
+      GAMESTATE->is_using_step_timing_ = !GAMESTATE->is_using_step_timing_;
+      sound_switch_timing_.Play(true);
       return true;
     default:
       return false;
   }
 }
 
-bool ScreenEdit::InputRecord(const InputEventPlus& input, EditButton EditB) {
-  if (input.type == IET_FIRST_PRESS && EditB == EDIT_BUTTON_RETURN_TO_EDIT) {
+bool ScreenEdit::InputRecord(const InputEventPlus& input, EditButton edit_b) {
+  if (input.type_ == IET_FIRST_PRESS && edit_b == EDIT_BUTTON_RETURN_TO_EDIT) {
     TransitionEditState(STATE_EDITING);
     return true;
   }
 
-  if (input.pn != PLAYER_1) {
+  if (input.pn_ != PLAYER_1) {
     return false;  // ignore
   }
 
-  const int iCol =
-      GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-          ->GameInputToColumn(input.GameI);
+  const int col = GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
+                      ->GameInputToColumn(input.game_i_);
 
   // Is this actually a column? If not, ignore the input.
-  if (iCol == -1) {
+  if (col == -1) {
     return false;
   }
 
-  switch (input.type) {
-    DEFAULT_FAIL(input.type);
+  switch (input.type_) {
+    DEFAULT_FAIL(input.type_);
     case IET_FIRST_PRESS: {
       if (EditIsBeingPressed(EDIT_BUTTON_REMOVE_NOTE)) {
         // Remove notes in Update.
@@ -3642,29 +4183,29 @@ bool ScreenEdit::InputRecord(const InputEventPlus& input, EditButton EditB) {
       }
 
       // Add a tap
-      float fBeat = GetBeat();
-      fBeat = Quantize(fBeat, NoteTypeToBeat(m_SnapDisplay.GetNoteType()));
+      float beat = GetBeat();
+      beat = Quantize(beat, NoteTypeToBeat(snap_display_.GetNoteType()));
 
-      const int iRow = BeatToNoteRow(fBeat);
-      if (iRow < 0) {
+      const int row = BeatToNoteRow(beat);
+      if (row < 0) {
         return false;
       }
 
       // Don't add outside of the range.
-      if (iRow < m_iStartPlayingAt || iRow >= m_iStopPlayingAt) {
+      if (row < start_playing_at_ || row >= stop_playing_at_) {
         return false;
       }
 
       // Remove hold if any so that we don't have taps inside of a hold.
-      int iHeadRow;
-      if (m_NoteDataRecord.IsHoldNoteAtRow(iCol, iRow, &iHeadRow)) {
-        m_NoteDataRecord.SetTapNote(iCol, iHeadRow, TAP_EMPTY);
+      int head_row;
+      if (note_data_record_.IsHoldNoteAtRow(col, row, &head_row)) {
+        note_data_record_.SetTapNote(col, head_row, TAP_EMPTY);
       }
 
       TapNote tn = TAP_ORIGINAL_TAP;
-      tn.pn = m_InputPlayerNumber;
-      m_NoteDataRecord.SetTapNote(iCol, iRow, tn);
-      m_NoteFieldRecord.Step(iCol, TNS_W1);
+      tn.pn_ = input_player_number_;
+      note_data_record_.SetTapNote(col, row, tn);
+      note_field_record_.Step(col, TNS_W1);
     }
       return true;
     case IET_REPEAT:
@@ -3675,18 +4216,18 @@ bool ScreenEdit::InputRecord(const InputEventPlus& input, EditButton EditB) {
 }
 
 bool ScreenEdit::InputRecordPaused(
-    const InputEventPlus& input, EditButton EditB) {
-  if (input.type != IET_FIRST_PRESS) {
+    const InputEventPlus& input, EditButton edit_b) {
+  if (input.type_ != IET_FIRST_PRESS) {
     return false;  // don't care
   }
 
-  switch (EditB) {
+  switch (edit_b) {
     case EDIT_BUTTON_UNDO:
       /* We've already actually committed changes to m_NoteDataEdit, so all we
        * have to do to undo is Undo() as usual, and copy the note data back in.
        */
       Undo();
-      m_NoteDataRecord.CopyAll(m_NoteDataEdit);
+      note_data_record_.CopyAll(note_data_edit_);
       return true;
 
     case EDIT_BUTTON_PLAY_SELECTION:
@@ -3698,9 +4239,9 @@ bool ScreenEdit::InputRecordPaused(
       return true;
 
     case EDIT_BUTTON_RECORD_FROM_CURSOR:
-      if (GAMESTATE->m_pCurSteps[0]->IsAnEdit()) {
-        float fMaximumBeat = GetMaximumBeatForNewNote();
-        if (NoteRowToBeat(m_iStopPlayingAt) >= fMaximumBeat) {
+      if (GAMESTATE->cur_steps_[0]->IsAnEdit()) {
+        float maximum_beat = GetMaximumBeatForNewNote();
+        if (NoteRowToBeat(stop_playing_at_) >= maximum_beat) {
           // We're already at the end.
           SCREENMAN->PlayInvalidSound();
           return true;
@@ -3709,13 +4250,13 @@ bool ScreenEdit::InputRecordPaused(
 
       // Pick up where we left off.
       {
-        int iSize = m_iStopPlayingAt - m_iStartPlayingAt;
-        m_iStartPlayingAt = m_iStopPlayingAt;
-        m_iStopPlayingAt += iSize;
+        int size = stop_playing_at_ - start_playing_at_;
+        start_playing_at_ = stop_playing_at_;
+        stop_playing_at_ += size;
 
-        if (GAMESTATE->m_pCurSteps[0]->IsAnEdit()) {
-          m_iStopPlayingAt = std::min(
-              m_iStopPlayingAt, BeatToNoteRow(GetMaximumBeatForNewNote()));
+        if (GAMESTATE->cur_steps_[0]->IsAnEdit()) {
+          stop_playing_at_ = std::min(
+              stop_playing_at_, BeatToNoteRow(GetMaximumBeatForNewNote()));
         }
       }
 
@@ -3730,8 +4271,8 @@ bool ScreenEdit::InputRecordPaused(
   }
 }
 
-bool ScreenEdit::InputPlay(const InputEventPlus& input, EditButton EditB) {
-  switch (input.type) {
+bool ScreenEdit::InputPlay(const InputEventPlus& input, EditButton edit_b) {
+  switch (input.type_) {
     case IET_RELEASE:
     case IET_FIRST_PRESS:
       break;
@@ -3740,44 +4281,45 @@ bool ScreenEdit::InputPlay(const InputEventPlus& input, EditButton EditB) {
   }
 
   GameButtonType gbt =
-      GAMESTATE->m_pCurGame->GetPerButtonInfo(input.GameI.button)->m_gbt;
+      GAMESTATE->cur_game_->GetPerButtonInfo(input.game_i_.button_)->gbt_;
   if (player_manager_.HandleGameplayInput(input, gbt)) {
     return true;
   };
 
-  if (gbt == GameButtonType_Menu && input.type == IET_FIRST_PRESS) {
-    switch (EditB) {
+  if (gbt == GameButtonType_Menu && input.type_ == IET_FIRST_PRESS) {
+    switch (edit_b) {
       case EDIT_BUTTON_RETURN_TO_EDIT:
         /* When exiting play mode manually, leave the cursor where it is. */
-        m_fBeatToReturnTo = GetAppropriatePosition().m_fSongBeat;
+        beat_to_return_to_ = GetAppropriatePosition().song_beat_;
         TransitionEditState(STATE_EDITING);
         return true;
       case EDIT_BUTTON_OFFSET_UP:
       case EDIT_BUTTON_OFFSET_DOWN: {
-        float fOffsetDelta;
-        switch (EditB) {
-          DEFAULT_FAIL(EditB);
+        float offset_delta;
+        switch (edit_b) {
+          DEFAULT_FAIL(edit_b);
           case EDIT_BUTTON_OFFSET_DOWN:
-            fOffsetDelta = -0.020f;
+            offset_delta = -0.020f;
             break;
           case EDIT_BUTTON_OFFSET_UP:
-            fOffsetDelta = +0.020f;
+            offset_delta = +0.020f;
             break;
         }
 
         if (EditIsBeingPressed(EDIT_BUTTON_ADJUST_FINE)) {
-          fOffsetDelta /= 20; /* 1ms */
-        } else if (input.type == IET_REPEAT) {
-          if (INPUTFILTER->GetSecsHeld(input.DeviceI) < 1.0f) {
-            fOffsetDelta *= 10;
+          offset_delta /= 20; /* 1ms */
+        } else if (input.type_ == IET_REPEAT) {
+          if (INPUTFILTER->GetSecsHeld(input.device_i_) < 1.0f) {
+            offset_delta *= 10;
           } else {
-            fOffsetDelta *= 40;
+            offset_delta *= 40;
           }
         }
 
-        GetAppropriateTimingForUpdate().m_fBeat0OffsetInSeconds += fOffsetDelta;
-        if (!GAMESTATE->m_bIsUsingStepTiming) {
-          GAMESTATE->m_pCurSong->m_fMusicSampleStartSeconds += fOffsetDelta;
+        GetAppropriateTimingForUpdate().beat0_offset_in_seconds_ +=
+            offset_delta;
+        if (!GAMESTATE->is_using_step_timing_) {
+          GAMESTATE->cur_song_->music_sample_start_seconds_ += offset_delta;
         }
       }
         return true;
@@ -3789,23 +4331,23 @@ bool ScreenEdit::InputPlay(const InputEventPlus& input, EditButton EditB) {
 }
 
 void ScreenEdit::TransitionEditState(EditState em) {
-  EditState old = m_EditState;
+  EditState old = edit_state_;
 
   // If we're going from recording to paused, come back when we're done.
   if (old == STATE_RECORDING_PAUSED && em == STATE_PLAYING) {
-    m_bReturnToRecordMenuAfterPlay = true;
+    return_to_record_menu_after_play_ = true;
   }
 
-  const bool bStateChanging = em != old;
+  const bool state_changing = em != old;
 
 #if 0
 	// If switching out of record, open the menu.
 	{
 		bool bGoToRecordMenu = (old == STATE_RECORDING);
-		if( m_bReturnToRecordMenuAfterPlay && old == STATE_PLAYING )
+		if( return_to_record_menu_after_play_ && old == STATE_PLAYING )
 		{
 			bGoToRecordMenu = true;
-			m_bReturnToRecordMenuAfterPlay = false;
+			return_to_record_menu_after_play_ = false;
 		}
 
 		if( bGoToRecordMenu )
@@ -3815,23 +4357,23 @@ void ScreenEdit::TransitionEditState(EditState em) {
 
   // If we're playing music or assist ticks when changing modes, stop.
   SOUND->StopMusic();
-  if (m_pSoundMusic) {
-    m_pSoundMusic->StopPlaying();
+  if (sound_music_) {
+    sound_music_->StopPlaying();
   }
-  m_GameplayAssist.StopPlaying();
-  GAMESTATE->m_bGameplayLeadIn.Set(true);
+  gameplay_assist_.StopPlaying();
+  GAMESTATE->gameplay_lead_in_.Set(true);
 
-  if (bStateChanging) {
+  if (state_changing) {
     switch (old) {
       case STATE_EDITING:
         // If exiting EDIT mode, save the cursor position.
-        m_fBeatToReturnTo = GetAppropriatePosition().m_fSongBeat;
+        beat_to_return_to_ = GetAppropriatePosition().song_beat_;
         break;
 
       case STATE_PLAYING:
         AdjustSync::HandleSongEnd();
-        if (!GAMESTATE->m_bIsUsingStepTiming) {
-          GAMESTATE->m_pCurSteps[main_player_]->m_Timing = backupStepTiming;
+        if (!GAMESTATE->is_using_step_timing_) {
+          GAMESTATE->cur_steps_[main_player_]->timing_ = backup_step_timing_;
         }
         if (AdjustSync::IsSyncDataChanged()) {
           ScreenSaveSync::PromptSaveSync();
@@ -3840,17 +4382,17 @@ void ScreenEdit::TransitionEditState(EditState em) {
 
       case STATE_RECORDING:
         SetDirty(true);
-        if (!GAMESTATE->m_bIsUsingStepTiming) {
-          GAMESTATE->m_pCurSteps[PLAYER_1]->m_Timing = backupStepTiming;
+        if (!GAMESTATE->is_using_step_timing_) {
+          GAMESTATE->cur_steps_[PLAYER_1]->timing_ = backup_step_timing_;
         }
-        SaveUndo();
+        SaveUndo("Record");
 
         // delete old TapNotes in the range
-        m_NoteDataEdit.ClearRange(m_iStartPlayingAt, m_iStopPlayingAt);
-        m_NoteDataEdit.CopyRange(
-            m_NoteDataRecord, m_iStartPlayingAt, m_iStopPlayingAt,
-            m_iStartPlayingAt);
-        m_NoteDataRecord.ClearAll();
+        note_data_edit_.ClearRange(start_playing_at_, stop_playing_at_);
+        note_data_edit_.CopyRange(
+            note_data_record_, start_playing_at_, stop_playing_at_,
+            start_playing_at_);
+        note_data_record_.ClearAll();
 
         CheckNumberOfNotesAndUndo();
         break;
@@ -3864,12 +4406,12 @@ void ScreenEdit::TransitionEditState(EditState em) {
   if (em != STATE_EDITING) {
     // Stop displaying course attacks, if any.
     FOREACH_EnabledPlayer(pn) {
-      GAMESTATE->m_pPlayerState[pn]->RemoveActiveAttacks();
+      GAMESTATE->player_state_[pn]->RemoveActiveAttacks();
       // Load the player's default PlayerOptions.
-      GAMESTATE->m_pPlayerState[pn]->RebuildPlayerOptionsFromActiveAttacks();
+      GAMESTATE->player_state_[pn]->RebuildPlayerOptionsFromActiveAttacks();
 
       // Snap to current options.
-      GAMESTATE->m_pPlayerState[pn]->m_PlayerOptions.SetCurrentToLevel(
+      GAMESTATE->player_state_[pn]->player_options_.SetCurrentToLevel(
           ModsLevel_Stage);
     }
   }
@@ -3879,51 +4421,51 @@ void ScreenEdit::TransitionEditState(EditState em) {
     case STATE_EDITING:
       // Important: people will stop playing, change the BG and start again;
       // make sure we reload
-      m_Background.Unload();
-      m_Foreground.Unload();
+      background_.Unload();
+      foreground_.Unload();
 
       // Restore the cursor position + Quantize + Clamp
       SetBeat(
           std::max(
               0.0f, Quantize(
-                        m_fBeatToReturnTo,
-                        NoteTypeToBeat(m_SnapDisplay.GetNoteType()))));
-      GAMESTATE->m_bInStepEditor = true;
+                        beat_to_return_to_,
+                        NoteTypeToBeat(snap_display_.GetNoteType()))));
+      GAMESTATE->in_step_editor_ = true;
       break;
 
     case STATE_PLAYING:
     case STATE_RECORDING: {
-      m_NoteDataEdit.RevalidateATIs(std::vector<int>(), false);
-      if (bStateChanging) {
+      note_data_edit_.RevalidateATIs(std::vector<int>(), false);
+      if (state_changing) {
         AdjustSync::ResetOriginalSyncData();
       }
 
       /* Give a lead-in.  If we're loading Player, this must be done first.
        * Also be sure to get the right timing. */
-      float fSeconds = GetAppropriateTiming().GetElapsedTimeFromBeat(
-                           NoteRowToBeat(m_iStartPlayingAt)) -
-                       PREFSMAN->m_EditRecordModeLeadIn;
+      float seconds = GetAppropriateTiming().GetElapsedTimeFromBeat(
+                          NoteRowToBeat(start_playing_at_)) -
+                      PREFSMAN->edit_record_mode_lead_in_;
       GAMESTATE->UpdateSongPosition(
-          fSeconds, GetAppropriateTiming(), RageZeroTimer);
+          seconds, GetAppropriateTiming(), RageZeroTimer);
 
-      GAMESTATE->m_bGameplayLeadIn.Set(false);
+      GAMESTATE->gameplay_lead_in_.Set(false);
 
-      if (!GAMESTATE->m_bIsUsingStepTiming) {
+      if (!GAMESTATE->is_using_step_timing_) {
         // Substitute the song timing for the step timing during
         // preview if we're in song mode
-        backupStepTiming = GAMESTATE->m_pCurSteps[main_player_]->m_Timing;
-        GAMESTATE->m_pCurSteps[main_player_]->m_Timing.Clear();
+        backup_step_timing_ = GAMESTATE->cur_steps_[main_player_]->timing_;
+        GAMESTATE->cur_steps_[main_player_]->timing_.Clear();
       }
 
       /* Reset the note skin, in case preferences have changed. */
       // XXX
       // GAMESTATE->ResetNoteSkins();
       // GAMESTATE->res
-      GAMESTATE->m_bInStepEditor = false;
+      GAMESTATE->in_step_editor_ = false;
       break;
     }
     case STATE_RECORDING_PAUSED:
-      GAMESTATE->m_bInStepEditor = false;
+      GAMESTATE->in_step_editor_ = false;
       break;
   }
 
@@ -3932,34 +4474,34 @@ void ScreenEdit::TransitionEditState(EditState em) {
       // If we're in course display mode, set that up.
       SetupCourseAttacks();
       player_manager_.SetupAutoplay();
-      player_manager_.ReloadNoteData(m_NoteDataEdit);
+      player_manager_.ReloadNoteData(note_data_edit_);
 
       if (g_bEditorShowBGChangesPlay) {
         /* FirstBeat affects backgrounds, so commit changes to memory (not to
          * disk) and recalc it. */
-        Steps* pSteps = GAMESTATE->m_pCurSteps[main_player_];
-        ASSERT(pSteps != nullptr);
-        pSteps->SetNoteData(m_NoteDataEdit);
-        m_pSong->ReCalculateStepStatsAndLastSecond();
+        Steps* steps = GAMESTATE->cur_steps_[main_player_];
+        ASSERT(steps != nullptr);
+        steps->SetNoteData(note_data_edit_);
+        song_->ReCalculateStepStatsAndLastSecond(false);
 
         // TODO: Background videos don't support seeking, when they do, make
         // sure to load the appropriate part of the video.
-        m_Background.Unload();
-        m_Background.LoadFromSong(m_pSong);
+        background_.Unload();
+        background_.LoadFromSong(song_);
 
-        m_Foreground.Unload();
-        m_Foreground.LoadFromSong(m_pSong);
+        foreground_.Unload();
+        foreground_.LoadFromSong(song_);
       }
 
       break;
     case STATE_RECORDING:
     case STATE_RECORDING_PAUSED:
       // initialize m_NoteFieldRecord
-      m_NoteDataRecord.CopyAll(m_NoteDataEdit);
+      note_data_record_.CopyAll(note_data_edit_);
 
       // highlight the section being recorded
-      m_NoteFieldRecord.m_iBeginMarker = m_iStartPlayingAt;
-      m_NoteFieldRecord.m_iEndMarker = m_iStopPlayingAt;
+      note_field_record_.begin_marker_ = start_playing_at_;
+      note_field_record_.end_marker_ = stop_playing_at_;
 
       break;
     default:
@@ -3967,71 +4509,71 @@ void ScreenEdit::TransitionEditState(EditState em) {
   }
 
   // Show/hide depending on edit state (em)
-  m_sprOverlay->PlayCommand(EditStateToString(em));
-  m_sprUnderlay->PlayCommand(EditStateToString(em));
+  spr_overlay_->PlayCommand(EditStateToString(em));
+  spr_underlay_->PlayCommand(EditStateToString(em));
 
-  m_Background.SetVisible(g_bEditorShowBGChangesPlay && em != STATE_EDITING);
-  m_textInputTips.SetVisible(em == STATE_EDITING);
-  m_textInfo.SetVisible(em == STATE_EDITING);
+  background_.SetVisible(g_bEditorShowBGChangesPlay && em != STATE_EDITING);
+  text_input_tips_.SetVisible(em == STATE_EDITING);
+  text_info_.SetVisible(em == STATE_EDITING);
   // Play the OnCommands again so that these will be re-hidden if the OnCommand
   // hides them.
   if (em == STATE_EDITING) {
-    m_textInputTips.PlayCommand("On");
-    m_textInfo.PlayCommand("On");
+    text_input_tips_.PlayCommand("On");
+    text_info_.PlayCommand("On");
   }
-  m_textPlayRecordHelp.SetVisible(em != STATE_EDITING);
-  m_SnapDisplay.SetVisible(em == STATE_EDITING);
-  m_NoteFieldEdit.SetVisible(em == STATE_EDITING);
-  m_NoteFieldRecord.SetVisible(
+  text_play_record_help_.SetVisible(em != STATE_EDITING);
+  snap_display_.SetVisible(em == STATE_EDITING);
+  note_field_edit_.SetVisible(em == STATE_EDITING);
+  note_field_record_.SetVisible(
       em == STATE_RECORDING || em == STATE_RECORDING_PAUSED);
 
   player_manager_.SetVisible(em == STATE_PLAYING);
-  m_Foreground.SetVisible(g_bEditorShowBGChangesPlay && em != STATE_EDITING);
+  foreground_.SetVisible(g_bEditorShowBGChangesPlay && em != STATE_EDITING);
 
   switch (em) {
     case STATE_PLAYING:
     case STATE_RECORDING: {
-      const float fStartSeconds =
+      const float start_seconds =
           GetAppropriateTiming().GetElapsedTimeFromBeat(GetBeat());
-      LOG->Trace("Starting playback at %f", fStartSeconds);
+      LOG->Trace("Starting playback at %f", start_seconds);
 
       RageSoundParams p;
-      p.m_fSpeed = GAMESTATE->m_SongOptions.GetCurrent().m_fMusicRate;
-      p.m_StartSecond = fStartSeconds;
-      p.StopMode = RageSoundParams::M_CONTINUE;
-      m_pSoundMusic->SetProperty("AccurateSync", true);
-      m_pSoundMusic->Play(false, &p);
+      p.speed_ = GAMESTATE->song_options_.GetCurrent().music_rate_;
+      p.start_second_ = start_seconds;
+      p.stop_mode_ = RageSoundParams::M_CONTINUE;
+      sound_music_->SetProperty("AccurateSync", true);
+      sound_music_->Play(false, &p);
       break;
     }
     default:
       break;
   }
 
-  m_EditState = em;
+  edit_state_ = em;
 }
 
-void ScreenEdit::ScrollTo(float fDestinationBeat) {
-  rage_clamp(fDestinationBeat, 0, GetMaximumBeatForMoving());
+void ScreenEdit::ScrollTo(float destination_beat) {
+  rage_clamp(destination_beat, 0, GetMaximumBeatForMoving());
 
   // Don't play the sound and do the hold note logic below if our position
   // didn't change.
-  const float fOriginalBeat = GetAppropriatePosition().m_fSongBeat;
-  if (fOriginalBeat == fDestinationBeat) {
+  const float original_beat = GetAppropriatePosition().song_beat_;
+  if (original_beat == destination_beat) {
     return;
   }
 
-  SetBeat(fDestinationBeat);
+  SetBeat(destination_beat);
 
   // check to see if they're holding a button
   for (int n = 0; n < NUM_EDIT_BUTTON_COLUMNS; n++) {
-    int iCol = n;
+    int col = n;
 
     // Ctrl + number = input to right half
     if (EditIsBeingPressed(EDIT_BUTTON_RIGHT_SIDE)) {
-      ShiftToRightSide(iCol, m_NoteDataEdit.GetNumTracks());
+      ShiftToRightSide(col, note_data_edit_.GetNumTracks());
     }
 
-    if (iCol >= m_NoteDataEdit.GetNumTracks()) {
+    if (col >= note_data_edit_.GetNumTracks()) {
       continue;  // skip
     }
 
@@ -4041,8 +4583,8 @@ void ScreenEdit::ScrollTo(float fDestinationBeat) {
     }
 
     // create a new hold note
-    int iStartRow = BeatToNoteRow(std::min(fOriginalBeat, fDestinationBeat));
-    int iEndRow = BeatToNoteRow(std::max(fOriginalBeat, fDestinationBeat));
+    int start_row = BeatToNoteRow(std::min(original_beat, destination_beat));
+    int end_row = BeatToNoteRow(std::max(original_beat, destination_beat));
 
     // Don't SaveUndo.  We want to undo the whole hold, not just the last
     // segment that the user made.  Dragging the hold bigger can only absorb and
@@ -4051,32 +4593,35 @@ void ScreenEdit::ScrollTo(float fDestinationBeat) {
                      ? TAP_ORIGINAL_ROLL_HEAD
                      : TAP_ORIGINAL_HOLD_HEAD;
 
-    tn.pn = m_InputPlayerNumber;
-    m_NoteDataEdit.AddHoldNote(iCol, iStartRow, iEndRow, tn);
+    tn.pn_ = input_player_number_;
+    note_data_edit_.AddHoldNote(col, start_row, end_row, tn);
   }
 
   if (EditIsBeingPressed(EDIT_BUTTON_SCROLL_SELECT)) {
     /* Shift is being held.
      * If this is the first time we've moved since shift was depressed,
      * the old position (before this move) becomes the start pos: */
-    int iDestinationRow = BeatToNoteRow(fDestinationBeat);
-    if (m_iShiftAnchor == -1) {
-      m_iShiftAnchor = BeatToNoteRow(fOriginalBeat);
+    int destination_row = BeatToNoteRow(destination_beat);
+    if (shift_anchor_ == -1) {
+      shift_anchor_ = BeatToNoteRow(original_beat);
     }
 
-    if (iDestinationRow == m_iShiftAnchor) {
+    if (destination_row == shift_anchor_) {
       // We're back at the anchor, so we have nothing selected.
-      m_NoteFieldEdit.m_iBeginMarker = m_NoteFieldEdit.m_iEndMarker = -1;
+      note_field_edit_.begin_marker_ = note_field_edit_.end_marker_ = -1;
     } else {
-      m_NoteFieldEdit.m_iBeginMarker = m_iShiftAnchor;
-      m_NoteFieldEdit.m_iEndMarker = iDestinationRow;
-      if (m_NoteFieldEdit.m_iBeginMarker > m_NoteFieldEdit.m_iEndMarker) {
-        std::swap(m_NoteFieldEdit.m_iBeginMarker, m_NoteFieldEdit.m_iEndMarker);
+      note_field_edit_.begin_marker_ = shift_anchor_;
+      note_field_edit_.end_marker_ = destination_row;
+      if (note_field_edit_.begin_marker_ > note_field_edit_.end_marker_) {
+        std::swap(note_field_edit_.begin_marker_, note_field_edit_.end_marker_);
       }
     }
   }
-
-  m_soundChangeLine.Play(true);
+  GAMESTATE->position_.music_seconds_ =
+      GetAppropriateTiming().GetElapsedTimeFromBeat(destination_beat);
+  sound_change_line_.Play(true);
+  spr_overlay_->PlayCommand("ScrollSong");
+  spr_underlay_->PlayCommand("ScrollSong");
 }
 
 static LocalizedString NEW_KEYSOUND_FILE(
@@ -4084,31 +4629,25 @@ static LocalizedString NEW_KEYSOUND_FILE(
 
 void ScreenEdit::HandleMessage(const Message& msg) {
   if (msg == "Judgment") {
-    PlayerNumber pn;
-    msg.GetParam("Player", pn);
-
-    if (GAMESTATE->m_pPlayerState[main_player_]
-            ->m_PlayerOptions.GetCurrent()
-            .m_bMuteOnError) {
-      RageSoundReader* pSoundReader = m_AutoKeysounds.GetPlayerSound(pn);
-      if (pSoundReader == nullptr) {
-        pSoundReader = m_AutoKeysounds.GetSharedSound();
-      }
+    if (GAMESTATE->player_state_[main_player_]
+            ->player_options_.GetCurrent()
+            .mute_on_error_) {
+      RageSoundReader* sound_reader = auto_keysounds_.GetSharedSound();
 
       HoldNoteScore hns;
       msg.GetParam("HoldNoteScore", hns);
       TapNoteScore tns;
       msg.GetParam("TapNoteScore", tns);
 
-      bool bOn = false;
+      bool on = false;
       if (hns != HoldNoteScore_Invalid) {
-        bOn = hns != HNS_LetGo;
+        on = hns != HNS_LetGo;
       } else {
-        bOn = tns != TNS_Miss;
+        on = tns != TNS_Miss;
       }
 
-      if (pSoundReader) {
-        pSoundReader->SetProperty("Volume", bOn ? 1.0f : 0.0f);
+      if (sound_reader) {
+        sound_reader->SetProperty("Volume", on ? 1.0f : 0.0f);
       }
     }
   }
@@ -4130,169 +4669,170 @@ static LocalizedString EDIT_EXISTING_MOD("ScreenEdit", "Edit Existing Mod");
 static LocalizedString EDIT_ATTACK_START("ScreenEdit", "Edit Attack Start");
 static LocalizedString EDIT_ATTACK_LENGTH("ScreenEdit", "Edit Attack Length");
 
-void ScreenEdit::HandleScreenMessage(const ScreenMessage SM) {
-  if (SM != SM_UpdateTextInfo) {
-    m_bTextInfoNeedsUpdate = true;
+void ScreenEdit::HandleScreenMessage(const ScreenMessage sm) {
+  if (sm != SM_UpdateTextInfo) {
+    text_info_needs_update_ = true;
   }
 
-  if (SM == SM_UpdateTextInfo) {
+  if (sm == SM_UpdateTextInfo) {
     UpdateTextInfo();
     this->PostScreenMessage(SM_UpdateTextInfo, 0.1f);
-  } else if (SM == SM_GoToNextScreen) {
-    GAMESTATE->m_EditMode = EditMode_Invalid;
-  } else if (SM == SM_BackFromMainMenu) {
+  } else if (sm == SM_GoToNextScreen) {
+    GAMESTATE->edit_mode_ = EditMode_Invalid;
+  } else if (sm == SM_BackFromMainMenu) {
     HandleMainMenuChoice(
-        (MainMenuChoice)ScreenMiniMenu::s_iLastRowCode,
-        ScreenMiniMenu::s_viLastAnswers);
-  } else if (SM == SM_BackFromAreaMenu) {
+        (MainMenuChoice)ScreenMiniMenu::last_row_code_,
+        ScreenMiniMenu::last_answers_);
+  } else if (sm == SM_BackFromAreaMenu) {
     AreaMenuChoice amc =
-        static_cast<AreaMenuChoice>(ScreenMiniMenu::s_iLastRowCode);
-    const std::vector<int>& answers = ScreenMiniMenu::s_viLastAnswers;
+        static_cast<AreaMenuChoice>(ScreenMiniMenu::last_row_code_);
+    const std::vector<int>& answers = ScreenMiniMenu::last_answers_;
     HandleAreaMenuChoice(amc, answers);
-  } else if (SM == SM_BackFromAlterMenu) {
+  } else if (sm == SM_BackFromAlterMenu) {
     HandleAlterMenuChoice(
-        (AlterMenuChoice)ScreenMiniMenu::s_iLastRowCode,
-        ScreenMiniMenu::s_viLastAnswers);
-  } else if (SM == SM_BackFromArbitraryRemap) {
-    HandleArbitraryRemapping(ScreenTextEntry::s_sLastAnswer);
-  } else if (SM == SM_BackFromStepsInformation) {
+        (AlterMenuChoice)ScreenMiniMenu::last_row_code_,
+        ScreenMiniMenu::last_answers_);
+  } else if (sm == SM_BackFromArbitraryRemap) {
+    HandleArbitraryRemapping(ScreenTextEntry::last_answer_);
+  } else if (sm == SM_BackFromStepsInformation) {
     HandleStepsInformationChoice(
-        (StepsInformationChoice)ScreenMiniMenu::s_iLastRowCode,
-        ScreenMiniMenu::s_viLastAnswers);
-  } else if (SM == SM_BackFromStepsData) {
+        (StepsInformationChoice)ScreenMiniMenu::last_row_code_,
+        ScreenMiniMenu::last_answers_);
+  } else if (sm == SM_BackFromStepsData) {
     HandleStepsDataChoice(
-        (StepsDataChoice)ScreenMiniMenu::s_iLastRowCode,
-        ScreenMiniMenu::s_viLastAnswers);
+        (StepsDataChoice)ScreenMiniMenu::last_row_code_,
+        ScreenMiniMenu::last_answers_);
   }
 
-  else if (SM == SM_BackFromSongInformation) {
+  else if (sm == SM_BackFromSongInformation) {
     HandleSongInformationChoice(
-        (SongInformationChoice)ScreenMiniMenu::s_iLastRowCode,
-        ScreenMiniMenu::s_viLastAnswers);
-  } else if (SM == SM_BackFromTimingDataInformation) {
+        (SongInformationChoice)ScreenMiniMenu::last_row_code_,
+        ScreenMiniMenu::last_answers_);
+  } else if (sm == SM_BackFromTimingDataInformation) {
     HandleTimingDataInformationChoice(
-        (TimingDataInformationChoice)ScreenMiniMenu::s_iLastRowCode,
-        ScreenMiniMenu::s_viLastAnswers);
-  } else if (SM == SM_BackFromTimingDataChangeInformation) {
+        (TimingDataInformationChoice)ScreenMiniMenu::last_row_code_,
+        ScreenMiniMenu::last_answers_);
+  } else if (sm == SM_BackFromTimingDataChangeInformation) {
     HandleTimingDataChangeChoice(
-        (TimingDataChangeChoice)ScreenMiniMenu::s_iLastRowCode,
-        ScreenMiniMenu::s_viLastAnswers);
-  } else if (SM == SM_BackFromDifficultyMeterChange) {
-    int i = StringToInt(ScreenTextEntry::s_sLastAnswer);
-    GAMESTATE->m_pCurSteps[PLAYER_1]->SetMeter(i);
+        (TimingDataChangeChoice)ScreenMiniMenu::last_row_code_,
+        ScreenMiniMenu::last_answers_);
+  } else if (sm == SM_BackFromAdjustSyncMenu) {
+    if (!ScreenMiniMenu::cancelled_) {
+      HandleAdjustSyncMenuChoice(ScreenMiniMenu::last_row_code_);
+    }
+  } else if (sm == SM_BackFromDifficultyMeterChange) {
+    int i = StringToInt(ScreenTextEntry::last_answer_);
+    GAMESTATE->cur_steps_[PLAYER_1]->SetMeter(i);
     SetDirty(true);
   } else if (
-      SM == SM_BackFromBeat0Change && !ScreenTextEntry::s_bCancelledLast) {
-    float fBeat0 = StringToFloat(ScreenTextEntry::s_sLastAnswer);
+      sm == SM_BackFromBeat0Change && !ScreenTextEntry::cancelled_last_) {
+    float beat0 = StringToFloat(ScreenTextEntry::last_answer_);
 
     TimingData& timing = GetAppropriateTimingForUpdate();
-    float old = timing.m_fBeat0OffsetInSeconds;
-    timing.m_fBeat0OffsetInSeconds = fBeat0;
-    float delta = timing.m_fBeat0OffsetInSeconds - old;
+    float old = timing.beat0_offset_in_seconds_;
+    timing.beat0_offset_in_seconds_ = beat0;
+    float delta = timing.beat0_offset_in_seconds_ - old;
 
-    if (GAMESTATE->m_bIsUsingStepTiming) {
-      GAMESTATE->m_pCurSteps[PLAYER_1]->m_Attacks.UpdateStartTimes(delta);
+    if (GAMESTATE->is_using_step_timing_) {
+      GAMESTATE->cur_steps_[PLAYER_1]->GetStepsAttacks().UpdateStartTimes(
+          delta);
     } else {
-      GAMESTATE->m_pCurSong->m_Attacks.UpdateStartTimes(delta);
-      GAMESTATE->m_pCurSong->m_fMusicSampleStartSeconds += delta;
+      GAMESTATE->cur_song_->attacks_.UpdateStartTimes(delta);
+      GAMESTATE->cur_song_->music_sample_start_seconds_ += delta;
     }
 
     SetDirty(true);
-  } else if (SM == SM_BackFromBPMChange && !ScreenTextEntry::s_bCancelledLast) {
-    float fBPM = StringToFloat(ScreenTextEntry::s_sLastAnswer);
+  } else if (sm == SM_BackFromBPMChange && !ScreenTextEntry::cancelled_last_) {
+    float bpm = StringToFloat(ScreenTextEntry::last_answer_);
 
-    if (fBPM > 0) {
-      GetAppropriateTimingForUpdate().AddSegment(BPMSegment(GetRow(), fBPM));
+    if (bpm > 0) {
+      GetAppropriateTimingForUpdate().AddSegment(BPMSegment(GetRow(), bpm));
+    }
+
+    SetDirty(true);
+  } else if (sm == SM_BackFromStopChange && !ScreenTextEntry::cancelled_last_) {
+    float stop = StringToFloat(ScreenTextEntry::last_answer_);
+
+    if (stop >= 0) {
+      GetAppropriateTimingForUpdate().AddSegment(StopSegment(GetRow(), stop));
     }
 
     SetDirty(true);
   } else if (
-      SM == SM_BackFromStopChange && !ScreenTextEntry::s_bCancelledLast) {
-    float fStop = StringToFloat(ScreenTextEntry::s_sLastAnswer);
+      sm == SM_BackFromDelayChange && !ScreenTextEntry::cancelled_last_) {
+    float delay = StringToFloat(ScreenTextEntry::last_answer_);
 
-    if (fStop >= 0) {
-      GetAppropriateTimingForUpdate().AddSegment(StopSegment(GetRow(), fStop));
+    if (delay >= 0) {
+      GetAppropriateTimingForUpdate().AddSegment(DelaySegment(GetRow(), delay));
     }
 
     SetDirty(true);
   } else if (
-      SM == SM_BackFromDelayChange && !ScreenTextEntry::s_bCancelledLast) {
-    float fDelay = StringToFloat(ScreenTextEntry::s_sLastAnswer);
+      sm == SM_BackFromTickcountChange && !ScreenTextEntry::cancelled_last_) {
+    int tick = StringToInt(ScreenTextEntry::last_answer_);
 
-    if (fDelay >= 0) {
+    if (tick >= 0 && tick <= ROWS_PER_BEAT) {
       GetAppropriateTimingForUpdate().AddSegment(
-          DelaySegment(GetRow(), fDelay));
+          TickcountSegment(GetRow(), tick));
     }
 
     SetDirty(true);
   } else if (
-      SM == SM_BackFromTickcountChange && !ScreenTextEntry::s_bCancelledLast) {
-    int iTick = StringToInt(ScreenTextEntry::s_sLastAnswer);
-
-    if (iTick >= 0 && iTick <= ROWS_PER_BEAT) {
-      GetAppropriateTimingForUpdate().AddSegment(
-          TickcountSegment(GetRow(), iTick));
-    }
-
-    SetDirty(true);
-  } else if (
-      SM == SM_BackFromComboChange && !ScreenTextEntry::s_bCancelledLast) {
-    int iCombo, iMiss;
+      sm == SM_BackFromComboChange && !ScreenTextEntry::cancelled_last_) {
+    int combo, miss;
 
     if (sscanf(
-            ScreenTextEntry::s_sLastAnswer.c_str(), " %d / %d ", &iCombo,
-            &iMiss) == 2) {
+            ScreenTextEntry::last_answer_.c_str(), " %d / %d ", &combo,
+            &miss) == 2) {
       GetAppropriateTimingForUpdate().AddSegment(
-          ComboSegment(GetRow(), iCombo, iMiss));
+          ComboSegment(GetRow(), combo, miss));
     }
 
     SetDirty(true);
   } else if (
-      SM == SM_BackFromLabelChange && !ScreenTextEntry::s_bCancelledLast) {
-    std::string sLabel = ScreenTextEntry::s_sLastAnswer;
+      sm == SM_BackFromLabelChange && !ScreenTextEntry::cancelled_last_) {
+    std::string label = ScreenTextEntry::last_answer_;
 
-    if (!GetAppropriateTiming().DoesLabelExist(sLabel)) {
+    if (!GetAppropriateTiming().DoesLabelExist(label)) {
       // XXX: these should be in the NotesWriters where they're needed.
-      Replace(sLabel, "=", "_");
-      Replace(sLabel, ",", "_");
-      GetAppropriateTimingForUpdate().AddSegment(
-          LabelSegment(GetRow(), sLabel));
+      Replace(label, "=", "_");
+      Replace(label, ",", "_");
+      GetAppropriateTimingForUpdate().AddSegment(LabelSegment(GetRow(), label));
       SetDirty(true);
     }
-  } else if (
-      SM == SM_BackFromWarpChange && !ScreenTextEntry::s_bCancelledLast) {
-    float fWarp = StringToFloat(ScreenTextEntry::s_sLastAnswer);
-    if (fWarp >= 0)  // allow 0 to kill a warp.
+  } else if (sm == SM_BackFromWarpChange && !ScreenTextEntry::cancelled_last_) {
+    float warp = StringToFloat(ScreenTextEntry::last_answer_);
+    if (warp >= 0)  // allow 0 to kill a warp.
     {
-      GetAppropriateTimingForUpdate().SetWarpAtBeat(GetBeat(), fWarp);
+      GetAppropriateTimingForUpdate().SetWarpAtBeat(GetBeat(), warp);
       SetDirty(true);
     }
   } else if (
-      SM == SM_BackFromSpeedPercentChange &&
-      !ScreenTextEntry::s_bCancelledLast) {
-    float fNum = StringToFloat(ScreenTextEntry::s_sLastAnswer);
-    GetAppropriateTimingForUpdate().SetSpeedPercentAtBeat(GetBeat(), fNum);
+      sm == SM_BackFromSpeedPercentChange &&
+      !ScreenTextEntry::cancelled_last_) {
+    float f_num = StringToFloat(ScreenTextEntry::last_answer_);
+    GetAppropriateTimingForUpdate().SetSpeedPercentAtBeat(GetBeat(), f_num);
     SetDirty(true);
   } else if (
-      SM == SM_BackFromSpeedWaitChange && !ScreenTextEntry::s_bCancelledLast) {
-    float fDen = StringToFloat(ScreenTextEntry::s_sLastAnswer);
-    if (fDen >= 0) {
-      GetAppropriateTimingForUpdate().SetSpeedWaitAtBeat(GetBeat(), fDen);
+      sm == SM_BackFromSpeedWaitChange && !ScreenTextEntry::cancelled_last_) {
+    float den = StringToFloat(ScreenTextEntry::last_answer_);
+    if (den >= 0) {
+      GetAppropriateTimingForUpdate().SetSpeedWaitAtBeat(GetBeat(), den);
     }
     SetDirty(true);
   } else if (
-      SM == SM_BackFromSpeedModeChange && !ScreenTextEntry::s_bCancelledLast) {
-    if (ScreenTextEntry::s_sLastAnswer.substr(0, 1) == "b" ||
-        ScreenTextEntry::s_sLastAnswer.substr(0, 1) == "B") {
+      sm == SM_BackFromSpeedModeChange && !ScreenTextEntry::cancelled_last_) {
+    if (ScreenTextEntry::last_answer_.substr(0, 1) == "b" ||
+        ScreenTextEntry::last_answer_.substr(0, 1) == "B") {
       GetAppropriateTimingForUpdate().SetSpeedModeAtBeat(
           GetBeat(), SpeedSegment::UNIT_BEATS);
     } else if (
-        ScreenTextEntry::s_sLastAnswer.substr(0, 1) == "s" ||
-        ScreenTextEntry::s_sLastAnswer.substr(0, 1) == "S") {
+        ScreenTextEntry::last_answer_.substr(0, 1) == "s" ||
+        ScreenTextEntry::last_answer_.substr(0, 1) == "S") {
       GetAppropriateTimingForUpdate().SetSpeedModeAtBeat(
           GetBeat(), SpeedSegment::UNIT_SECONDS);
     } else {
-      int tmp = StringToInt(ScreenTextEntry::s_sLastAnswer);
+      int tmp = StringToInt(ScreenTextEntry::last_answer_);
 
       SpeedSegment::BaseUnit unit =
           (tmp == 0) ? SpeedSegment::UNIT_BEATS : SpeedSegment::UNIT_SECONDS;
@@ -4301,56 +4841,55 @@ void ScreenEdit::HandleScreenMessage(const ScreenMessage SM) {
     }
     SetDirty(true);
   } else if (
-      SM == SM_BackFromScrollChange && !ScreenTextEntry::s_bCancelledLast) {
-    float fNum = StringToFloat(ScreenTextEntry::s_sLastAnswer);
-    GetAppropriateTimingForUpdate().SetScrollAtBeat(GetBeat(), fNum);
+      sm == SM_BackFromScrollChange && !ScreenTextEntry::cancelled_last_) {
+    float f_num = StringToFloat(ScreenTextEntry::last_answer_);
+    GetAppropriateTimingForUpdate().SetScrollAtBeat(GetBeat(), f_num);
     SetDirty(true);
-  } else if (
-      SM == SM_BackFromFakeChange && !ScreenTextEntry::s_bCancelledLast) {
-    float fFake = StringToFloat(ScreenTextEntry::s_sLastAnswer);
-    if (fFake >= 0)  // allow 0 to kill a fake.
+  } else if (sm == SM_BackFromFakeChange && !ScreenTextEntry::cancelled_last_) {
+    float fake = StringToFloat(ScreenTextEntry::last_answer_);
+    if (fake >= 0)  // allow 0 to kill a fake.
     {
-      GetAppropriateTimingForUpdate().AddSegment(FakeSegment(GetRow(), fFake));
+      GetAppropriateTimingForUpdate().AddSegment(FakeSegment(GetRow(), fake));
       SetDirty(true);
     }
   } else if (
-      SM == SM_BackFromStepMusicChange && !ScreenTextEntry::s_bCancelledLast) {
+      sm == SM_BackFromStepMusicChange && !ScreenTextEntry::cancelled_last_) {
     // Reload the music because it just changed. -Kyz
-    m_AutoKeysounds.FinishLoading();
-    m_pSoundMusic = m_AutoKeysounds.GetSound();
-  } else if (SM == SM_BackFromBGChange) {
+    auto_keysounds_.FinishLoading();
+    sound_music_ = auto_keysounds_.GetSound();
+  } else if (sm == SM_BackFromBGChange) {
     HandleBGChangeChoice(
-        (BGChangeChoice)ScreenMiniMenu::s_iLastRowCode,
-        ScreenMiniMenu::s_viLastAnswers);
+        (BGChangeChoice)ScreenMiniMenu::last_row_code_,
+        ScreenMiniMenu::last_answers_);
     SetDirty(true);
-  } else if (SM == SM_BackFromCourseModeMenu) {
-    const int num = ScreenMiniMenu::s_viLastAnswers[0];
-    GAMESTATE->m_pCurCourse.Set(nullptr);
+  } else if (sm == SM_BackFromCourseModeMenu) {
+    const int num = ScreenMiniMenu::last_answers_[0];
+    GAMESTATE->cur_course_.Set(nullptr);
     if (num != 0) {
-      const std::string name = g_CourseMode.rows[0].choices[num];
-      Course* pCourse = SONGMAN->FindCourse(name);
+      const std::string name = g_CourseMode.rows_[0].choices_[num];
+      Course* course = SONGMAN->FindCourse(name);
 
-      int iCourseEntryIndex = -1;
+      int course_entry_index = -1;
       int index = 0;
-      for (const CourseEntry& i : pCourse->m_vEntries) {
-        if (i.songID.ToSong() == GAMESTATE->m_pCurSong.Get()) {
-          iCourseEntryIndex = index;
+      for (const CourseEntry& i : course->entries_) {
+        if (i.song_id_.ToSong() == GAMESTATE->cur_song_.Get()) {
+          course_entry_index = index;
         }
         ++index;
       }
 
-      ASSERT(iCourseEntryIndex != -1);
+      ASSERT(course_entry_index != -1);
 
-      GAMESTATE->m_pCurCourse.Set(pCourse);
-      GAMESTATE->m_iEditCourseEntryIndex.Set(iCourseEntryIndex);
-      ASSERT(GAMESTATE->m_pCurCourse != nullptr);
+      GAMESTATE->cur_course_.Set(course);
+      GAMESTATE->edit_course_entry_index_.Set(course_entry_index);
+      ASSERT(GAMESTATE->cur_course_ != nullptr);
     }
-  } else if (SM == SM_BackFromKeysoundTrack) {
-    const int track = ScreenMiniMenu::s_iLastRowCode;
-    const int tracks = m_NoteDataEdit.GetNumTracks();
+  } else if (sm == SM_BackFromKeysoundTrack) {
+    const int track = ScreenMiniMenu::last_row_code_;
+    const int tracks = note_data_edit_.GetNumTracks();
     const int row = this->GetRow();
-    unsigned int sound = ScreenMiniMenu::s_viLastAnswers[track];
-    std::vector<std::string>& kses = m_pSong->m_vsKeysoundFile;
+    unsigned int sound = ScreenMiniMenu::last_answers_[track];
+    std::vector<std::string>& kses = song_->keysound_file_;
 
     if (track < tracks) {
       if (sound == kses.size()) {
@@ -4360,175 +4899,162 @@ void ScreenEdit::HandleScreenMessage(const ScreenMessage SM) {
             SM_BackFromNewKeysound, NEW_KEYSOUND_FILE, "", 64);
         return;
       }
-      const TapNote& oldNote = m_NoteDataEdit.GetTapNote(track, row);
-      TapNote newNote =
-          oldNote;  // need to lose the const. not feeling like casting.
+      const TapNote& old_note = note_data_edit_.GetTapNote(track, row);
+      TapNote new_note =
+          old_note;  // need to lose the const. not feeling like casting.
       if (sound < kses.size()) {
         // set note at this row to use this keysound file.
         // if it's empty, make it an auto keysound.
-        newNote.iKeysoundIndex = sound;
-        if (newNote.type == TapNoteType_Empty) {
-          newNote.type =
+        new_note.keysound_index_ = sound;
+        if (new_note.type_ == TapNoteType_Empty) {
+          new_note.type_ =
               TapNoteType_AutoKeysound;  // keysounds need something non empty.
         }
       } else  // sound > kses.size()
       {
         // remove the sound. if it's an auto keysound, make it empty.
-        newNote.iKeysoundIndex = -1;
-        if (newNote.type == TapNoteType_AutoKeysound) {
-          newNote.type =
+        new_note.keysound_index_ = -1;
+        if (new_note.type_ == TapNoteType_AutoKeysound) {
+          new_note.type_ =
               TapNoteType_Empty;  // autoKeysound with no sound is pointless.
         }
       }
-      m_NoteDataEdit.SetTapNote(track, row, newNote);
+      note_data_edit_.SetTapNote(track, row, new_note);
     } else if (track == tracks) {
       kses.erase(kses.begin() + sound);
       // TODO: Make the following a part of NoteData?
       for (int t = 0; t < tracks; ++t) {
-        FOREACH_NONEMPTY_ROW_IN_TRACK(m_NoteDataEdit, t, r) {
-          const TapNote& oldNote = m_NoteDataEdit.GetTapNote(t, r);
-          TapNote newNote =
-              oldNote;  // need to lose the const. not feeling like casting.
-          if (newNote.iKeysoundIndex == static_cast<int>(sound)) {
-            newNote.iKeysoundIndex = -1;
-            if (newNote.type == TapNoteType_AutoKeysound) {
-              newNote.type = TapNoteType_Empty;
+        FOREACH_NONEMPTY_ROW_IN_TRACK(note_data_edit_, t, r) {
+          const TapNote& old_note = note_data_edit_.GetTapNote(t, r);
+          TapNote new_note =
+              old_note;  // need to lose the const. not feeling like casting.
+          if (new_note.keysound_index_ == static_cast<int>(sound)) {
+            new_note.keysound_index_ = -1;
+            if (new_note.type_ == TapNoteType_AutoKeysound) {
+              new_note.type_ = TapNoteType_Empty;
             }
-          } else if (newNote.iKeysoundIndex > static_cast<int>(sound)) {
-            newNote.iKeysoundIndex--;
+          } else if (new_note.keysound_index_ > static_cast<int>(sound)) {
+            new_note.keysound_index_--;
           }
 
-          m_NoteDataEdit.SetTapNote(t, r, newNote);
+          note_data_edit_.SetTapNote(t, r, new_note);
         }
       }
     }
     SetDirty(true);
   } else if (
-      SM == SM_BackFromNewKeysound && !ScreenTextEntry::s_bCancelledLast) {
-    std::string answer = ScreenTextEntry::s_sLastAnswer;
+      sm == SM_BackFromNewKeysound && !ScreenTextEntry::cancelled_last_) {
+    std::string answer = ScreenTextEntry::last_answer_;
     const int track =
-        ScreenMiniMenu::s_iLastRowCode;  // still keeps the same value.
+        ScreenMiniMenu::last_row_code_;  // still keeps the same value.
     const int row = this->GetRow();
-    const TapNote& oldNote = m_NoteDataEdit.GetTapNote(track, row);
-    TapNote newNote =
-        oldNote;  // need to lose the const. not feeling like casting.
-    std::vector<std::string>& kses = m_pSong->m_vsKeysoundFile;
+    const TapNote& old_note = note_data_edit_.GetTapNote(track, row);
+    TapNote new_note =
+        old_note;  // need to lose the const. not feeling like casting.
+    std::vector<std::string>& kses = song_->keysound_file_;
     unsigned pos = find(kses.begin(), kses.end(), answer) - kses.begin();
     if (pos == kses.size()) {
-      newNote.iKeysoundIndex = kses.size();
+      new_note.keysound_index_ = kses.size();
       kses.push_back(answer);
     } else {
-      newNote.iKeysoundIndex = pos;
+      new_note.keysound_index_ = pos;
     }
-    if (newNote.type == TapNoteType_Empty) {
-      newNote.type =
+    if (new_note.type_ == TapNoteType_Empty) {
+      new_note.type_ =
           TapNoteType_AutoKeysound;  // keysounds need something non empty.
     }
-    m_NoteDataEdit.SetTapNote(track, row, newNote);
+    note_data_edit_.SetTapNote(track, row, new_note);
     SetDirty(true);
-  } else if (SM == SM_BackFromOptions) {
+  } else if (sm == SM_BackFromOptions) {
     // The options may have changed the note skin.
-    m_NoteFieldRecord.CacheAllUsedNoteSkins();
+    note_field_record_.CacheAllUsedNoteSkins();
     player_manager_.CacheAllUsedNoteSkins();
 
     // stop any music that screen may have been playing
     SOUND->StopMusic();
-  } else if (SM == SM_BackFromInsertTapAttack) {
-    int iDurationChoice = ScreenMiniMenu::s_viLastAnswers[0];
+  } else if (sm == SM_BackFromInsertTapAttack) {
+    int duration_choice = ScreenMiniMenu::last_answers_[0];
     g_fLastInsertAttackDurationSeconds =
-        StringToFloat(g_InsertTapAttack.rows[0].choices[iDurationChoice]);
+        StringToFloat(g_InsertTapAttack.rows_[0].choices_[duration_choice]);
 
     SCREENMAN->AddNewScreenToTop(
         SET_MOD_SCREEN, SM_BackFromInsertTapAttackPlayerOptions);
-  } else if (SM == SM_BackFromInsertTapAttackPlayerOptions) {
-    PlayerOptions poChosen =
-        GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions.GetPreferred();
-    std::string sMods = poChosen.GetString();
-    const int row = BeatToNoteRow(GAMESTATE->m_Position.m_fSongBeat);
+  } else if (sm == SM_BackFromInsertTapAttackPlayerOptions) {
+    PlayerOptions chosen =
+        GAMESTATE->player_state_[main_player_]->player_options_.GetPreferred();
+    std::string s_mods = chosen.GetString();
+    const int row = BeatToNoteRow(GAMESTATE->position_.song_beat_);
 
     TapNote tn(
         TapNoteType_Attack, TapNoteSubType_Invalid, TapNoteSource_Original,
-        sMods, g_fLastInsertAttackDurationSeconds, -1);
-    tn.pn = m_InputPlayerNumber;
+        s_mods, g_fLastInsertAttackDurationSeconds, -1);
+    tn.pn_ = input_player_number_;
     SetDirty(true);
-    SaveUndo();
-    m_NoteDataEdit.SetTapNote(g_iLastInsertTapAttackTrack, row, tn);
+    SaveUndo("Add Attack");
+    note_data_edit_.SetTapNote(g_iLastInsertTapAttackTrack, row, tn);
     CheckNumberOfNotesAndUndo();
   } else if (
-      SM == SM_BackFromEditingAttackStart &&
-      !ScreenTextEntry::s_bCancelledLast) {
-    float time = StringToFloat(ScreenTextEntry::s_sLastAnswer);
-    AttackArray& attacks =
-        (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                         : m_pSong->m_Attacks);
-    Attack& attack = attacks[attackInProcess];
-    attack.fStartSecond = time;
+      sm == SM_BackFromEditingAttackStart &&
+      !ScreenTextEntry::cancelled_last_) {
+    float time = StringToFloat(ScreenTextEntry::last_answer_);
+    Attack& attack = GetSelectedAttack();
+    attack.start_second_ = time;
     SetDirty(true);
   } else if (
-      SM == SM_BackFromEditingAttackLength &&
-      !ScreenTextEntry::s_bCancelledLast) {
-    float time = StringToFloat(ScreenTextEntry::s_sLastAnswer);
-    AttackArray& attacks =
-        (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                         : m_pSong->m_Attacks);
-    Attack& attack = attacks[attackInProcess];
-    attack.fSecsRemaining = time;
+      sm == SM_BackFromEditingAttackLength &&
+      !ScreenTextEntry::cancelled_last_) {
+    float time = StringToFloat(ScreenTextEntry::last_answer_);
+    Attack& attack = GetSelectedAttack();
+    attack.secs_remaining_ = time;
     SetDirty(true);
   } else if (
-      SM == SM_BackFromAddingModToExistingAttack &&
-      !ScreenTextEntry::s_bCancelledLast) {
-    std::string mod = ScreenTextEntry::s_sLastAnswer;
+      sm == SM_BackFromAddingModToExistingAttack &&
+      !ScreenTextEntry::cancelled_last_) {
+    std::string mod = ScreenTextEntry::last_answer_;
     Trim(mod);
     if (mod.length() > 0) {
-      AttackArray& attacks =
-          (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                           : m_pSong->m_Attacks);
-      Attack& attack = attacks[attackInProcess];
-      attack.sModifiers += "," + mod;
+      Attack& attack = GetSelectedAttack();
+      attack.modifiers_ += "," + mod;
       SetDirty(true);
     }
 
   } else if (
-      SM == SM_BackFromEditingModToExistingAttack &&
-      !ScreenTextEntry::s_bCancelledLast) {
-    AttackArray& attacks =
-        (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                         : m_pSong->m_Attacks);
-    Attack& attack = attacks[attackInProcess];
+      sm == SM_BackFromEditingModToExistingAttack &&
+      !ScreenTextEntry::cancelled_last_) {
+    AttackArray& attacks = GetSelectedAttackArray();
+    Attack& attack = GetSelectedAttack();
     std::vector<std::string> mods;
-    split(attack.sModifiers, ",", mods);
-    std::string mod = ScreenTextEntry::s_sLastAnswer;
+    split(attack.modifiers_, ",", mods);
+    std::string mod = ScreenTextEntry::last_answer_;
     Trim(mod);
     if (mod.length() > 0) {
-      mods[modInProcess - 2] = mod;
+      mods[mod_in_process_ - 2] = mod;
     } else {
-      mods.erase(mods.begin() + (modInProcess - 2));
+      mods.erase(mods.begin() + (mod_in_process_ - 2));
     }
     if (mods.size() > 0) {
-      attack.sModifiers = join(",", mods);
+      attack.modifiers_ = join(",", mods);
     } else {
-      attacks.erase(attacks.begin() + attackInProcess);
+      attacks.erase(attacks.begin() + selected_attack_->index_);
+      selected_attack_.reset();
     }
     SetDirty(true);
-  } else if (SM == SM_BackFromInsertStepAttack) {
-    unsigned option = ScreenMiniMenu::s_iLastRowCode;
-    AttackArray& attacks =
-        (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                         : m_pSong->m_Attacks);
-    Attack& attack = attacks[attackInProcess];
+  } else if (sm == SM_BackFromInsertStepAttack) {
+    unsigned option = ScreenMiniMenu::last_row_code_;
+    Attack& attack = GetSelectedAttack();
     std::vector<std::string> mods;
-    split(attack.sModifiers, ",", mods);
-    modInProcess = option;
+    split(attack.modifiers_, ",", mods);
+    mod_in_process_ = option;
     if (option == 0)  // adjusting the starting time
     {
       ScreenTextEntry::TextEntry(
           SM_BackFromEditingAttackStart, EDIT_ATTACK_START,
-          std::to_string(attack.fStartSecond), 10);
+          std::to_string(attack.start_second_), 10);
     } else if (option == 1)  // adjusting the length of the attack
     {
       ScreenTextEntry::TextEntry(
           SM_BackFromEditingAttackLength, EDIT_ATTACK_LENGTH,
-          std::to_string(attack.fSecsRemaining), 10);
+          std::to_string(attack.secs_remaining_), 10);
     } else if (option >= 2 + mods.size())  // adding a new mod
     {
       ScreenTextEntry::TextEntry(
@@ -4540,247 +5066,217 @@ void ScreenEdit::HandleScreenMessage(const ScreenMessage SM) {
           mods[option - 2], 64);
     }
   } else if (
-      SM == SM_BackFromAddingAttackToChart &&
-      !ScreenTextEntry::s_bCancelledLast) {
-    std::string mod = ScreenTextEntry::s_sLastAnswer;
+      sm == SM_BackFromAddingAttackToChart &&
+      !ScreenTextEntry::cancelled_last_) {
+    std::string mod = ScreenTextEntry::last_answer_;
     Trim(mod);
     if (mod.length() > 0) {
-      AttackArray& attacks =
-          (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                           : m_pSong->m_Attacks);
+      AttackArray& attacks = GetAttackArray(
+          GAMESTATE->is_using_step_timing_ ? AttackSource::Steps
+                                           : AttackSource::Song);
       Attack attack;
-      attack.fStartSecond =
+      attack.start_second_ =
           GetAppropriateTiming().GetElapsedTimeFromBeat(GetBeat());
-      attack.fSecsRemaining = 5;  // Users can change later.
-      attack.sModifiers = mod;
+      attack.secs_remaining_ = 5;  // Users can change later.
+      attack.modifiers_ = mod;
       attacks.push_back(attack);
       SetDirty(true);
     }
-  } else if (SM == SM_BackFromAttackAtTime) {
-    int attackChoice = ScreenMiniMenu::s_iLastRowCode;
-    int attackDecision = ScreenMiniMenu::s_viLastAnswers[attackChoice];
+  } else if (sm == SM_BackFromAttackAtTime) {
+    int attack_choice = ScreenMiniMenu::last_row_code_;
+    int attack_decision = ScreenMiniMenu::last_answers_[attack_choice];
     const TimingData& timing = GetAppropriateTiming();
-    float startTime = timing.GetElapsedTimeFromBeat(GetBeat());
-    AttackArray& attacks =
-        (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                         : m_pSong->m_Attacks);
-    std::vector<int> points = FindAllAttacksAtTime(attacks, startTime);
-    if (attackChoice == (int)points.size()) {
+    float start_time = timing.GetElapsedTimeFromBeat(GetBeat());
+    AttackArray attacks = GetAttacksForEditing();
+    std::vector<int> points = FindAllAttacksAtTime(attacks, start_time);
+    if (attack_choice == (int)points.size()) {
       // TODO: Add attack code.
       ScreenTextEntry::TextEntry(
           SM_BackFromAddingAttackToChart, ADD_NEW_ATTACK, "", 64);
     } else {
-      attackInProcess = points[attackChoice];
-      if (attackDecision == 1)  // remove
+      selected_attack_ = ResolveAttackIndex(points[attack_choice]);
+      AttackArray& source_attacks = GetAttackArray(selected_attack_->source_);
+      if (attack_decision == 1)  // remove
       {
-        attacks.erase(attacks.begin() + attackInProcess);
+        source_attacks.erase(source_attacks.begin() + selected_attack_->index_);
+        selected_attack_.reset();
         SetDirty(true);
       } else {
-        Attack& attack = attacks[attackInProcess];
-        g_IndividualAttack.rows.clear();
+        Attack& attack = source_attacks[selected_attack_->index_];
+        g_IndividualAttack.rows_.clear();
 
-        g_IndividualAttack.rows.push_back(MenuRowDef(
+        g_IndividualAttack.rows_.push_back(MenuRowDef(
             0, "Starting Time", true, EditMode_CourseMods, true, true, 0,
             nullptr));
-        g_IndividualAttack.rows[0].SetOneUnthemedChoice(
-            std::to_string(attack.fStartSecond));
-        g_IndividualAttack.rows.push_back(MenuRowDef(
+        g_IndividualAttack.rows_[0].SetOneUnthemedChoice(
+            std::to_string(attack.start_second_));
+        g_IndividualAttack.rows_.push_back(MenuRowDef(
             1, "Secs Remaining", true, EditMode_CourseMods, true, true, 0,
             nullptr));
-        g_IndividualAttack.rows[1].SetOneUnthemedChoice(
-            std::to_string(attack.fSecsRemaining));
+        g_IndividualAttack.rows_[1].SetOneUnthemedChoice(
+            std::to_string(attack.secs_remaining_));
         std::vector<std::string> mods;
-        split(attack.sModifiers, ",", mods);
+        split(attack.modifiers_, ",", mods);
         for (unsigned i = 0; i < mods.size(); ++i) {
           unsigned col = i + 2;
-          g_IndividualAttack.rows.push_back(MenuRowDef(
+          g_IndividualAttack.rows_.push_back(MenuRowDef(
               col, ssprintf("Attack %d", i + 1), true, EditMode_CourseMods,
               false, true, 0, nullptr));
-          g_IndividualAttack.rows[col].SetOneUnthemedChoice(mods[i].c_str());
+          g_IndividualAttack.rows_[col].SetOneUnthemedChoice(mods[i].c_str());
         }
 
-        g_IndividualAttack.rows.push_back(MenuRowDef(
+        g_IndividualAttack.rows_.push_back(MenuRowDef(
             mods.size() + 2, "Add Mod", true, EditMode_CourseMods, true, true,
             0, nullptr));
 
         EditMiniMenu(&g_IndividualAttack, SM_BackFromInsertStepAttack);
       }
     }
-  } else if (SM == SM_BackFromInsertStepAttack) {
-    int iDurationChoice = ScreenMiniMenu::s_viLastAnswers[0];
-    const TimingData& timing = GetAppropriateTiming();
-    g_fLastInsertAttackPositionSeconds =
-        timing.GetElapsedTimeFromBeat(GetBeat());
-    g_fLastInsertAttackDurationSeconds =
-        StringToFloat(g_InsertStepAttack.rows[0].choices[iDurationChoice]);
-    AttackArray& attacks = GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                                           : m_pSong->m_Attacks;
-    int iAttack = FindAttackAtTime(attacks, g_fLastInsertAttackPositionSeconds);
-
-    if (ScreenMiniMenu::s_iLastRowCode == ScreenEdit::remove) {
-      if (iAttack > 0) {
-        attacks.erase(attacks.begin() + iAttack);
-      }
-    } else {
-      ModsGroup<PlayerOptions>& toEdit =
-          GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions;
-      this->originalPlayerOptions.Assign(
-          ModsLevel_Preferred, toEdit.GetPreferred());
-      PlayerOptions po;
-      if (iAttack >= 0) {
-        po.FromString(attacks[iAttack].sModifiers);
-      }
-
-      toEdit.Assign(ModsLevel_Preferred, po);
-      SCREENMAN->AddNewScreenToTop(
-          SET_MOD_SCREEN, SM_BackFromInsertStepAttackPlayerOptions);
-    }
-    SetDirty(true);
-  } else if (SM == SM_BackFromInsertCourseAttack) {
-    int iDurationChoice = ScreenMiniMenu::s_viLastAnswers[0];
-    Course* pCourse = GAMESTATE->m_pCurCourse;
-    CourseEntry& ce = pCourse->m_vEntries[GAMESTATE->m_iEditCourseEntryIndex];
-    int iAttack;
+  } else if (sm == SM_BackFromInsertCourseAttack) {
+    int duration_choice = ScreenMiniMenu::last_answers_[0];
+    Course* course = GAMESTATE->cur_course_;
+    CourseEntry& ce = course->entries_[GAMESTATE->edit_course_entry_index_];
+    int i_attack;
 
     // TODO: Handle Song/Step Timing functions/switches here?
 
     g_fLastInsertAttackPositionSeconds =
-        m_pSteps->GetTimingData()->GetElapsedTimeFromBeat(
-            GAMESTATE->m_Position.m_fSongBeat);
+        steps_->GetTimingData()->GetElapsedTimeFromBeat(
+            GAMESTATE->position_.song_beat_);
     g_fLastInsertAttackDurationSeconds =
-        StringToFloat(g_InsertCourseAttack.rows[0].choices[iDurationChoice]);
-    iAttack = FindAttackAtTime(ce.attacks, g_fLastInsertAttackPositionSeconds);
+        StringToFloat(g_InsertCourseAttack.rows_[0].choices_[duration_choice]);
+    i_attack =
+        FindAttackAtTime(ce.attacks_, g_fLastInsertAttackPositionSeconds);
 
-    if (ScreenMiniMenu::s_iLastRowCode == ScreenEdit::remove) {
-      ASSERT(iAttack >= 0);
-      ce.attacks.erase(ce.attacks.begin() + iAttack);
+    if (ScreenMiniMenu::last_row_code_ == ScreenEdit::remove) {
+      ASSERT(i_attack >= 0);
+      ce.attacks_.erase(ce.attacks_.begin() + i_attack);
     } else {
       PlayerOptions po;
 
-      if (iAttack >= 0) {
-        po.FromString(ce.attacks[iAttack].sModifiers);
+      if (i_attack >= 0) {
+        po.FromString(ce.attacks_[i_attack].modifiers_);
       }
 
-      GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions.Assign(
+      GAMESTATE->player_state_[main_player_]->player_options_.Assign(
           ModsLevel_Preferred, po);
       SCREENMAN->AddNewScreenToTop(
           SET_MOD_SCREEN, SM_BackFromInsertCourseAttackPlayerOptions);
     }
-  } else if (SM == SM_BackFromInsertStepAttackPlayerOptions) {
-    ModsGroup<PlayerOptions>& toRestore =
-        GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions;
-    PlayerOptions poChosen = toRestore.GetPreferred();
-    std::string mods = poChosen.GetString();
+  } else if (sm == SM_BackFromInsertStepAttackPlayerOptions) {
+    ModsGroup<PlayerOptions>& to_restore =
+        GAMESTATE->player_state_[main_player_]->player_options_;
+    PlayerOptions chosen = to_restore.GetPreferred();
+    std::string mods = chosen.GetString();
 
     if (g_fLastInsertAttackPositionSeconds >= 0) {
       Attack a(
           ATTACK_LEVEL_1, g_fLastInsertAttackPositionSeconds,
           g_fLastInsertAttackDurationSeconds, mods, false, false);
-      AttackArray& attacks = GAMESTATE->m_bIsUsingStepTiming
-                                 ? m_pSteps->m_Attacks
-                                 : m_pSong->m_Attacks;
-      int index = FindAttackAtTime(attacks, g_fLastInsertAttackPositionSeconds);
-      if (index >= 0) {
-        attacks[index] = a;
+      if (selected_attack_.has_value()) {
+        GetSelectedAttack() = a;
       } else {
-        attacks.push_back(a);
+        GetAttackArray(
+            GAMESTATE->is_using_step_timing_ ? AttackSource::Steps
+                                             : AttackSource::Song)
+            .push_back(a);
       }
     }
-    toRestore.Assign(
-        ModsLevel_Preferred, this->originalPlayerOptions.GetPreferred());
-  } else if (SM == SM_BackFromInsertCourseAttackPlayerOptions) {
-    PlayerOptions poChosen =
-        GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions.GetPreferred();
-    std::string sMods = poChosen.GetString();
+    to_restore.Assign(
+        ModsLevel_Preferred, this->original_player_options_.GetPreferred());
+  } else if (sm == SM_BackFromInsertCourseAttackPlayerOptions) {
+    PlayerOptions chosen =
+        GAMESTATE->player_state_[main_player_]->player_options_.GetPreferred();
+    std::string s_mods = chosen.GetString();
 
-    Course* pCourse = GAMESTATE->m_pCurCourse;
-    CourseEntry& ce = pCourse->m_vEntries[GAMESTATE->m_iEditCourseEntryIndex];
+    Course* course = GAMESTATE->cur_course_;
+    CourseEntry& ce = course->entries_[GAMESTATE->edit_course_entry_index_];
     if (g_fLastInsertAttackPositionSeconds < 0) {
-      ce.sModifiers = sMods;
+      ce.modifiers_ = s_mods;
     } else {
       Attack a(
           ATTACK_LEVEL_1, g_fLastInsertAttackPositionSeconds,
-          g_fLastInsertAttackDurationSeconds, sMods, false, false);
-      int iAttack =
-          FindAttackAtTime(ce.attacks, g_fLastInsertAttackPositionSeconds);
+          g_fLastInsertAttackDurationSeconds, s_mods, false, false);
+      int i_attack =
+          FindAttackAtTime(ce.attacks_, g_fLastInsertAttackPositionSeconds);
 
-      if (iAttack >= 0) {
-        ce.attacks[iAttack] = a;
+      if (i_attack >= 0) {
+        ce.attacks_[i_attack] = a;
       } else {
-        ce.attacks.push_back(a);
+        ce.attacks_.push_back(a);
       }
     }
-  } else if (SM == SM_DoRevertToLastSave) {
-    if (ScreenPrompt::s_LastAnswer == ANSWER_YES) {
-      SaveUndo();
+  } else if (sm == SM_DoRevertToLastSave) {
+    if (ScreenPrompt::last_answer_ == ANSWER_YES) {
+      SaveUndo("Revert to Last Save");
       CopyFromLastSave();
-      m_pSteps->GetNoteData(m_NoteDataEdit);
+      steps_->GetNoteData(note_data_edit_);
       SetDirty(false);
     }
-  } else if (SM == SM_DoRevertFromDisk) {
-    if (ScreenPrompt::s_LastAnswer == ANSWER_YES) {
-      SaveUndo();
+  } else if (sm == SM_DoRevertFromDisk) {
+    if (ScreenPrompt::last_answer_ == ANSWER_YES) {
+      SaveUndo("Revert From Disk");
       RevertFromDisk();
-      m_pSteps->GetNoteData(m_NoteDataEdit);
+      steps_->GetNoteData(note_data_edit_);
       SetDirty(false);
     }
-  } else if (SM == SM_ConfirmClearArea) {
-    if (ScreenPrompt::s_LastAnswer == ANSWER_YES) {
-      m_NoteDataEdit.ClearRange(
-          m_NoteFieldEdit.m_iBeginMarker, m_NoteFieldEdit.m_iEndMarker);
+  } else if (sm == SM_ConfirmClearArea) {
+    if (ScreenPrompt::last_answer_ == ANSWER_YES) {
+      note_data_edit_.ClearRange(
+          note_field_edit_.begin_marker_, note_field_edit_.end_marker_);
     }
-  } else if (SM == SM_DoEraseStepTiming) {
-    if (ScreenPrompt::s_LastAnswer == ANSWER_YES) {
-      SaveUndo();
-      m_pSteps->m_Timing.Clear();
+  } else if (sm == SM_DoEraseStepTiming) {
+    if (ScreenPrompt::last_answer_ == ANSWER_YES) {
+      SaveUndo("Erase Step Timing");
+      steps_->timing_.Clear();
       SetDirty(true);
     }
-  } else if (SM == SM_DoSaveAndExit)  // just asked "save before exiting? yes,
+  } else if (sm == SM_DoSaveAndExit)  // just asked "save before exiting? yes,
                                       // no, cancel"
   {
-    switch (ScreenPrompt::s_LastAnswer) {
-      DEFAULT_FAIL(ScreenPrompt::s_LastAnswer);
+    switch (ScreenPrompt::last_answer_) {
+      DEFAULT_FAIL(ScreenPrompt::last_answer_);
       case ANSWER_YES:
         // This will send SM_SaveSuccessful or SM_SaveFailed.
         HandleMainMenuChoice(ScreenEdit::save_on_exit);
         return;
       case ANSWER_NO:
         // Don't save; just exit.
-        m_pSong->RemoveAutosave();
+        song_->RemoveAutosave();
         SCREENMAN->SendMessageToTopScreen(SM_DoExit);
         return;
       case ANSWER_CANCEL:
         break;  // do nothing
     }
-  } else if (SM == SM_SaveSuccessful || SM == SM_SaveSuccessNoSM) {
+  } else if (sm == SM_SaveSuccessful || sm == SM_SaveSuccessNoSM) {
     LOG->Trace("Save successful.");
     CopyToLastSave();
     SetDirty(false);
-    SONGMAN->Invalidate(GAMESTATE->m_pCurSong);
+    SONGMAN->Invalidate(GAMESTATE->cur_song_);
 
     const LocalizedString* message = &SAVE_SUCCESSFUL;
-    if (SM == SM_SaveSuccessNoSM) {
+    if (sm == SM_SaveSuccessNoSM) {
       message = &SAVE_SUCCESS_NO_SM_SPLIT_TIMING;
     }
 
-    if (m_CurrentAction == save_on_exit) {
+    if (current_action_ == save_on_exit) {
       ScreenPrompt::Prompt(SM_DoExit, *message);
     } else {
       SCREENMAN->SystemMessage(*message);
     }
-  } else if (SM == SM_AutoSaveSuccessful) {
+  } else if (sm == SM_AutoSaveSuccessful) {
     LOG->Trace("AutoSave successful.");
-    m_next_autosave_time =
+    next_autosave_time_ =
         RageTimer::GetTimeSinceStart() + time_between_autosave;
     SCREENMAN->SystemMessage(AUTOSAVE_SUCCESSFUL);
-  } else if (SM == SM_SaveFailed)  // save failed; stay in the editor
+  } else if (sm == SM_SaveFailed)  // save failed; stay in the editor
   {
     /* We committed the steps to SongManager. Revert to the last save, and
      * recommit the reversion to SongManager. */
     LOG->Trace("Save failed. Changes uncommitted from memory.");
     CopyFromLastSave();
-    m_pSteps->SetNoteData(m_NoteDataEdit);
-  } else if (SM == SM_DoExit) {
+    steps_->SetNoteData(note_data_edit_);
+  } else if (sm == SM_DoExit) {
     // IMPORTANT: CopyFromLastSave before deleting the Steps below
     CopyFromLastSave();
 
@@ -4791,12 +5287,12 @@ void ScreenEdit::HandleScreenMessage(const ScreenMessage SM) {
      * saved on quit. -aj */
 
     // At this point, the last good song copy is in use.
-    Song* pSong = GAMESTATE->m_pCurSong;
-    const std::vector<Steps*>& apSteps = pSong->GetAllSteps();
-    std::vector<Steps*> apToDelete;
-    for (Steps* s : apSteps) {
+    Song* song = GAMESTATE->cur_song_;
+    const std::vector<Steps*>& ap_steps = song->GetAllSteps();
+    std::vector<Steps*> to_delete;
+    for (Steps* s : ap_steps) {
       // If we're not on the same style, let it go.
-      if (GAMESTATE->m_pCurSteps[main_player_]->m_StepsType != s->m_StepsType) {
+      if (GAMESTATE->cur_steps_[main_player_]->steps_type_ != s->steps_type_) {
         continue;
       }
       // If autogenned, it isn't being saved.
@@ -4812,63 +5308,68 @@ void ScreenEdit::HandleScreenMessage(const ScreenMessage SM) {
       if( !(s->GetSavedToDisk() )
               continue;
        */
-      apToDelete.push_back(s);
+      to_delete.push_back(s);
     }
-    for (Steps* pSteps : apToDelete) {
-      pSong->DeleteSteps(pSteps);
-      if (m_pSteps == pSteps) {
-        m_pSteps = nullptr;
+    for (Steps* p_steps : to_delete) {
+      song->DeleteSteps(p_steps);
+      if (steps_ == p_steps) {
+        steps_ = nullptr;
       }
-      if (GAMESTATE->m_pCurSteps[main_player_].Get() == pSteps) {
-        GAMESTATE->m_pCurSteps[main_player_].Set(nullptr);
+      // In routine/couples editing every enabled player's m_pCurSteps are
+      // pointed at the shared Steps.
+      FOREACH_PlayerNumber(pn) {
+        if (GAMESTATE->cur_steps_[pn].Get() == p_steps) {
+          GAMESTATE->cur_steps_[pn].Set(nullptr);
+        }
       }
     }
 
-    m_Out.StartTransitioning(SM_GoToNextScreen);
-  } else if (SM == SM_GainFocus) {
+    out_.StartTransitioning(SM_GoToNextScreen);
+  } else if (sm == SM_GainFocus) {
     /* When another screen comes up, RageSounds takes over the sound timer. When
      * we come back, put the timer back to where it was. */
-    SetBeat(m_fTrailingBeat);
-  } else if (SM == SM_LoseFocus) {
+    SetBeat(trailing_beat_);
+  } else if (sm == SM_LoseFocus) {
     // Snap the trailing beat, in case we lose focus while tweening.
-    m_fTrailingBeat =
+    trailing_beat_ =
         GetBeat();  // GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat;
   }
 
-  ScreenWithMenuElements::HandleScreenMessage(SM);
+  ScreenWithMenuElements::HandleScreenMessage(sm);
 }
 
 void ScreenEdit::SetDirty(bool dirty) {
   if (EDIT_MODE.GetValue() != EditMode_Full) {
-    m_dirty = false;
-    m_next_autosave_time = -1.0f;
+    dirty_ = false;
+    next_autosave_time_ = -1.0f;
     return;
   }
   if (dirty) {
-    if (!m_dirty) {
-      m_next_autosave_time =
+    if (!dirty_) {
+      next_autosave_time_ =
           RageTimer::GetTimeSinceStart() + time_between_autosave;
     }
   } else {
-    m_next_autosave_time = -1.0f;
+    next_autosave_time_ = -1.0f;
   }
-  m_dirty = dirty;
+  dirty_ = dirty;
 }
 
 void ScreenEdit::PerformSave(bool autosave) {
   // copy edit into current Steps
-  m_pSteps->SetNoteData(m_NoteDataEdit);
+  steps_->SetNoteData(note_data_edit_);
 
   // don't forget the attacks.
-  m_pSong->m_Attacks = GAMESTATE->m_pCurSong->m_Attacks;
-  m_pSong->m_sAttackString = GAMESTATE->m_pCurSong->m_Attacks.ToVectorString();
-  m_pSteps->m_Attacks = GAMESTATE->m_pCurSteps[PLAYER_1]->m_Attacks;
-  m_pSteps->m_sAttackString =
-      GAMESTATE->m_pCurSteps[PLAYER_1]->m_Attacks.ToVectorString();
+  song_->attacks_ = GAMESTATE->cur_song_->attacks_;
+  song_->attack_string_ = GAMESTATE->cur_song_->attacks_.ToVectorString();
+  steps_->GetStepsAttacks() =
+      GAMESTATE->cur_steps_[PLAYER_1]->GetStepsAttacks();
+  steps_->GetStepsAttackStrings() =
+      GAMESTATE->cur_steps_[PLAYER_1]->GetStepsAttacks().ToVectorString();
 
   // If one of the charts uses split timing, then it cannot be accurately
   // saved in the .sm format.  So saving the .sm is disabled.
-  bool uses_split = m_pSong->AnyChartUsesSplitTiming();
+  bool uses_split = song_->AnyChartUsesSplitTiming();
   const ScreenMessage save_message =
       autosave ? SM_AutoSaveSuccessful
                : (uses_split ? SM_SaveSuccessNoSM : SM_SaveSuccessful);
@@ -4876,16 +5377,16 @@ void ScreenEdit::PerformSave(bool autosave) {
   switch (EDIT_MODE.GetValue()) {
     DEFAULT_FAIL(EDIT_MODE.GetValue());
     case EditMode_Home: {
-      ASSERT(m_pSteps->IsAnEdit());
+      ASSERT(steps_->IsAnEdit());
 
-      std::string sError;
-      m_pSteps->CalculateStepStats(m_pSong->m_fMusicLengthSeconds);
-      if (!NotesWriterSM::WriteEditFileToMachine(m_pSong, m_pSteps, sError)) {
-        ScreenPrompt::Prompt(SM_None, sError);
+      std::string error;
+      steps_->CalculateStepStats(song_->music_length_seconds_);
+      if (!NotesWriterSM::WriteEditFileToMachine(song_, steps_, error)) {
+        ScreenPrompt::Prompt(SM_None, error);
         break;
       }
 
-      m_pSteps->SetSavedToDisk(true);
+      steps_->SetSavedToDisk(true);
 
       // HACK: clear undo, so "exit" below knows we don't need to save.
       // This only works because important non-steps data can't be changed in
@@ -4910,7 +5411,7 @@ void ScreenEdit::PerformSave(bool autosave) {
     } break;
     case EditMode_Full: {
       // This will recalculate radar values.
-      m_pSong->Save(autosave);
+      song_->Save(autosave);
       SCREENMAN->ZeroNextUpdate();
 
       HandleScreenMessage(save_message);
@@ -4919,242 +5420,242 @@ void ScreenEdit::PerformSave(bool autosave) {
     case EditMode_Practice:
       break;
   }
-  m_soundSave.Play(true);
+  sound_save_.Play(true);
 }
 
 void ScreenEdit::OnSnapModeChange() {
-  m_soundChangeSnap.Play(true);
+  sound_change_snap_.Play(true);
 
-  NoteType nt = m_SnapDisplay.GetNoteType();
-  int iStepIndex = BeatToNoteRow(GetBeat());
-  int iElementsPerNoteType = BeatToNoteRow(NoteTypeToBeat(nt));
-  int iStepIndexHangover = iStepIndex % iElementsPerNoteType;
-  SetBeat(GetBeat() - NoteRowToBeat(iStepIndexHangover));
+  NoteType nt = snap_display_.GetNoteType();
+  int step_index = BeatToNoteRow(GetBeat());
+  int elements_per_note_type = BeatToNoteRow(NoteTypeToBeat(nt));
+  int step_index_hangover = step_index % elements_per_note_type;
+  SetBeat(GetBeat() - NoteRowToBeat(step_index_hangover));
 }
 
 // Helper function for below
 
 // Begin helper functions for InputEdit
 
-static void ChangeDescription(const std::string& sNew) {
-  Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
+static void ChangeDescription(const std::string& s_new) {
+  Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
 
   // Don't erase edit descriptions.
-  if (sNew.empty() && pSteps->GetDifficulty() == Difficulty_Edit) {
+  if (s_new.empty() && steps->GetDifficulty() == Difficulty_Edit) {
     return;
   }
 
-  pSteps->SetDescription(sNew);
+  steps->SetDescription(s_new);
 }
 
-static void ChangeChartName(const std::string& sNew) {
-  Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
-  pSteps->SetChartName(sNew);
+static void ChangeChartName(const std::string& s_new) {
+  Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
+  steps->SetChartName(s_new);
 }
 
-static void ChangeChartStyle(const std::string& sNew) {
-  Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
-  pSteps->SetChartStyle(sNew);
+static void ChangeChartStyle(const std::string& s_new) {
+  Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
+  steps->SetChartStyle(s_new);
 }
 
-static void ChangeStepCredit(const std::string& sNew) {
-  Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
-  pSteps->SetCredit(sNew);
+static void ChangeStepCredit(const std::string& s_new) {
+  Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
+  steps->SetCredit(s_new);
 }
 
-static void ChangeStepMeter(const std::string& sNew) {
-  int diff = StringToInt(sNew);
-  GAMESTATE->m_pCurSteps[PLAYER_1]->SetMeter(std::max(diff, 1));
+static void ChangeStepMeter(const std::string& s_new) {
+  int diff = StringToInt(s_new);
+  GAMESTATE->cur_steps_[PLAYER_1]->SetMeter(std::max(diff, 1));
 }
 
-static void ChangeStepMusic(const std::string& sNew) {
-  Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
-  pSteps->SetMusicFile(sNew);
+static void ChangeStepMusic(const std::string& s_new) {
+  Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
+  steps->SetMusicFile(s_new);
 }
 
-static void ChangeMainTitle(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_sMainTitle = sNew;
+static void ChangeMainTitle(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  song->main_title_ = s_new;
 }
 
-static void ChangeSubTitle(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_sSubTitle = sNew;
+static void ChangeSubTitle(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  song->sub_title_ = s_new;
 }
 
-static void ChangeArtist(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_sArtist = sNew;
+static void ChangeArtist(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  song->artist_ = s_new;
 }
 
-static void ChangeGenre(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_sGenre = sNew;
+static void ChangeGenre(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  song->genre_ = s_new;
 }
 
-static void ChangeCredit(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_sCredit = sNew;
+static void ChangeCredit(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  song->credit_ = s_new;
 }
 
-static void ChangePreview(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  if (!sNew.empty()) {
+static void ChangePreview(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  if (!s_new.empty()) {
     std::string error;
     RageSoundReader* sample = RageSoundReader_FileReader::OpenFile(
-        pSong->GetPreviewMusicPath(), error);
+        song->GetPreviewMusicPath(), error);
     if (sample == nullptr) {
       LOG->UserLog(
-          "Preview file", pSong->GetPreviewMusicPath(),
-          "couldn't be opened: %s", error.c_str());
+          "Preview file", song->GetPreviewMusicPath(), "couldn't be opened: %s",
+          error.c_str());
     } else {
-      pSong->m_fMusicSampleLengthSeconds = sample->GetLength() / 1000.0f;
-      pSong->m_PreviewFile = sNew;
+      song->music_sample_length_seconds_ = sample->GetLength() / 1000.0f;
+      song->preview_file_ = s_new;
       delete sample;
     }
   } else {
-    pSong->m_PreviewFile = sNew;
+    song->preview_file_ = s_new;
   }
 }
 
-static void ChangeMainTitleTranslit(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_sMainTitleTranslit = sNew;
+static void ChangeMainTitleTranslit(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  song->main_title_translit_ = s_new;
 }
 
-static void ChangeSubTitleTranslit(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_sSubTitleTranslit = sNew;
+static void ChangeSubTitleTranslit(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  song->sub_title_translit_ = s_new;
 }
 
-static void ChangeArtistTranslit(const std::string& sNew) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_sArtistTranslit = sNew;
+static void ChangeArtistTranslit(const std::string& s_new) {
+  Song* song = GAMESTATE->cur_song_;
+  song->artist_translit_ = s_new;
 }
 
-static void ChangeLastSecondHint(const std::string& sNew) {
-  Song& s = *GAMESTATE->m_pCurSong;
-  s.SetSpecifiedLastSecond(StringToFloat(sNew));
+static void ChangeLastSecondHint(const std::string& s_new) {
+  Song& s = *GAMESTATE->cur_song_;
+  s.SetSpecifiedLastSecond(StringToFloat(s_new));
 }
 
-static void ChangePreviewStart(const std::string& sNew) {
-  GAMESTATE->m_pCurSong->m_fMusicSampleStartSeconds = StringToFloat(sNew);
+static void ChangePreviewStart(const std::string& s_new) {
+  GAMESTATE->cur_song_->music_sample_start_seconds_ = StringToFloat(s_new);
 }
 
-static void ChangePreviewLength(const std::string& sNew) {
-  GAMESTATE->m_pCurSong->m_fMusicSampleLengthSeconds = StringToFloat(sNew);
+static void ChangePreviewLength(const std::string& s_new) {
+  GAMESTATE->cur_song_->music_sample_length_seconds_ = StringToFloat(s_new);
 }
 
-static void ChangeMinBPM(const std::string& sNew) {
-  GAMESTATE->m_pCurSong->m_fSpecifiedBPMMin = StringToFloat(sNew);
+static void ChangeMinBPM(const std::string& s_new) {
+  GAMESTATE->cur_song_->specified_bpm_min_ = StringToFloat(s_new);
 }
 
-static void ChangeStepsMinBPM(const std::string& sNew) {
-  Steps* step = GAMESTATE->m_pCurSteps[PLAYER_1];
-  step->SetMinBPM(StringToFloat(sNew));
+static void ChangeStepsMinBPM(const std::string& s_new) {
+  Steps* step = GAMESTATE->cur_steps_[PLAYER_1];
+  step->SetMinBPM(StringToFloat(s_new));
 }
 
-static void ChangeMaxBPM(const std::string& sNew) {
-  GAMESTATE->m_pCurSong->m_fSpecifiedBPMMax = StringToFloat(sNew);
+static void ChangeMaxBPM(const std::string& s_new) {
+  GAMESTATE->cur_song_->specified_bpm_max_ = StringToFloat(s_new);
 }
 
-static void ChangeStepsMaxBPM(const std::string& sNew) {
-  Steps* step = GAMESTATE->m_pCurSteps[PLAYER_1];
-  step->SetMaxBPM(StringToFloat(sNew));
+static void ChangeStepsMaxBPM(const std::string& s_new) {
+  Steps* step = GAMESTATE->cur_steps_[PLAYER_1];
+  step->SetMaxBPM(StringToFloat(s_new));
 }
 
 const TimingData& ScreenEdit::GetAppropriateTiming() const {
-  if (GAMESTATE->m_bIsUsingStepTiming) {
-    return *m_pSteps->GetTimingData();
+  if (GAMESTATE->is_using_step_timing_) {
+    return *steps_->GetTimingData();
   }
-  return m_pSong->m_SongTiming;
+  return song_->song_timing_;
 }
 
 TimingData& ScreenEdit::GetAppropriateTimingForUpdate() {
-  if (GAMESTATE->m_bIsUsingStepTiming) {
+  if (GAMESTATE->is_using_step_timing_) {
     // Copy from song if there is no step timing
-    if (m_pSteps->m_Timing.empty()) {
-      m_pSteps->m_Timing = m_pSong->m_SongTiming;
+    if (steps_->timing_.empty()) {
+      steps_->timing_ = song_->song_timing_;
     }
-    return m_pSteps->m_Timing;
+    return steps_->timing_;
   }
-  return m_pSong->m_SongTiming;
+  return song_->song_timing_;
 }
 
 SongPosition& ScreenEdit::GetAppropriatePosition() const {
-  if (GAMESTATE->m_bIsUsingStepTiming) {
-    return GAMESTATE->m_pPlayerState[main_player_]->m_Position;
+  if (GAMESTATE->is_using_step_timing_) {
+    return GAMESTATE->player_state_[main_player_]->position_;
   }
-  return GAMESTATE->m_Position;
+  return GAMESTATE->position_;
 }
 
-inline void ScreenEdit::SetBeat(float fBeat) {
-  if (!GAMESTATE->m_bIsUsingStepTiming) {
-    GAMESTATE->m_Position.m_fSongBeat = fBeat;
-    GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat =
-        m_pSteps->GetTimingData()->GetBeatFromElapsedTime(
-            m_pSong->m_SongTiming.GetElapsedTimeFromBeat(fBeat));
+inline void ScreenEdit::SetBeat(float beat) {
+  if (!GAMESTATE->is_using_step_timing_) {
+    GAMESTATE->position_.song_beat_ = beat;
+    GAMESTATE->player_state_[main_player_]->position_.song_beat_ =
+        steps_->GetTimingData()->GetBeatFromElapsedTime(
+            song_->song_timing_.GetElapsedTimeFromBeat(beat));
   } else {
-    GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat = fBeat;
-    GAMESTATE->m_Position.m_fSongBeat =
-        m_pSong->m_SongTiming.GetBeatFromElapsedTime(
-            m_pSteps->GetTimingData()->GetElapsedTimeFromBeat(fBeat));
+    GAMESTATE->player_state_[main_player_]->position_.song_beat_ = beat;
+    GAMESTATE->position_.song_beat_ =
+        song_->song_timing_.GetBeatFromElapsedTime(
+            steps_->GetTimingData()->GetElapsedTimeFromBeat(beat));
   }
 }
 
 inline float ScreenEdit::GetBeat() {
-  if (!GAMESTATE->m_bIsUsingStepTiming) {
-    return GAMESTATE->m_Position.m_fSongBeat;
+  if (!GAMESTATE->is_using_step_timing_) {
+    return GAMESTATE->position_.song_beat_;
   }
-  return GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat;
+  return GAMESTATE->player_state_[main_player_]->position_.song_beat_;
 }
 
 inline int ScreenEdit::GetRow() { return BeatToNoteRow(GetBeat()); }
 
 void ScreenEdit::DisplayTimingMenu() {
   int row = GetRow();
-  const TimingData& pTime = GetAppropriateTiming();
-  bool bHasSpeedOnThisRow = pTime.GetSpeedSegmentAtRow(row)->GetRow() == row;
+  const TimingData& time = GetAppropriateTiming();
+  bool has_speed_on_this_row = time.GetSpeedSegmentAtRow(row)->GetRow() == row;
   // bool bIsSelecting = ( (m_NoteFieldEdit.m_iEndMarker != -1) &&
   // (m_NoteFieldEdit.m_iBeginMarker != -1) );
 
-  g_TimingDataInformation.rows[beat_0_offset].SetOneUnthemedChoice(
-      std::to_string(pTime.m_fBeat0OffsetInSeconds));
-  g_TimingDataInformation.rows[bpm].SetOneUnthemedChoice(
-      std::to_string(pTime.GetBPMAtRow(row)));
-  g_TimingDataInformation.rows[stop].SetOneUnthemedChoice(
-      std::to_string(pTime.GetStopAtRow(row)));
-  g_TimingDataInformation.rows[delay].SetOneUnthemedChoice(
-      std::to_string(pTime.GetDelayAtRow(row)));
+  g_TimingDataInformation.rows_[beat_0_offset].SetOneUnthemedChoice(
+      std::to_string(time.beat0_offset_in_seconds_));
+  g_TimingDataInformation.rows_[bpm].SetOneUnthemedChoice(
+      std::to_string(time.GetBPMAtRow(row)));
+  g_TimingDataInformation.rows_[stop].SetOneUnthemedChoice(
+      std::to_string(time.GetStopAtRow(row)));
+  g_TimingDataInformation.rows_[delay].SetOneUnthemedChoice(
+      std::to_string(time.GetDelayAtRow(row)));
 
-  g_TimingDataInformation.rows[label].SetOneUnthemedChoice(
-      pTime.GetLabelAtRow(row).c_str());
-  g_TimingDataInformation.rows[tickcount].SetOneUnthemedChoice(
-      ssprintf("%d", pTime.GetTickcountAtRow(row)));
-  g_TimingDataInformation.rows[combo].SetOneUnthemedChoice(ssprintf(
-      "%d / %d", pTime.GetComboAtRow(row), pTime.GetMissComboAtRow(row)));
-  g_TimingDataInformation.rows[warp].SetOneUnthemedChoice(
-      std::to_string(pTime.GetWarpAtRow(row)));
-  g_TimingDataInformation.rows[speed_percent].SetOneUnthemedChoice(
-      bHasSpeedOnThisRow ? std::to_string(pTime.GetSpeedPercentAtRow(row))
-                         : "---");
-  g_TimingDataInformation.rows[speed_wait].SetOneUnthemedChoice(
-      bHasSpeedOnThisRow ? std::to_string(pTime.GetSpeedWaitAtRow(row))
-                         : "---");
+  g_TimingDataInformation.rows_[label].SetOneUnthemedChoice(
+      time.GetLabelAtRow(row).c_str());
+  g_TimingDataInformation.rows_[tickcount].SetOneUnthemedChoice(
+      ssprintf("%d", time.GetTickcountAtRow(row)));
+  g_TimingDataInformation.rows_[combo].SetOneUnthemedChoice(ssprintf(
+      "%d / %d", time.GetComboAtRow(row), time.GetMissComboAtRow(row)));
+  g_TimingDataInformation.rows_[warp].SetOneUnthemedChoice(
+      std::to_string(time.GetWarpAtRow(row)));
+  g_TimingDataInformation.rows_[speed_percent].SetOneUnthemedChoice(
+      has_speed_on_this_row ? std::to_string(time.GetSpeedPercentAtRow(row))
+                            : "---");
+  g_TimingDataInformation.rows_[speed_wait].SetOneUnthemedChoice(
+      has_speed_on_this_row ? std::to_string(time.GetSpeedWaitAtRow(row))
+                            : "---");
 
   std::string starting =
-      (pTime.GetSpeedModeAtRow(row) == 1 ? "Seconds" : "Beats");
-  g_TimingDataInformation.rows[speed_mode].SetOneUnthemedChoice(
+      (time.GetSpeedModeAtRow(row) == 1 ? "Seconds" : "Beats");
+  g_TimingDataInformation.rows_[speed_mode].SetOneUnthemedChoice(
       starting.c_str());
 
-  g_TimingDataInformation.rows[scroll].SetOneUnthemedChoice(
-      std::to_string(pTime.GetScrollAtRow(row)));
-  g_TimingDataInformation.rows[fake].SetOneUnthemedChoice(
-      std::to_string(pTime.GetFakeAtRow(row)));
+  g_TimingDataInformation.rows_[scroll].SetOneUnthemedChoice(
+      std::to_string(time.GetScrollAtRow(row)));
+  g_TimingDataInformation.rows_[fake].SetOneUnthemedChoice(
+      std::to_string(time.GetFakeAtRow(row)));
 
   // g_TimingDataInformation.rows[speed_percent].bEnabled = !bIsSelecting;
-  g_TimingDataInformation.rows[speed_wait].bEnabled = bHasSpeedOnThisRow;
-  g_TimingDataInformation.rows[speed_mode].bEnabled = bHasSpeedOnThisRow;
+  g_TimingDataInformation.rows_[speed_wait].b_enabled_ = has_speed_on_this_row;
+  g_TimingDataInformation.rows_[speed_mode].b_enabled_ = has_speed_on_this_row;
 
   EditMiniMenu(&g_TimingDataInformation, SM_BackFromTimingDataInformation);
 }
@@ -5163,6 +5664,98 @@ void ScreenEdit::DisplayTimingChangeMenu() {
   int row = GetRow();
   EditMiniMenu(
       &g_TimingDataChangeInformation, SM_BackFromTimingDataChangeInformation);
+}
+
+static LocalizedString FIND_BPM("ScreenEdit", "Find BPM");
+static LocalizedString APPLY_SYNC("ScreenEdit", "Apply Sync #%d");
+static LocalizedString SYNC_OFFSET("ScreenEdit", "Offset");
+static LocalizedString SYNC_BPM("ScreenEdit", "BPM");
+static LocalizedString SYNC_NO_RESULTS("ScreenEdit", "Apply Sync");
+
+void ScreenEdit::DisplayAdjustSyncMenu() {
+  g_AdjustSyncMenu.rows_.clear();
+
+  g_AdjustSyncMenu.rows_.push_back(MenuRowDef(
+      adjust_sync_find_bpm, FIND_BPM, tempo_detector_ == nullptr, EditMode_Full,
+      false, false, 0, nullptr));
+
+  if (tempo_results_.empty()) {
+    // Nothing has been detected yet, so there is nothing to apply.
+    g_AdjustSyncMenu.rows_.push_back(MenuRowDef(
+        adjust_sync_readonly, SYNC_NO_RESULTS, false, EditMode_Full, false,
+        false, 0, nullptr));
+    g_AdjustSyncMenu.rows_.push_back(MenuRowDef(
+        adjust_sync_readonly, SYNC_OFFSET, false, EditMode_Full, false, false,
+        0, "---"));
+    g_AdjustSyncMenu.rows_.push_back(MenuRowDef(
+        adjust_sync_readonly, SYNC_BPM, false, EditMode_Full, false, false, 0,
+        "---"));
+  } else {
+    for (size_t i = 0; i < tempo_results_.size(); ++i) {
+      const TempoResult& result = tempo_results_[i];
+
+      MenuRowDef apply(
+          adjust_sync_apply + (int)i,
+          ssprintf(APPLY_SYNC.GetValue().c_str(), (int)i + 1), true,
+          EditMode_Full, false, false, 0, nullptr);
+      apply.SetOneUnthemedChoice(ssprintf("%.0f%%", result.fitness_ * 100));
+      g_AdjustSyncMenu.rows_.push_back(apply);
+
+      MenuRowDef offset(
+          adjust_sync_readonly, SYNC_OFFSET, false, EditMode_Full, false, false,
+          0, nullptr);
+      offset.SetOneUnthemedChoice(ssprintf("%+.3f", result.offset_));
+      g_AdjustSyncMenu.rows_.push_back(offset);
+
+      MenuRowDef bpm(
+          adjust_sync_readonly, SYNC_BPM, false, EditMode_Full, false, false, 0,
+          nullptr);
+      bpm.SetOneUnthemedChoice(ssprintf("%.3f", result.bpm_));
+      g_AdjustSyncMenu.rows_.push_back(bpm);
+    }
+  }
+
+  EditMiniMenu(&g_AdjustSyncMenu, SM_BackFromAdjustSyncMenu);
+}
+
+void ScreenEdit::StartTempoDetection() {
+  if (tempo_detector_ != nullptr) {
+    return;
+  }
+
+  std::string error;
+  tempo_detector_ = TempoDetector::Create(steps_->GetMusicPath(), error);
+  if (tempo_detector_ == nullptr) {
+    SCREENMAN->SystemMessage(
+        ssprintf(DETECT_BPM_FAILED.GetValue().c_str(), error.c_str()));
+    SCREENMAN->PlayInvalidSound();
+    return;
+  }
+
+  tempo_results_.clear();
+  tempo_progress_.clear();
+  SCREENMAN->SystemMessage(DETECTING_BPM);
+}
+
+void ScreenEdit::HandleAdjustSyncMenuChoice(int row_code) {
+  if (row_code == adjust_sync_find_bpm) {
+    StartTempoDetection();
+    return;
+  }
+
+  const int i_result = row_code - adjust_sync_apply;
+  if (i_result < 0 || i_result >= (int)tempo_results_.size()) {
+    return;
+  }
+
+  const TempoResult& result = tempo_results_[i_result];
+  TimingData& timing = GetAppropriateTimingForUpdate();
+  timing.beat0_offset_in_seconds_ = (float)result.offset_;
+  timing.AddSegment(BPMSegment(0, (float)result.bpm_));
+
+  SetDirty(true);
+  SCREENMAN->SystemMessage(
+      ssprintf(APPLIED_SYNC.GetValue().c_str(), result.bpm_, result.offset_));
 }
 
 // End helper functions
@@ -5178,189 +5771,189 @@ static LocalizedString SAVE_CHANGES_BEFORE_EXITING(
 
 int ScreenEdit::GetSongOrNotesEnd() {
   return std::max(
-      m_iStartPlayingAt,
+      start_playing_at_,
       std::max(
-          m_NoteDataEdit.GetLastRow(),
-          BeatToNoteRow(m_pSteps->GetTimingData()->GetBeatFromElapsedTime(
-              GAMESTATE->m_pCurSong->m_fMusicLengthSeconds))));
+          note_data_edit_.GetLastRow(),
+          BeatToNoteRow(steps_->GetTimingData()->GetBeatFromElapsedTime(
+              GAMESTATE->cur_song_->music_length_seconds_))));
 }
 
 void ScreenEdit::HandleMainMenuChoice(
-    MainMenuChoice c, const std::vector<int>& iAnswers) {
-  GAMESTATE->SetProcessedTimingData(m_pSteps->GetTimingData());
+    MainMenuChoice c, const std::vector<int>& answers) {
+  GAMESTATE->SetProcessedTimingData(steps_->GetTimingData());
   switch (c) {
     DEFAULT_FAIL(c);
     case play_selection:
-      if (m_NoteFieldEdit.m_iBeginMarker != -1 &&
-          m_NoteFieldEdit.m_iEndMarker != -1) {
+      if (note_field_edit_.begin_marker_ != -1 &&
+          note_field_edit_.end_marker_ != -1) {
         HandleAlterMenuChoice(play);
-      } else if (m_NoteFieldEdit.m_iBeginMarker != -1) {
+      } else if (note_field_edit_.begin_marker_ != -1) {
         HandleMainMenuChoice(play_selection_start_to_end);
       } else {
         HandleMainMenuChoice(play_current_beat_to_end);
       }
       break;
     case play_whole_song: {
-      m_iStartPlayingAt = 0;
-      m_iStopPlayingAt = GetSongOrNotesEnd();
+      start_playing_at_ = 0;
+      stop_playing_at_ = GetSongOrNotesEnd();
       TransitionEditState(STATE_PLAYING);
     } break;
     case play_selection_start_to_end: {
-      m_iStartPlayingAt = m_NoteFieldEdit.m_iBeginMarker;
-      m_iStopPlayingAt =
-          std::max(m_iStartPlayingAt, m_NoteDataEdit.GetLastRow());
+      start_playing_at_ = note_field_edit_.begin_marker_;
+      stop_playing_at_ =
+          std::max(start_playing_at_, note_data_edit_.GetLastRow());
       TransitionEditState(STATE_PLAYING);
     } break;
     case play_current_beat_to_end: {
-      m_iStartPlayingAt = BeatToNoteRow(
-          GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat);
-      m_iStopPlayingAt = GetSongOrNotesEnd();
+      start_playing_at_ = BeatToNoteRow(
+          GAMESTATE->player_state_[main_player_]->position_.song_beat_);
+      stop_playing_at_ = GetSongOrNotesEnd();
       TransitionEditState(STATE_PLAYING);
     } break;
     case set_selection_start: {
-      const int iCurrentRow = BeatToNoteRow(
-          GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat);
-      if (m_NoteFieldEdit.m_iEndMarker != -1 &&
-          iCurrentRow >= m_NoteFieldEdit.m_iEndMarker) {
+      const int current_row = BeatToNoteRow(
+          GAMESTATE->player_state_[main_player_]->position_.song_beat_);
+      if (note_field_edit_.end_marker_ != -1 &&
+          current_row >= note_field_edit_.end_marker_) {
         SCREENMAN->PlayInvalidSound();
       } else {
-        m_NoteFieldEdit.m_iBeginMarker = iCurrentRow;
-        m_soundMarker.Play(true);
+        note_field_edit_.begin_marker_ = current_row;
+        sound_marker_.Play(true);
       }
     } break;
     case set_selection_end: {
-      const int iCurrentRow = BeatToNoteRow(
-          GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat);
-      if (m_NoteFieldEdit.m_iBeginMarker != -1 &&
-          iCurrentRow <= m_NoteFieldEdit.m_iBeginMarker) {
+      const int current_row = BeatToNoteRow(
+          GAMESTATE->player_state_[main_player_]->position_.song_beat_);
+      if (note_field_edit_.begin_marker_ != -1 &&
+          current_row <= note_field_edit_.begin_marker_) {
         SCREENMAN->PlayInvalidSound();
       } else {
-        m_NoteFieldEdit.m_iEndMarker = iCurrentRow;
-        m_soundMarker.Play(true);
+        note_field_edit_.end_marker_ = current_row;
+        sound_marker_.Play(true);
       }
     } break;
     case edit_steps_information: {
       /* XXX: If the difficulty is changed from EDIT, and
        * pSteps->WasLoadedFromProfile() is true, we should warn that the steps
        * will no longer be saved to the profile. */
-      Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
+      Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
 
-      g_StepsInformation.rows[difficulty].choices.clear();
+      g_StepsInformation.rows_[difficulty].choices_.clear();
       FOREACH_ENUM(Difficulty, dc) {
-        g_StepsInformation.rows[difficulty].choices.push_back(
+        g_StepsInformation.rows_[difficulty].choices_.push_back(
             "|" + CustomDifficultyToLocalizedString(GetCustomDifficulty(
-                      pSteps->m_StepsType, dc, CourseType_Invalid)));
+                      steps->steps_type_, dc, CourseType_Invalid)));
       }
-      g_StepsInformation.rows[difficulty].iDefaultChoice =
-          pSteps->GetDifficulty();
-      g_StepsInformation.rows[difficulty].bEnabled =
+      g_StepsInformation.rows_[difficulty].default_choice_ =
+          steps->GetDifficulty();
+      g_StepsInformation.rows_[difficulty].b_enabled_ =
           (EDIT_MODE.GetValue() >= EditMode_Full);
-      g_StepsInformation.rows[meter].SetOneUnthemedChoice(
-          ssprintf("%d", pSteps->GetMeter()));
-      g_StepsInformation.rows[meter].bEnabled =
+      g_StepsInformation.rows_[meter].SetOneUnthemedChoice(
+          ssprintf("%d", steps->GetMeter()));
+      g_StepsInformation.rows_[meter].b_enabled_ =
           (EDIT_MODE.GetValue() >= EditMode_Home);
-      g_StepsInformation.rows[predict_meter].SetOneUnthemedChoice(
-          ssprintf("%.2f", pSteps->PredictMeter()));
-      g_StepsInformation.rows[chartname].bEnabled =
+      g_StepsInformation.rows_[predict_meter].SetOneUnthemedChoice(
+          ssprintf("%.2f", steps->PredictMeter()));
+      g_StepsInformation.rows_[chartname].b_enabled_ =
           (EDIT_MODE.GetValue() >= EditMode_Full);
-      g_StepsInformation.rows[chartname].SetOneUnthemedChoice(
-          pSteps->GetChartName());
-      g_StepsInformation.rows[description].bEnabled =
+      g_StepsInformation.rows_[chartname].SetOneUnthemedChoice(
+          steps->GetChartName());
+      g_StepsInformation.rows_[description].b_enabled_ =
           (EDIT_MODE.GetValue() >= EditMode_Full);
-      g_StepsInformation.rows[description].SetOneUnthemedChoice(
-          pSteps->GetDescription());
-      g_StepsInformation.rows[chartstyle].bEnabled =
+      g_StepsInformation.rows_[description].SetOneUnthemedChoice(
+          steps->GetDescription());
+      g_StepsInformation.rows_[chartstyle].b_enabled_ =
           (EDIT_MODE.GetValue() >= EditMode_Full);
-      g_StepsInformation.rows[chartstyle].SetOneUnthemedChoice(
-          pSteps->GetChartStyle());
-      g_StepsInformation.rows[step_credit].bEnabled =
+      g_StepsInformation.rows_[chartstyle].SetOneUnthemedChoice(
+          steps->GetChartStyle());
+      g_StepsInformation.rows_[step_credit].b_enabled_ =
           (EDIT_MODE.GetValue() >= EditMode_Full);
-      g_StepsInformation.rows[step_credit].SetOneUnthemedChoice(
-          pSteps->GetCredit());
-      g_StepsInformation.rows[step_display_bpm].iDefaultChoice =
-          pSteps->GetDisplayBPM();
-      g_StepsInformation.rows[step_min_bpm].SetOneUnthemedChoice(
-          std::to_string(pSteps->GetMinBPM()));
-      g_StepsInformation.rows[step_max_bpm].SetOneUnthemedChoice(
-          std::to_string(pSteps->GetMaxBPM()));
-      g_StepsInformation.rows[step_music].bEnabled =
+      g_StepsInformation.rows_[step_credit].SetOneUnthemedChoice(
+          steps->GetCredit());
+      g_StepsInformation.rows_[step_display_bpm].default_choice_ =
+          steps->GetDisplayBPM();
+      g_StepsInformation.rows_[step_min_bpm].SetOneUnthemedChoice(
+          std::to_string(steps->GetMinBPM()));
+      g_StepsInformation.rows_[step_max_bpm].SetOneUnthemedChoice(
+          std::to_string(steps->GetMaxBPM()));
+      g_StepsInformation.rows_[step_music].b_enabled_ =
           (EDIT_MODE.GetValue() >= EditMode_Full);
-      g_StepsInformation.rows[step_music].SetOneUnthemedChoice(
-          pSteps->GetMusicFile());
+      g_StepsInformation.rows_[step_music].SetOneUnthemedChoice(
+          steps->GetMusicFile());
       EditMiniMenu(&g_StepsInformation, SM_BackFromStepsInformation, SM_None);
     } break;
     case view_steps_data: {
-      float fMusicSeconds = m_pSoundMusic->GetLengthSeconds();
-      Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
+      float music_seconds = sound_music_->GetLengthSeconds();
+      Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
       const StepsTypeCategory& cat =
-          GAMEMAN->GetStepsTypeInfo(pSteps->m_StepsType).m_StepsTypeCategory;
+          GAMEMAN->GetStepsTypeInfo(steps->steps_type_).steps_type_category_;
       if (cat == StepsTypeCategory_Couple || cat == StepsTypeCategory_Routine) {
-        std::pair<int, int> tmp = m_NoteDataEdit.GetNumTapNotesTwoPlayer();
-        g_StepsData.rows[tap_notes].SetOneUnthemedChoice(
+        std::pair<int, int> tmp = note_data_edit_.GetNumTapNotesTwoPlayer();
+        g_StepsData.rows_[tap_notes].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
-        tmp = m_NoteDataEdit.GetNumJumpsTwoPlayer();
-        g_StepsData.rows[jumps].SetOneUnthemedChoice(
+        tmp = note_data_edit_.GetNumJumpsTwoPlayer();
+        g_StepsData.rows_[jumps].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
-        tmp = m_NoteDataEdit.GetNumHandsTwoPlayer();
-        g_StepsData.rows[hands].SetOneUnthemedChoice(
+        tmp = note_data_edit_.GetNumHandsTwoPlayer();
+        g_StepsData.rows_[hands].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
-        tmp = m_NoteDataEdit.GetNumQuadsTwoPlayer();
-        g_StepsData.rows[quads].SetOneUnthemedChoice(
+        tmp = note_data_edit_.GetNumQuadsTwoPlayer();
+        g_StepsData.rows_[quads].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
-        tmp = m_NoteDataEdit.GetNumHoldNotesTwoPlayer();
-        g_StepsData.rows[holds].SetOneUnthemedChoice(
+        tmp = note_data_edit_.GetNumHoldNotesTwoPlayer();
+        g_StepsData.rows_[holds].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
-        tmp = m_NoteDataEdit.GetNumMinesTwoPlayer();
-        g_StepsData.rows[mines].SetOneUnthemedChoice(
+        tmp = note_data_edit_.GetNumMinesTwoPlayer();
+        g_StepsData.rows_[mines].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
-        tmp = m_NoteDataEdit.GetNumRollsTwoPlayer();
-        g_StepsData.rows[rolls].SetOneUnthemedChoice(
+        tmp = note_data_edit_.GetNumRollsTwoPlayer();
+        g_StepsData.rows_[rolls].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
-        tmp = m_NoteDataEdit.GetNumLiftsTwoPlayer();
-        g_StepsData.rows[lifts].SetOneUnthemedChoice(
+        tmp = note_data_edit_.GetNumLiftsTwoPlayer();
+        g_StepsData.rows_[lifts].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
-        tmp = m_NoteDataEdit.GetNumFakesTwoPlayer();
-        g_StepsData.rows[fakes].SetOneUnthemedChoice(
+        tmp = note_data_edit_.GetNumFakesTwoPlayer();
+        g_StepsData.rows_[fakes].SetOneUnthemedChoice(
             ssprintf("%d / %d", tmp.first, tmp.second));
       } else {
-        g_StepsData.rows[tap_notes].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumTapNotes()));
-        g_StepsData.rows[jumps].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumJumps()));
-        g_StepsData.rows[hands].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumHands()));
-        g_StepsData.rows[quads].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumQuads()));
-        g_StepsData.rows[holds].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumHoldNotes()));
-        g_StepsData.rows[mines].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumMines()));
-        g_StepsData.rows[rolls].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumRolls()));
-        g_StepsData.rows[lifts].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumLifts()));
-        g_StepsData.rows[fakes].SetOneUnthemedChoice(
-            ssprintf("%d", m_NoteDataEdit.GetNumFakes()));
+        g_StepsData.rows_[tap_notes].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumTapNotes()));
+        g_StepsData.rows_[jumps].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumJumps()));
+        g_StepsData.rows_[hands].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumHands()));
+        g_StepsData.rows_[quads].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumQuads()));
+        g_StepsData.rows_[holds].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumHoldNotes()));
+        g_StepsData.rows_[mines].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumMines()));
+        g_StepsData.rows_[rolls].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumRolls()));
+        g_StepsData.rows_[lifts].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumLifts()));
+        g_StepsData.rows_[fakes].SetOneUnthemedChoice(
+            ssprintf("%d", note_data_edit_.GetNumFakes()));
       }
       RadarValues radar;
       radar.Zero();
-      NoteDataUtil::CalculateRadarValues(m_NoteDataEdit, fMusicSeconds, radar);
-      g_StepsData.rows[stream].SetOneUnthemedChoice(
+      NoteDataUtil::CalculateRadarValues(note_data_edit_, music_seconds, radar);
+      g_StepsData.rows_[stream].SetOneUnthemedChoice(
           ssprintf("%.2f", radar[RadarCategory_Stream]));
-      g_StepsData.rows[voltage].SetOneUnthemedChoice(
+      g_StepsData.rows_[voltage].SetOneUnthemedChoice(
           ssprintf("%.2f", radar[RadarCategory_Voltage]));
-      g_StepsData.rows[air].SetOneUnthemedChoice(
+      g_StepsData.rows_[air].SetOneUnthemedChoice(
           ssprintf("%.2f", radar[RadarCategory_Air]));
-      g_StepsData.rows[freeze].SetOneUnthemedChoice(
+      g_StepsData.rows_[freeze].SetOneUnthemedChoice(
           ssprintf("%.2f", radar[RadarCategory_Freeze]));
-      g_StepsData.rows[chaos].SetOneUnthemedChoice(
+      g_StepsData.rows_[chaos].SetOneUnthemedChoice(
           ssprintf("%.2f", radar[RadarCategory_Chaos]));
       EditMiniMenu(&g_StepsData, SM_BackFromStepsData, SM_None);
       break;
     }
     case save:
     case save_on_exit:
-      m_CurrentAction = c;
+      current_action_ = c;
       PerformSave(false);
       break;
     case revert_to_last_save:
@@ -5381,39 +5974,41 @@ void ScreenEdit::HandleMainMenuChoice(
       SCREENMAN->AddNewScreenToTop(OPTIONS_SCREEN, SM_BackFromOptions);
       break;
     case edit_song_info: {
-      const Song* pSong = GAMESTATE->m_pCurSong;
-      g_SongInformation.rows[main_title].SetOneUnthemedChoice(
-          pSong->m_sMainTitle);
-      g_SongInformation.rows[sub_title].SetOneUnthemedChoice(
-          pSong->m_sSubTitle);
-      g_SongInformation.rows[artist].SetOneUnthemedChoice(pSong->m_sArtist);
-      g_SongInformation.rows[genre].SetOneUnthemedChoice(pSong->m_sGenre);
-      g_SongInformation.rows[credit].SetOneUnthemedChoice(pSong->m_sCredit);
-      g_SongInformation.rows[preview].SetOneUnthemedChoice(
-          pSong->m_PreviewFile);
-      g_SongInformation.rows[main_title_transliteration].SetOneUnthemedChoice(
-          pSong->m_sMainTitleTranslit);
-      g_SongInformation.rows[sub_title_transliteration].SetOneUnthemedChoice(
-          pSong->m_sSubTitleTranslit);
-      g_SongInformation.rows[artist_transliteration].SetOneUnthemedChoice(
-          pSong->m_sArtistTranslit);
-      g_SongInformation.rows[last_second_hint].SetOneUnthemedChoice(
-          std::to_string(pSong->GetSpecifiedLastSecond()));
-      g_SongInformation.rows[preview_start].SetOneUnthemedChoice(
-          std::to_string(pSong->m_fMusicSampleStartSeconds));
-      g_SongInformation.rows[preview_length].SetOneUnthemedChoice(
-          std::to_string(pSong->m_fMusicSampleLengthSeconds));
-      g_SongInformation.rows[display_bpm].iDefaultChoice =
-          pSong->m_DisplayBPMType;
-      g_SongInformation.rows[min_bpm].SetOneUnthemedChoice(
-          std::to_string(pSong->m_fSpecifiedBPMMin));
-      g_SongInformation.rows[max_bpm].SetOneUnthemedChoice(
-          std::to_string(pSong->m_fSpecifiedBPMMax));
+      const Song* song = GAMESTATE->cur_song_;
+      g_SongInformation.rows_[main_title].SetOneUnthemedChoice(
+          song->main_title_);
+      g_SongInformation.rows_[sub_title].SetOneUnthemedChoice(song->sub_title_);
+      g_SongInformation.rows_[artist].SetOneUnthemedChoice(song->artist_);
+      g_SongInformation.rows_[genre].SetOneUnthemedChoice(song->genre_);
+      g_SongInformation.rows_[credit].SetOneUnthemedChoice(song->credit_);
+      g_SongInformation.rows_[preview].SetOneUnthemedChoice(
+          song->preview_file_);
+      g_SongInformation.rows_[main_title_transliteration].SetOneUnthemedChoice(
+          song->main_title_translit_);
+      g_SongInformation.rows_[sub_title_transliteration].SetOneUnthemedChoice(
+          song->sub_title_translit_);
+      g_SongInformation.rows_[artist_transliteration].SetOneUnthemedChoice(
+          song->artist_translit_);
+      g_SongInformation.rows_[last_second_hint].SetOneUnthemedChoice(
+          std::to_string(song->GetSpecifiedLastSecond()));
+      g_SongInformation.rows_[preview_start].SetOneUnthemedChoice(
+          std::to_string(song->music_sample_start_seconds_));
+      g_SongInformation.rows_[preview_length].SetOneUnthemedChoice(
+          std::to_string(song->music_sample_length_seconds_));
+      g_SongInformation.rows_[display_bpm].default_choice_ =
+          song->display_bpm_type_;
+      g_SongInformation.rows_[min_bpm].SetOneUnthemedChoice(
+          std::to_string(song->specified_bpm_min_));
+      g_SongInformation.rows_[max_bpm].SetOneUnthemedChoice(
+          std::to_string(song->specified_bpm_max_));
 
       EditMiniMenu(&g_SongInformation, SM_BackFromSongInformation);
     } break;
     case edit_timing_data: {
       DisplayTimingMenu();
+    } break;
+    case adjust_sync: {
+      DisplayAdjustSyncMenu();
     } break;
 
     case play_preview_music:
@@ -5457,8 +6052,8 @@ static bool ConvertMappingInputToMapping(
   std::vector<std::string> mapping_input;
   split(mapstr, ",", mapping_input);
   size_t tracks_for_type =
-      GAMEMAN->GetStepsTypeInfo(GAMESTATE->m_pCurSteps[0]->m_StepsType)
-          .iNumTracks;
+      GAMEMAN->GetStepsTypeInfo(GAMESTATE->cur_steps_[0]->steps_type_)
+          .num_tracks_;
   if (mapping_input.size() > tracks_for_type) {
     error = TOO_MANY_TRACKS;
     return false;
@@ -5499,40 +6094,40 @@ static bool ArbitraryRemapValidate(
 }
 
 void ScreenEdit::HandleArbitraryRemapping(const std::string& mapstr) {
-  const NoteData OldClipboard(m_Clipboard);
+  const NoteData old_clipboard(clipboard_);
   HandleAlterMenuChoice(cut, false);
   int mapping[MAX_NOTE_TRACKS];
   std::string error;
   // error is actually reported by the validate function, and unused here.
   if (ConvertMappingInputToMapping(mapstr, mapping, error)) {
-    NoteDataUtil::ArbitraryRemap(m_Clipboard, mapping);
+    NoteDataUtil::ArbitraryRemap(clipboard_, mapping);
   }
   HandleAreaMenuChoice(paste_at_begin_marker, false);
-  m_Clipboard = OldClipboard;
+  clipboard_ = old_clipboard;
 }
 
 void ScreenEdit::HandleAlterMenuChoice(
     AlterMenuChoice c, const std::vector<int>& answers, bool allow_undo,
     bool prompt_clear) {
   ASSERT_M(
-      m_NoteFieldEdit.m_iBeginMarker != -1 &&
-          m_NoteFieldEdit.m_iEndMarker != -1,
+      note_field_edit_.begin_marker_ != -1 &&
+          note_field_edit_.end_marker_ != -1,
       "You can only alter a selection of notes with a selection to begin "
       "with!");
 
-  bool bSaveUndo = true;
+  bool save_undo = true;
   switch (c) {
     case play:
     case record:
     case cut:
     case copy: {
-      bSaveUndo = false;
+      save_undo = false;
     }
     default:
       break;
   }
 
-  if (bSaveUndo) {
+  if (save_undo) {
     SetDirty(true);
   }
 
@@ -5540,11 +6135,11 @@ void ScreenEdit::HandleAlterMenuChoice(
    * HandleAreaMenuChoice should allow Undo so that the inner calls don't
    * also save Undo and mess up the outermost */
   if (!allow_undo) {
-    bSaveUndo = false;
+    save_undo = false;
   }
 
-  if (bSaveUndo) {
-    SaveUndo();
+  if (save_undo) {
+    SaveUndo(g_AlterMenu.rows_[c].name_);
   }
 
   switch (c) {
@@ -5553,192 +6148,194 @@ void ScreenEdit::HandleAlterMenuChoice(
       HandleAlterMenuChoice(clear, false, false);
     } break;
     case copy: {
-      m_Clipboard.ClearAll();
-      m_Clipboard.CopyRange(
-          m_NoteDataEdit, m_NoteFieldEdit.m_iBeginMarker,
-          m_NoteFieldEdit.m_iEndMarker);
+      clipboard_.ClearAll();
+      clipboard_.CopyRange(
+          note_data_edit_, note_field_edit_.begin_marker_,
+          note_field_edit_.end_marker_);
     } break;
     case clear: {
-      int note_count = m_NoteDataEdit.GetNumTapNotesNoTiming(
-          m_NoteFieldEdit.m_iBeginMarker, m_NoteFieldEdit.m_iEndMarker);
-      if (note_count >= PREFSMAN->m_EditClearPromptThreshold && prompt_clear) {
+      int note_count = note_data_edit_.GetNumTapNotesNoTiming(
+          note_field_edit_.begin_marker_, note_field_edit_.end_marker_);
+      if (note_count >= PREFSMAN->edit_clear_prompt_threshold_ &&
+          prompt_clear) {
         ScreenPrompt::Prompt(
             SM_ConfirmClearArea,
             ssprintf(CONFIRM_CLEAR.GetValue().c_str(), note_count),
             PROMPT_YES_NO);
       } else {
-        m_NoteDataEdit.ClearRange(
-            m_NoteFieldEdit.m_iBeginMarker, m_NoteFieldEdit.m_iEndMarker);
+        note_data_edit_.ClearRange(
+            note_field_edit_.begin_marker_, note_field_edit_.end_marker_);
       }
     } break;
     case quantize: {
       NoteType nt = (NoteType)answers[c];
       NoteDataUtil::SnapToNearestNoteType(
-          m_NoteDataEdit, nt, nt, m_NoteFieldEdit.m_iBeginMarker,
-          m_NoteFieldEdit.m_iEndMarker);
+          note_data_edit_, nt, nt, note_field_edit_.begin_marker_,
+          note_field_edit_.end_marker_);
       break;
     }
     case turn: {
-      const NoteData OldClipboard(m_Clipboard);
+      const NoteData old_clipboard(clipboard_);
       HandleAlterMenuChoice(cut, false);
 
       StepsType st =
           GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-              ->m_StepsType;
+              ->steps_type_;
       TurnType tt = (TurnType)answers[c];
       switch (tt) {
         DEFAULT_FAIL(tt);
         case left:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::left);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::left);
           break;
         case right:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::right);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::right);
           break;
         case mirror:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::mirror);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::mirror);
           break;
         case lrmirror:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::lrmirror);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::lrmirror);
           break;
         case udmirror:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::udmirror);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::udmirror);
           break;
         case turn_backwards:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::backwards);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::backwards);
           break;
         case shuffle:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::shuffle);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::shuffle);
           break;
         case super_shuffle:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::super_shuffle);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::super_shuffle);
           break;
         case hyper_shuffle:
-          NoteDataUtil::Turn(m_Clipboard, st, NoteDataUtil::hyper_shuffle);
+          NoteDataUtil::Turn(clipboard_, st, NoteDataUtil::hyper_shuffle);
           break;
       }
 
       HandleAreaMenuChoice(paste_at_begin_marker, false);
-      m_Clipboard = OldClipboard;
+      clipboard_ = old_clipboard;
     } break;
     case transform: {
-      int iBeginRow = m_NoteFieldEdit.m_iBeginMarker;
-      int iEndRow = m_NoteFieldEdit.m_iEndMarker;
+      int begin_row = note_field_edit_.begin_marker_;
+      int end_row = note_field_edit_.end_marker_;
       TransformType tt = (TransformType)answers[c];
       StepsType st =
           GAMESTATE->GetCurrentStyle(GAMESTATE->GetMasterPlayerNumber())
-              ->m_StepsType;
+              ->steps_type_;
 
       switch (tt) {
         DEFAULT_FAIL(tt);
         case noholds:
-          NoteDataUtil::RemoveHoldNotes(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::RemoveHoldNotes(note_data_edit_, begin_row, end_row);
           break;
         case nomines:
-          NoteDataUtil::RemoveMines(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::RemoveMines(note_data_edit_, begin_row, end_row);
           break;
         case little:
-          NoteDataUtil::Little(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Little(note_data_edit_, begin_row, end_row);
           break;
         case wide:
-          NoteDataUtil::Wide(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Wide(note_data_edit_, begin_row, end_row);
           break;
         case big:
-          NoteDataUtil::Big(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Big(note_data_edit_, begin_row, end_row);
           break;
         case quick:
-          NoteDataUtil::Quick(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Quick(note_data_edit_, begin_row, end_row);
           break;
         case skippy:
-          NoteDataUtil::Skippy(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Skippy(note_data_edit_, begin_row, end_row);
           break;
         case add_mines:
-          NoteDataUtil::AddMines(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::AddMines(note_data_edit_, begin_row, end_row);
           break;
         case echo:
-          NoteDataUtil::Echo(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Echo(note_data_edit_, begin_row, end_row);
           break;
         case stomp:
-          NoteDataUtil::Stomp(m_NoteDataEdit, st, iBeginRow, iEndRow);
+          NoteDataUtil::Stomp(note_data_edit_, st, begin_row, end_row);
           break;
         case planted:
-          NoteDataUtil::Planted(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Planted(note_data_edit_, begin_row, end_row);
           break;
         case floored:
-          NoteDataUtil::Floored(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Floored(note_data_edit_, begin_row, end_row);
           break;
         case twister:
-          NoteDataUtil::Twister(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::Twister(note_data_edit_, begin_row, end_row);
           break;
         case nojumps:
-          NoteDataUtil::RemoveJumps(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::RemoveJumps(note_data_edit_, begin_row, end_row);
           break;
         case nohands:
-          NoteDataUtil::RemoveHands(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::RemoveHands(note_data_edit_, begin_row, end_row);
           break;
         case noquads:
-          NoteDataUtil::RemoveQuads(m_NoteDataEdit, iBeginRow, iEndRow);
+          NoteDataUtil::RemoveQuads(note_data_edit_, begin_row, end_row);
           break;
         case nostretch:
-          NoteDataUtil::RemoveStretch(m_NoteDataEdit, st, iBeginRow, iBeginRow);
+          NoteDataUtil::RemoveStretch(
+              note_data_edit_, st, begin_row, begin_row);
           break;
       }
 
       // bake in the additions
-      NoteDataUtil::ConvertAdditionsToRegular(m_NoteDataEdit);
+      NoteDataUtil::ConvertAdditionsToRegular(note_data_edit_);
       break;
     }
     case alter: {
-      const NoteData OldClipboard(m_Clipboard);
+      const NoteData old_clipboard(clipboard_);
       HandleAlterMenuChoice(cut, false);
 
       AlterType at = (AlterType)answers[c];
       switch (at) {
         DEFAULT_FAIL(at);
         case autogen_to_fill_width: {
-          NoteData temp(m_Clipboard);
-          int iMaxNonEmptyTrack = NoteDataUtil::GetMaxNonEmptyTrack(temp);
-          if (iMaxNonEmptyTrack == -1) {
+          NoteData temp(clipboard_);
+          int max_non_empty_track = NoteDataUtil::GetMaxNonEmptyTrack(temp);
+          if (max_non_empty_track == -1) {
             break;
           }
-          temp.SetNumTracks(iMaxNonEmptyTrack + 1);
+          temp.SetNumTracks(max_non_empty_track + 1);
           NoteDataUtil::LoadTransformedSlidingWindow(
-              temp, m_Clipboard, m_Clipboard.GetNumTracks());
+              temp, clipboard_, clipboard_.GetNumTracks());
           NoteDataUtil::RemoveStretch(
-              m_Clipboard, GAMESTATE->m_pCurSteps[0]->m_StepsType);
+              clipboard_, GAMESTATE->cur_steps_[0]->steps_type_);
         } break;
         case backwards:
-          NoteDataUtil::Backwards(m_Clipboard);
+          NoteDataUtil::Backwards(clipboard_);
           break;
         case swap_sides:
-          NoteDataUtil::SwapSides(m_Clipboard);
+          NoteDataUtil::SwapSides(clipboard_);
           break;
         case copy_left_to_right:
-          NoteDataUtil::CopyLeftToRight(m_Clipboard);
+          NoteDataUtil::CopyLeftToRight(clipboard_);
           break;
         case copy_right_to_left:
-          NoteDataUtil::CopyRightToLeft(m_Clipboard);
+          NoteDataUtil::CopyRightToLeft(clipboard_);
           break;
         case clear_left:
-          NoteDataUtil::ClearLeft(m_Clipboard);
+          NoteDataUtil::ClearLeft(clipboard_);
           break;
         case clear_right:
-          NoteDataUtil::ClearRight(m_Clipboard);
+          NoteDataUtil::ClearRight(clipboard_);
           break;
         case collapse_to_one:
-          NoteDataUtil::CollapseToOne(m_Clipboard);
+          NoteDataUtil::CollapseToOne(clipboard_);
           break;
         case collapse_left:
-          NoteDataUtil::CollapseLeft(m_Clipboard);
+          NoteDataUtil::CollapseLeft(clipboard_);
           break;
         case shift_left:
-          NoteDataUtil::ShiftLeft(m_Clipboard);
+          NoteDataUtil::ShiftLeft(clipboard_);
           break;
         case shift_right:
-          NoteDataUtil::ShiftRight(m_Clipboard);
+          NoteDataUtil::ShiftRight(clipboard_);
           break;
         case swap_up_down:
           NoteDataUtil::SwapUpDown(
-              m_Clipboard, GAMESTATE->m_pCurSteps[0]->m_StepsType);
+              clipboard_, GAMESTATE->cur_steps_[0]->steps_type_);
           break;
         case arbitrary_remap:
           ScreenTextEntry::TextEntry(
@@ -5750,179 +6347,179 @@ void ScreenEdit::HandleAlterMenuChoice(
       }
 
       HandleAreaMenuChoice(paste_at_begin_marker, false);
-      m_Clipboard = OldClipboard;
+      clipboard_ = old_clipboard;
       break;
     }
     case tempo: {
       // This affects all steps.
       const TempoType tt = static_cast<TempoType>(answers[c]);
-      float fScale = -1;
+      float scale = -1;
 
       switch (tt) {
         DEFAULT_FAIL(tt);
         case compress_2x:
-          fScale = 0.5f;
+          scale = 0.5f;
           break;
         case compress_3_2:
-          fScale = 2.0f / 3;
+          scale = 2.0f / 3;
           break;
         case compress_4_3:
-          fScale = 0.75f;
+          scale = 0.75f;
           break;
         case expand_4_3:
-          fScale = 4.0f / 3;
+          scale = 4.0f / 3;
           break;
         case expand_3_2:
-          fScale = 1.5f;
+          scale = 1.5f;
           break;
         case expand_2x:
-          fScale = 2;
+          scale = 2;
           break;
       }
 
-      int iStartIndex = m_NoteFieldEdit.m_iBeginMarker;
-      int iEndIndex = m_NoteFieldEdit.m_iEndMarker;
-      int iNewEndIndex =
-          iEndIndex + std::lrint((iEndIndex - iStartIndex) * (fScale - 1));
+      int start_index = note_field_edit_.begin_marker_;
+      int end_index = note_field_edit_.end_marker_;
+      int new_end_index =
+          end_index + std::lrint((end_index - start_index) * (scale - 1));
 
       // scale currently editing notes
-      NoteDataUtil::ScaleRegion(m_NoteDataEdit, fScale, iStartIndex, iEndIndex);
+      NoteDataUtil::ScaleRegion(note_data_edit_, scale, start_index, end_index);
 
       // scale timing data
       GetAppropriateTimingForUpdate().ScaleRegion(
-          fScale, m_NoteFieldEdit.m_iBeginMarker, m_NoteFieldEdit.m_iEndMarker,
+          scale, note_field_edit_.begin_marker_, note_field_edit_.end_marker_,
           true);
 
-      m_NoteFieldEdit.m_iEndMarker = iNewEndIndex;
+      note_field_edit_.end_marker_ = new_end_index;
       break;
     }
 
     case play:
-      m_iStartPlayingAt = m_NoteFieldEdit.m_iBeginMarker;
-      m_iStopPlayingAt = m_NoteFieldEdit.m_iEndMarker;
+      start_playing_at_ = note_field_edit_.begin_marker_;
+      stop_playing_at_ = note_field_edit_.end_marker_;
       TransitionEditState(STATE_PLAYING);
       break;
     case record:
-      m_iStartPlayingAt = m_NoteFieldEdit.m_iBeginMarker;
-      m_iStopPlayingAt = m_NoteFieldEdit.m_iEndMarker;
+      start_playing_at_ = note_field_edit_.begin_marker_;
+      stop_playing_at_ = note_field_edit_.end_marker_;
       TransitionEditState(STATE_RECORDING);
       break;
     case preview_designation: {
-      float fMarkerStart = GetAppropriateTiming().GetElapsedTimeFromBeat(
-          NoteRowToBeat(m_NoteFieldEdit.m_iBeginMarker));
-      float fMarkerEnd = GetAppropriateTiming().GetElapsedTimeFromBeat(
-          NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker));
-      GAMESTATE->m_pCurSong->m_fMusicSampleStartSeconds = fMarkerStart;
-      GAMESTATE->m_pCurSong->m_fMusicSampleLengthSeconds =
-          fMarkerEnd - fMarkerStart;
+      float marker_start = GetAppropriateTiming().GetElapsedTimeFromBeat(
+          NoteRowToBeat(note_field_edit_.begin_marker_));
+      float marker_end = GetAppropriateTiming().GetElapsedTimeFromBeat(
+          NoteRowToBeat(note_field_edit_.end_marker_));
+      GAMESTATE->cur_song_->music_sample_start_seconds_ = marker_start;
+      GAMESTATE->cur_song_->music_sample_length_seconds_ =
+          marker_end - marker_start;
       break;
     }
     case convert_to_pause: {
-      float fMarkerStart = GetAppropriateTiming().GetElapsedTimeFromBeat(
-          NoteRowToBeat(m_NoteFieldEdit.m_iBeginMarker));
-      float fMarkerEnd = GetAppropriateTiming().GetElapsedTimeFromBeat(
-          NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker));
+      float marker_start = GetAppropriateTiming().GetElapsedTimeFromBeat(
+          NoteRowToBeat(note_field_edit_.begin_marker_));
+      float marker_end = GetAppropriateTiming().GetElapsedTimeFromBeat(
+          NoteRowToBeat(note_field_edit_.end_marker_));
 
       // The length of the stop segment we're going to create.  This includes
       // time spent in any stops in the selection, which will be deleted and
       // subsumed into the new stop.
-      float fStopLength = fMarkerEnd - fMarkerStart;
+      float stop_length = marker_end - marker_start;
 
       // be sure not to clobber the row at the start - a row at the end
       // can be dropped safely, though
       NoteDataUtil::DeleteRows(
-          m_NoteDataEdit, m_NoteFieldEdit.m_iBeginMarker + 1,
-          m_NoteFieldEdit.m_iEndMarker - m_NoteFieldEdit.m_iBeginMarker);
+          note_data_edit_, note_field_edit_.begin_marker_ + 1,
+          note_field_edit_.end_marker_ - note_field_edit_.begin_marker_);
       // For TimingData, it makes more sense not to offset by a row
       GetAppropriateTimingForUpdate().DeleteRows(
-          m_NoteFieldEdit.m_iBeginMarker,
-          m_NoteFieldEdit.m_iEndMarker - m_NoteFieldEdit.m_iBeginMarker);
+          note_field_edit_.begin_marker_,
+          note_field_edit_.end_marker_ - note_field_edit_.begin_marker_);
       GetAppropriateTimingForUpdate().SetStopAtRow(
-          m_NoteFieldEdit.m_iBeginMarker, fStopLength);
-      m_NoteFieldEdit.m_iBeginMarker = -1;
-      m_NoteFieldEdit.m_iEndMarker = -1;
+          note_field_edit_.begin_marker_, stop_length);
+      note_field_edit_.begin_marker_ = -1;
+      note_field_edit_.end_marker_ = -1;
       break;
     }
     case convert_to_delay: {
-      float fMarkerStart = GetAppropriateTiming().GetElapsedTimeFromBeat(
-          NoteRowToBeat(m_NoteFieldEdit.m_iBeginMarker));
-      float fMarkerEnd = GetAppropriateTiming().GetElapsedTimeFromBeat(
-          NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker));
+      float marker_start = GetAppropriateTiming().GetElapsedTimeFromBeat(
+          NoteRowToBeat(note_field_edit_.begin_marker_));
+      float marker_end = GetAppropriateTiming().GetElapsedTimeFromBeat(
+          NoteRowToBeat(note_field_edit_.end_marker_));
 
       // The length of the delay segment we're going to create.  This includes
       // time spent in any stops in the selection, which will be deleted and
       // subsumed into the new stop.
-      float fStopLength = fMarkerEnd - fMarkerStart;
+      float stop_length = marker_end - marker_start;
 
       NoteDataUtil::DeleteRows(
-          m_NoteDataEdit, m_NoteFieldEdit.m_iBeginMarker,
-          m_NoteFieldEdit.m_iEndMarker - m_NoteFieldEdit.m_iBeginMarker);
+          note_data_edit_, note_field_edit_.begin_marker_,
+          note_field_edit_.end_marker_ - note_field_edit_.begin_marker_);
       GetAppropriateTimingForUpdate().DeleteRows(
-          m_NoteFieldEdit.m_iBeginMarker,
-          m_NoteFieldEdit.m_iEndMarker - m_NoteFieldEdit.m_iBeginMarker);
+          note_field_edit_.begin_marker_,
+          note_field_edit_.end_marker_ - note_field_edit_.begin_marker_);
       GetAppropriateTimingForUpdate().SetDelayAtRow(
-          m_NoteFieldEdit.m_iBeginMarker, fStopLength);
-      m_NoteFieldEdit.m_iBeginMarker = -1;
-      m_NoteFieldEdit.m_iEndMarker = -1;
+          note_field_edit_.begin_marker_, stop_length);
+      note_field_edit_.begin_marker_ = -1;
+      note_field_edit_.end_marker_ = -1;
       break;
     }
     case convert_to_warp: {
-      float startBeat = NoteRowToBeat(m_NoteFieldEdit.m_iBeginMarker);
-      float lengthBeat =
-          NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker) - startBeat;
-      GetAppropriateTimingForUpdate().SetWarpAtBeat(startBeat, lengthBeat);
+      float start_beat = NoteRowToBeat(note_field_edit_.begin_marker_);
+      float length_beat =
+          NoteRowToBeat(note_field_edit_.end_marker_) - start_beat;
+      GetAppropriateTimingForUpdate().SetWarpAtBeat(start_beat, length_beat);
       SetDirty(true);
       break;
     }
     case convert_to_attack: {
-      float startBeat = NoteRowToBeat(m_NoteFieldEdit.m_iBeginMarker);
-      float endBeat = NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker);
+      float start_beat = NoteRowToBeat(note_field_edit_.begin_marker_);
+      float end_beat = NoteRowToBeat(note_field_edit_.end_marker_);
       const TimingData& timing = GetAppropriateTiming();
       float& start = g_fLastInsertAttackPositionSeconds;
       float& length = g_fLastInsertAttackDurationSeconds;
-      start = timing.GetElapsedTimeFromBeat(startBeat);
-      length = timing.GetElapsedTimeFromBeat(endBeat) - start;
+      start = timing.GetElapsedTimeFromBeat(start_beat);
+      length = timing.GetElapsedTimeFromBeat(end_beat) - start;
 
-      AttackArray& attacks = GAMESTATE->m_bIsUsingStepTiming
-                                 ? m_pSteps->m_Attacks
-                                 : m_pSong->m_Attacks;
-      int iAttack = FindAttackAtTime(attacks, start);
+      AttackArray attacks = GetAttacksForEditing();
+      int attack = FindAttackAtTime(attacks, start);
+      selected_attack_.reset();
 
-      ModsGroup<PlayerOptions>& toEdit =
-          GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions;
-      this->originalPlayerOptions.Assign(
-          ModsLevel_Preferred, toEdit.GetPreferred());
+      ModsGroup<PlayerOptions>& to_edit =
+          GAMESTATE->player_state_[main_player_]->player_options_;
+      this->original_player_options_.Assign(
+          ModsLevel_Preferred, to_edit.GetPreferred());
       PlayerOptions po;
-      if (iAttack >= 0) {
-        po.FromString(attacks[iAttack].sModifiers);
+      if (attack >= 0) {
+        po.FromString(attacks[attack].modifiers_);
+        selected_attack_ = ResolveAttackIndex(attack);
       }
 
-      toEdit.Assign(ModsLevel_Preferred, po);
+      to_edit.Assign(ModsLevel_Preferred, po);
       SCREENMAN->AddNewScreenToTop(
           SET_MOD_SCREEN, SM_BackFromInsertStepAttackPlayerOptions);
       SetDirty(true);
       break;
     }
     case convert_to_fake: {
-      int startRow = m_NoteFieldEdit.m_iBeginMarker;
-      float lengthBeat =
-          NoteRowToBeat(m_NoteFieldEdit.m_iEndMarker) - NoteRowToBeat(startRow);
+      int start_row = note_field_edit_.begin_marker_;
+      float length_beat = NoteRowToBeat(note_field_edit_.end_marker_) -
+                          NoteRowToBeat(start_row);
       GetAppropriateTimingForUpdate().AddSegment(
-          FakeSegment(startRow, lengthBeat));
+          FakeSegment(start_row, length_beat));
       SetDirty(true);
       break;
     }
     case routine_invert_notes: {
-      NoteData& nd = this->m_NoteDataEdit;
-      NoteField& nf = this->m_NoteFieldEdit;
+      NoteData& nd = this->note_data_edit_;
+      NoteField& nf = this->note_field_edit_;
       FOREACH_NONEMPTY_ROW_ALL_TRACKS_RANGE(
-          nd, r, nf.m_iBeginMarker, nf.m_iEndMarker) {
+          nd, r, nf.begin_marker_, nf.end_marker_) {
         for (int t = 0; t < nd.GetNumTracks(); t++) {
           const TapNote& tn = nd.GetTapNote(t, r);
-          if (tn.type != TapNoteType_Empty) {
-            TapNote nTap = tn;
-            nTap.pn = (tn.pn == PLAYER_1 ? PLAYER_2 : PLAYER_1);
-            m_NoteDataEdit.SetTapNote(t, r, nTap);
+          if (tn.type_ != TapNoteType_Empty) {
+            TapNote tap = tn;
+            tap.pn_ = (tn.pn_ == PLAYER_1 ? PLAYER_2 : PLAYER_1);
+            note_data_edit_.SetTapNote(t, r, tap);
           }
         }
       }
@@ -5930,61 +6527,61 @@ void ScreenEdit::HandleAlterMenuChoice(
     }
     case routine_mirror_1_to_2:
     case routine_mirror_2_to_1: {
-      PlayerNumber oPN = (c == routine_mirror_1_to_2 ? PLAYER_1 : PLAYER_2);
-      PlayerNumber nPN = (c == routine_mirror_1_to_2 ? PLAYER_2 : PLAYER_1);
-      int nTrack = -1;
-      NoteData& nd = this->m_NoteDataEdit;
-      NoteField& nf = this->m_NoteFieldEdit;
+      PlayerNumber o_pn = (c == routine_mirror_1_to_2 ? PLAYER_1 : PLAYER_2);
+      PlayerNumber n_pn = (c == routine_mirror_1_to_2 ? PLAYER_2 : PLAYER_1);
+      int track = -1;
+      NoteData& nd = this->note_data_edit_;
+      NoteField& nf = this->note_field_edit_;
       int tracks = nd.GetNumTracks();
       FOREACH_NONEMPTY_ROW_ALL_TRACKS_RANGE(
-          nd, r, nf.m_iBeginMarker, nf.m_iEndMarker) {
+          nd, r, nf.begin_marker_, nf.end_marker_) {
         for (int t = 0; t < tracks; t++) {
           const TapNote& tn = nd.GetTapNote(t, r);
-          if (tn.type != TapNoteType_Empty && tn.pn == oPN) {
-            TapNote nTap = tn;
-            nTap.pn = nPN;
-            StepsType curType = GAMESTATE->m_pCurSteps[PLAYER_1]->m_StepsType;
+          if (tn.type_ != TapNoteType_Empty && tn.pn_ == o_pn) {
+            TapNote tap = tn;
+            tap.pn_ = n_pn;
+            StepsType cur_type = GAMESTATE->cur_steps_[PLAYER_1]->steps_type_;
             // TODO: Find a better way to do this.
-            if (curType == StepsType_dance_routine) {
-              nTrack = tracks - t - 1;
-            } else if (curType == StepsType_pump_routine) {
+            if (cur_type == StepsType_dance_routine) {
+              track = tracks - t - 1;
+            } else if (cur_type == StepsType_pump_routine) {
               switch (t) {
                 case 0:
-                  nTrack = 8;
+                  track = 8;
                   break;
                 case 1:
-                  nTrack = 9;
+                  track = 9;
                   break;
                 case 2:
-                  nTrack = 7;
+                  track = 7;
                   break;
                 case 3:
-                  nTrack = 5;
+                  track = 5;
                   break;
                 case 4:
-                  nTrack = 6;
+                  track = 6;
                   break;
                 case 5:
-                  nTrack = 3;
+                  track = 3;
                   break;
                 case 6:
-                  nTrack = 4;
+                  track = 4;
                   break;
                 case 7:
-                  nTrack = 2;
+                  track = 2;
                   break;
                 case 8:
-                  nTrack = 0;
+                  track = 0;
                   break;
                 case 9:
-                  nTrack = 1;
+                  track = 1;
                   break;
                 default:
                   FAIL_M(ssprintf("Invalid column %d for pump-routine", t));
                   break;
               }
             }
-            m_NoteDataEdit.SetTapNote(nTrack, r, nTap);
+            note_data_edit_.SetTapNote(track, r, tap);
           }
         }
       }
@@ -5996,30 +6593,30 @@ void ScreenEdit::HandleAlterMenuChoice(
 }
 
 void ScreenEdit::HandleAreaMenuChoice(
-    AreaMenuChoice c, const std::vector<int>& iAnswers, bool bAllowUndo) {
-  bool bSaveUndo = true;
+    AreaMenuChoice c, const std::vector<int>& answers, bool allow_undo) {
+  bool save_undo = true;
   switch (c) {
     case clear_clipboard:
     case undo:
-      bSaveUndo = false;
+      save_undo = false;
       break;
     default:
       break;
   }
 
-  if (bSaveUndo) {
+  if (save_undo) {
     SetDirty(true);
   }
 
   /* We call HandleAreaMenuChoice recursively. Only the outermost
    * HandleAreaMenuChoice should allow Undo so that the inner calls don't
    * also save Undo and mess up the outermost */
-  if (!bAllowUndo) {
-    bSaveUndo = false;
+  if (!allow_undo) {
+    save_undo = false;
   }
 
-  if (bSaveUndo) {
-    SaveUndo();
+  if (save_undo) {
+    SaveUndo(g_AreaMenu.rows_[c].name_);
   }
 
   switch (c) {
@@ -6027,75 +6624,76 @@ void ScreenEdit::HandleAreaMenuChoice(
 
     case paste_at_current_beat:
     case paste_at_begin_marker: {
-      int iDestFirstRow = -1;
+      int dest_first_row = -1;
       switch (c) {
         DEFAULT_FAIL(c);
         case paste_at_current_beat:
-          iDestFirstRow = BeatToNoteRow(GetAppropriatePosition().m_fSongBeat);
+          dest_first_row = BeatToNoteRow(GetAppropriatePosition().song_beat_);
           break;
         case paste_at_begin_marker:
-          ASSERT(m_NoteFieldEdit.m_iBeginMarker != -1);
-          iDestFirstRow = m_NoteFieldEdit.m_iBeginMarker;
+          ASSERT(note_field_edit_.begin_marker_ != -1);
+          dest_first_row = note_field_edit_.begin_marker_;
           break;
       }
 
-      int iRowsToCopy = m_Clipboard.GetLastRow() + 1;
-      m_NoteDataEdit.CopyRange(m_Clipboard, 0, iRowsToCopy, iDestFirstRow);
+      int rows_to_copy = clipboard_.GetLastRow() + 1;
+      note_data_edit_.CopyRange(clipboard_, 0, rows_to_copy, dest_first_row);
     } break;
 
     case insert_and_shift:
       NoteDataUtil::InsertRows(
-          m_NoteDataEdit, GetRow(), GetRowsFromAnswers(c, iAnswers));
+          note_data_edit_, GetRow(), GetRowsFromAnswers(c, answers));
       break;
     case delete_and_shift:
       NoteDataUtil::DeleteRows(
-          m_NoteDataEdit, GetRow(), GetRowsFromAnswers(c, iAnswers));
+          note_data_edit_, GetRow(), GetRowsFromAnswers(c, answers));
       break;
     case shift_pauses_forward:
       GetAppropriateTimingForUpdate().InsertRows(
-          GetRow(), GetRowsFromAnswers(c, iAnswers));
+          GetRow(), GetRowsFromAnswers(c, answers));
       break;
     case shift_pauses_backward:
       GetAppropriateTimingForUpdate().DeleteRows(
-          GetRow(), GetRowsFromAnswers(c, iAnswers));
+          GetRow(), GetRowsFromAnswers(c, answers));
       break;
 
     case convert_pause_to_beat: {
-      float fStopSeconds = GetAppropriateTiming().GetStopAtRow(GetRow());
+      float stop_seconds = GetAppropriateTiming().GetStopAtRow(GetRow());
       GetAppropriateTimingForUpdate().SetStopAtBeat(GetBeat(), 0);
 
-      float fStopBeats =
-          fStopSeconds * GetAppropriateTiming().GetBPMAtBeat(GetBeat()) / 60;
+      float stop_beats =
+          stop_seconds * GetAppropriateTiming().GetBPMAtBeat(GetBeat()) / 60;
 
       // don't move the step from where it is, just move everything later
       NoteDataUtil::InsertRows(
-          m_NoteDataEdit, GetRow() + 1, BeatToNoteRow(fStopBeats));
+          note_data_edit_, GetRow() + 1, BeatToNoteRow(stop_beats));
       GetAppropriateTimingForUpdate().InsertRows(
-          GetRow() + 1, BeatToNoteRow(fStopBeats));
+          GetRow() + 1, BeatToNoteRow(stop_beats));
     } break;
     case convert_delay_to_beat: {
       TimingData& timing = GetAppropriateTimingForUpdate();
       float pause = timing.GetDelayAtRow(GetRow());
       timing.SetDelayAtRow(GetRow(), 0);
 
-      float pauseBeats = pause * timing.GetBPMAtBeat(GetBeat()) / 60;
+      float pause_beats = pause * timing.GetBPMAtBeat(GetBeat()) / 60;
 
       NoteDataUtil::InsertRows(
-          m_NoteDataEdit, GetRow(), BeatToNoteRow(pauseBeats));
-      timing.InsertRows(GetRow(), BeatToNoteRow(pauseBeats));
+          note_data_edit_, GetRow(), BeatToNoteRow(pause_beats));
+      timing.InsertRows(GetRow(), BeatToNoteRow(pause_beats));
       break;
     }
     case last_second_at_beat: {
       const TimingData& timing = GetAppropriateTiming();
-      Song& s = *GAMESTATE->m_pCurSong;
-      s.SetSpecifiedLastSecond(timing.GetElapsedTimeFromBeat(GetBeat()));
+      Song& s = *GAMESTATE->cur_song_;
+      s.SetSpecifiedLastSecond(
+          timing.GetElapsedTimeFromBeatNoOffset(GetBeat()));
       break;
     }
     case undo:
       Undo();
       break;
     case clear_clipboard: {
-      m_Clipboard.ClearAll();
+      clipboard_.ClearAll();
       break;
     }
     case modify_attacks_at_row: {
@@ -6108,13 +6706,13 @@ void ScreenEdit::HandleAreaMenuChoice(
     }
   };
 
-  if (bSaveUndo) {
+  if (save_undo) {
     CheckNumberOfNotesAndUndo();
   }
 }
 
 void ScreenEdit::HandleStepsDataChoice(
-    StepsDataChoice c, const std::vector<int>& iAnswers) {
+    StepsDataChoice c, const std::vector<int>& answers) {
   return;  // nothing is done with the choices. Yet.
 }
 
@@ -6132,23 +6730,23 @@ static LocalizedString ENTER_MAX_BPM("ScreenEdit", "Enter a new max BPM.");
 static LocalizedString ENTER_NEW_STEP_MUSIC(
     "ScreenEdit", "Enter the music file for this chart.");
 void ScreenEdit::HandleStepsInformationChoice(
-    StepsInformationChoice c, const std::vector<int>& iAnswers) {
-  Steps* pSteps = GAMESTATE->m_pCurSteps[PLAYER_1];
-  Difficulty dc = (Difficulty)iAnswers[difficulty];
-  pSteps->SetDifficulty(dc);
-  pSteps->SetDisplayBPM(static_cast<DisplayBPM>(iAnswers[step_display_bpm]));
+    StepsInformationChoice c, const std::vector<int>& answers) {
+  Steps* steps = GAMESTATE->cur_steps_[PLAYER_1];
+  Difficulty dc = (Difficulty)answers[difficulty];
+  steps->SetDifficulty(dc);
+  steps->SetDisplayBPM(static_cast<DisplayBPM>(answers[step_display_bpm]));
 
   switch (c) {
     case chartname: {
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_NEW_CHART_NAME, m_pSteps->GetChartName(),
+          SM_None, ENTER_NEW_CHART_NAME, steps_->GetChartName(),
           MAX_STEPS_DESCRIPTION_LENGTH, SongUtil::ValidateCurrentStepsChartName,
           ChangeChartName, nullptr);
       break;
     }
     case description: {
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_NEW_DESCRIPTION, m_pSteps->GetDescription(),
+          SM_None, ENTER_NEW_DESCRIPTION, steps_->GetDescription(),
           MAX_STEPS_DESCRIPTION_LENGTH,
           SongUtil::ValidateCurrentStepsDescription, ChangeDescription,
           nullptr);
@@ -6156,39 +6754,39 @@ void ScreenEdit::HandleStepsInformationChoice(
     }
     case chartstyle: {
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_NEW_CHART_STYLE, m_pSteps->GetChartStyle(), 255,
-          nullptr, ChangeChartStyle, nullptr);
+          SM_None, ENTER_NEW_CHART_STYLE, steps_->GetChartStyle(), 255, nullptr,
+          ChangeChartStyle, nullptr);
       break;
     }
     case step_credit: {
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_NEW_STEP_AUTHOR, m_pSteps->GetCredit(), 255,
+          SM_None, ENTER_NEW_STEP_AUTHOR, steps_->GetCredit(), 255,
           SongUtil::ValidateCurrentStepsCredit, ChangeStepCredit, nullptr);
       break;
     }
     case meter: {
       ScreenTextEntry::TextEntry(
           SM_BackFromDifficultyMeterChange, ENTER_NEW_METER,
-          ssprintf("%d", m_pSteps->GetMeter()), 4, ScreenTextEntry::IntValidate,
+          ssprintf("%d", steps_->GetMeter()), 4, ScreenTextEntry::IntValidate,
           ChangeStepMeter, nullptr);
       break;
     }
     case step_min_bpm: {
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_MIN_BPM, std::to_string(pSteps->GetMinBPM()), 20,
+          SM_None, ENTER_MIN_BPM, std::to_string(steps->GetMinBPM()), 20,
           ScreenTextEntry::FloatValidate, ChangeStepsMinBPM, nullptr);
       break;
     }
     case step_max_bpm: {
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_MAX_BPM, std::to_string(pSteps->GetMaxBPM()), 20,
+          SM_None, ENTER_MAX_BPM, std::to_string(steps->GetMaxBPM()), 20,
           ScreenTextEntry::FloatValidate, ChangeStepsMaxBPM, nullptr);
       break;
     }
     case step_music: {
       ScreenTextEntry::TextEntry(
           SM_BackFromStepMusicChange, ENTER_NEW_STEP_MUSIC,
-          m_pSteps->GetMusicFile(), 255, SongUtil::ValidateCurrentStepsMusic,
+          steps_->GetMusicFile(), 255, SongUtil::ValidateCurrentStepsMusic,
           ChangeStepMusic, nullptr);
       break;
     }
@@ -6218,82 +6816,82 @@ static LocalizedString ENTER_PREVIEW_START(
 static LocalizedString ENTER_PREVIEW_LENGTH(
     "ScreenEdit", "Enter a new preview length.");
 void ScreenEdit::HandleSongInformationChoice(
-    SongInformationChoice c, const std::vector<int>& iAnswers) {
-  Song* pSong = GAMESTATE->m_pCurSong;
-  pSong->m_DisplayBPMType = static_cast<DisplayBPM>(iAnswers[display_bpm]);
+    SongInformationChoice c, const std::vector<int>& answers) {
+  Song* song = GAMESTATE->cur_song_;
+  song->display_bpm_type_ = static_cast<DisplayBPM>(answers[display_bpm]);
 
   switch (c) {
     case main_title:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_MAIN_TITLE, pSong->m_sMainTitle, 100, nullptr,
+          SM_None, ENTER_MAIN_TITLE, song->main_title_, 100, nullptr,
           ChangeMainTitle, nullptr);
       break;
     case sub_title:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_SUB_TITLE, pSong->m_sSubTitle, 100, nullptr,
+          SM_None, ENTER_SUB_TITLE, song->sub_title_, 100, nullptr,
           ChangeSubTitle, nullptr);
       break;
     case artist:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_ARTIST, pSong->m_sArtist, 100, nullptr, ChangeArtist,
+          SM_None, ENTER_ARTIST, song->artist_, 100, nullptr, ChangeArtist,
           nullptr);
       break;
     case genre:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_GENRE, pSong->m_sGenre, 100, nullptr, ChangeGenre,
+          SM_None, ENTER_GENRE, song->genre_, 100, nullptr, ChangeGenre,
           nullptr);
       break;
     case credit:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_CREDIT, pSong->m_sCredit, 100, nullptr, ChangeCredit,
+          SM_None, ENTER_CREDIT, song->credit_, 100, nullptr, ChangeCredit,
           nullptr);
       break;
     case preview:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_PREVIEW, pSong->m_PreviewFile, 100,
+          SM_None, ENTER_PREVIEW, song->preview_file_, 100,
           SongUtil::ValidateCurrentSongPreview, ChangePreview, nullptr);
       break;
     case main_title_transliteration:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_MAIN_TITLE_TRANSLIT, pSong->m_sMainTitleTranslit, 100,
+          SM_None, ENTER_MAIN_TITLE_TRANSLIT, song->main_title_translit_, 100,
           nullptr, ChangeMainTitleTranslit, nullptr);
       break;
     case sub_title_transliteration:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_SUB_TITLE_TRANSLIT, pSong->m_sSubTitleTranslit, 100,
+          SM_None, ENTER_SUB_TITLE_TRANSLIT, song->sub_title_translit_, 100,
           nullptr, ChangeSubTitleTranslit, nullptr);
       break;
     case artist_transliteration:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_ARTIST_TRANSLIT, pSong->m_sArtistTranslit, 100,
-          nullptr, ChangeArtistTranslit, nullptr);
+          SM_None, ENTER_ARTIST_TRANSLIT, song->artist_translit_, 100, nullptr,
+          ChangeArtistTranslit, nullptr);
       break;
     case last_second_hint:
       ScreenTextEntry::TextEntry(
           SM_None, ENTER_LAST_SECOND_HINT,
-          std::to_string(pSong->GetSpecifiedLastSecond()), 20,
+          std::to_string(song->GetSpecifiedLastSecond()), 20,
           ScreenTextEntry::FloatValidate, ChangeLastSecondHint, nullptr);
       break;
     case preview_start:
       ScreenTextEntry::TextEntry(
           SM_None, ENTER_PREVIEW_START,
-          std::to_string(pSong->m_fMusicSampleStartSeconds), 20,
+          std::to_string(song->music_sample_start_seconds_), 20,
           ScreenTextEntry::FloatValidate, ChangePreviewStart, nullptr);
       break;
     case preview_length:
       ScreenTextEntry::TextEntry(
           SM_None, ENTER_PREVIEW_LENGTH,
-          std::to_string(pSong->m_fMusicSampleLengthSeconds), 20,
+          std::to_string(song->music_sample_length_seconds_), 20,
           ScreenTextEntry::FloatValidate, ChangePreviewLength, nullptr);
       break;
     case min_bpm:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_MIN_BPM, std::to_string(pSong->m_fSpecifiedBPMMin), 20,
+          SM_None, ENTER_MIN_BPM, std::to_string(song->specified_bpm_min_), 20,
           ScreenTextEntry::FloatValidate, ChangeMinBPM, nullptr);
       break;
     case max_bpm:
       ScreenTextEntry::TextEntry(
-          SM_None, ENTER_MAX_BPM, std::to_string(pSong->m_fSpecifiedBPMMax), 20,
+          SM_None, ENTER_MAX_BPM, std::to_string(song->specified_bpm_max_), 20,
           ScreenTextEntry::FloatValidate, ChangeMaxBPM, nullptr);
       break;
     default:
@@ -6330,13 +6928,13 @@ static LocalizedString ENTER_FAKE_VALUE(
 static LocalizedString CONFIRM_TIMING_ERASE(
     "ScreenEdit", "Are you sure you want to erase this chart's timing data?");
 void ScreenEdit::HandleTimingDataInformationChoice(
-    TimingDataInformationChoice c, const std::vector<int>& iAnswers) {
+    TimingDataInformationChoice c, const std::vector<int>& answers) {
   switch (c) {
     DEFAULT_FAIL(c);
     case beat_0_offset:
       ScreenTextEntry::TextEntry(
           SM_BackFromBeat0Change, ENTER_BEAT_0_OFFSET,
-          std::to_string(GetAppropriateTiming().m_fBeat0OffsetInSeconds), 20);
+          std::to_string(GetAppropriateTiming().beat0_offset_in_seconds_), 20);
       break;
     case bpm:
       ScreenTextEntry::TextEntry(
@@ -6419,37 +7017,37 @@ void ScreenEdit::HandleTimingDataInformationChoice(
       break;
     }
     case shift_timing_in_region_down:
-      m_timing_change_menu_purpose = menu_is_for_shifting;
-      m_timing_rows_being_shitted = GetRowsFromAnswers(c, iAnswers);
+      timing_change_menu_purpose_ = menu_is_for_shifting;
+      timing_rows_being_shitted_ = GetRowsFromAnswers(c, answers);
       DisplayTimingChangeMenu();
       break;
     case shift_timing_in_region_up:
-      m_timing_change_menu_purpose = menu_is_for_shifting;
-      m_timing_rows_being_shitted = -GetRowsFromAnswers(c, iAnswers);
+      timing_change_menu_purpose_ = menu_is_for_shifting;
+      timing_rows_being_shitted_ = -GetRowsFromAnswers(c, answers);
       DisplayTimingChangeMenu();
       break;
     case copy_timing_in_region:
-      m_timing_change_menu_purpose = menu_is_for_copying;
+      timing_change_menu_purpose_ = menu_is_for_copying;
       DisplayTimingChangeMenu();
       break;
     case clear_timing_in_region:
-      m_timing_change_menu_purpose = menu_is_for_clearing;
+      timing_change_menu_purpose_ = menu_is_for_clearing;
       DisplayTimingChangeMenu();
       break;
     case paste_timing_from_clip:
-      clipboardFullTiming.CopyRange(
+      clipboard_full_timing_.CopyRange(
           0, MAX_NOTE_ROW, TimingSegmentType_Invalid, GetRow(),
           GetAppropriateTimingForUpdate());
       break;
     case copy_full_timing: {
-      clipboardFullTiming = GetAppropriateTiming();
+      clipboard_full_timing_ = GetAppropriateTiming();
       break;
     }
     case paste_full_timing: {
-      if (GAMESTATE->m_bIsUsingStepTiming) {
-        GAMESTATE->m_pCurSteps[PLAYER_1]->m_Timing = clipboardFullTiming;
+      if (GAMESTATE->is_using_step_timing_) {
+        GAMESTATE->cur_steps_[PLAYER_1]->timing_ = clipboard_full_timing_;
       } else {
-        GAMESTATE->m_pCurSong->m_SongTiming = clipboardFullTiming;
+        GAMESTATE->cur_song_->song_timing_ = clipboard_full_timing_;
       }
       SetDirty(true);
       break;
@@ -6504,23 +7102,23 @@ void ScreenEdit::HandleTimingDataChangeChoice(
     default:
       break;
   }
-  int begin = m_NoteFieldEdit.m_iBeginMarker;
-  int end = m_NoteFieldEdit.m_iEndMarker;
+  int begin = note_field_edit_.begin_marker_;
+  int end = note_field_edit_.end_marker_;
   if (begin < 0) {
     begin = GetRow();
   }
   if (end < 0) {
     end = MAX_NOTE_ROW;
   }
-  switch (m_timing_change_menu_purpose) {
+  switch (timing_change_menu_purpose_) {
     case menu_is_for_copying:
-      clipboardFullTiming.Clear();
+      clipboard_full_timing_.Clear();
       GetAppropriateTiming().CopyRange(
-          begin, end, change_type, 0, clipboardFullTiming);
+          begin, end, change_type, 0, clipboard_full_timing_);
       break;
     case menu_is_for_shifting:
       GetAppropriateTimingForUpdate().ShiftRange(
-          begin, end, change_type, m_timing_rows_being_shitted);
+          begin, end, change_type, timing_rows_being_shitted_);
       break;
     case menu_is_for_clearing:
       GetAppropriateTimingForUpdate().ClearRange(begin, end, change_type);
@@ -6531,49 +7129,49 @@ void ScreenEdit::HandleTimingDataChangeChoice(
 }
 
 void ScreenEdit::HandleBGChangeChoice(
-    BGChangeChoice c, const std::vector<int>& iAnswers) {
-  BackgroundChange newChange;
+    BGChangeChoice c, const std::vector<int>& answers) {
+  BackgroundChange new_change;
 
-  auto& changes = m_pSong->GetBackgroundChanges(g_CurrentBGChangeLayer);
+  auto& changes = song_->GetBackgroundChanges(g_CurrentBGChangeLayer);
   for (auto iter = changes.begin(); iter != changes.end(); ++iter) {
-    if (iter->m_fStartBeat == GAMESTATE->m_Position.m_fSongBeat) {
-      newChange = *iter;
+    if (iter->start_beat_ == GAMESTATE->position_.song_beat_) {
+      new_change = *iter;
       // delete the old change.  We'll add a new one below.
       changes.erase(iter);
       break;
     }
   }
 
-  newChange.m_fStartBeat = GAMESTATE->m_Position.m_fSongBeat;
-  newChange.m_fRate =
-      StringToFloat(g_BackgroundChange.rows[rate].choices[iAnswers[rate]]) /
+  new_change.start_beat_ = GAMESTATE->position_.song_beat_;
+  new_change.rate_ =
+      StringToFloat(g_BackgroundChange.rows_[rate].choices_[answers[rate]]) /
       100.f;
-  newChange.m_sTransition =
-      iAnswers[transition]
-          ? g_BackgroundChange.rows[transition].choices[iAnswers[transition]]
+  new_change.transition_ =
+      answers[transition]
+          ? g_BackgroundChange.rows_[transition].choices_[answers[transition]]
           : std::string();
-  newChange.m_def.m_sEffect =
-      iAnswers[effect]
-          ? g_BackgroundChange.rows[effect].choices[iAnswers[effect]]
+  new_change.def_.effect_ =
+      answers[effect]
+          ? g_BackgroundChange.rows_[effect].choices_[answers[effect]]
           : std::string();
-  newChange.m_def.m_sColor1 =
-      iAnswers[color1]
-          ? g_BackgroundChange.rows[color1].choices[iAnswers[color1]]
+  new_change.def_.color1_ =
+      answers[color1]
+          ? g_BackgroundChange.rows_[color1].choices_[answers[color1]]
           : std::string();
-  newChange.m_def.m_sColor2 =
-      iAnswers[color2]
-          ? g_BackgroundChange.rows[color2].choices[iAnswers[color2]]
+  new_change.def_.color2_ =
+      answers[color2]
+          ? g_BackgroundChange.rows_[color2].choices_[answers[color2]]
           : std::string();
-  switch (iAnswers[file1_type]) {
-    DEFAULT_FAIL(iAnswers[file1_type]);
+  switch (answers[file1_type]) {
+    DEFAULT_FAIL(answers[file1_type]);
     case none:
-      newChange.m_def.m_sFile1 = "";
+      new_change.def_.file1_ = "";
       break;
     case dynamic_random:
-      newChange.m_def.m_sFile1 = RANDOM_BACKGROUND_FILE;
+      new_change.def_.file1_ = RANDOM_BACKGROUND_FILE;
       break;
     case baked_random:
-      newChange.m_def.m_sFile1 = GetOneBakedRandomFile(m_pSong);
+      new_change.def_.file1_ = GetOneBakedRandomFile(song_);
       break;
     case song_bganimation:
     case song_movie:
@@ -6583,23 +7181,23 @@ void ScreenEdit::HandleBGChangeChoice(
     case global_movie_song_group:
     case global_movie_song_group_and_genre: {
       BGChangeChoice row1 =
-          (BGChangeChoice)(file1_song_bganimation + iAnswers[file1_type]);
-      newChange.m_def.m_sFile1 =
-          g_BackgroundChange.rows[row1].choices.empty()
+          (BGChangeChoice)(file1_song_bganimation + answers[file1_type]);
+      new_change.def_.file1_ =
+          g_BackgroundChange.rows_[row1].choices_.empty()
               ? std::string("")
-              : g_BackgroundChange.rows[row1].choices[iAnswers[row1]];
+              : g_BackgroundChange.rows_[row1].choices_[answers[row1]];
     } break;
   }
-  switch (iAnswers[file2_type]) {
-    DEFAULT_FAIL(iAnswers[file2_type]);
+  switch (answers[file2_type]) {
+    DEFAULT_FAIL(answers[file2_type]);
     case none:
-      newChange.m_def.m_sFile2 = "";
+      new_change.def_.file2_ = "";
       break;
     case dynamic_random:
-      newChange.m_def.m_sFile2 = RANDOM_BACKGROUND_FILE;
+      new_change.def_.file2_ = RANDOM_BACKGROUND_FILE;
       break;
     case baked_random:
-      newChange.m_def.m_sFile2 = GetOneBakedRandomFile(m_pSong);
+      new_change.def_.file2_ = GetOneBakedRandomFile(song_);
       break;
     case song_bganimation:
     case song_movie:
@@ -6609,18 +7207,18 @@ void ScreenEdit::HandleBGChangeChoice(
     case global_movie_song_group:
     case global_movie_song_group_and_genre: {
       BGChangeChoice row2 =
-          (BGChangeChoice)(file2_song_bganimation + iAnswers[file2_type]);
-      newChange.m_def.m_sFile2 =
-          g_BackgroundChange.rows[row2].choices.empty()
+          (BGChangeChoice)(file2_song_bganimation + answers[file2_type]);
+      new_change.def_.file2_ =
+          g_BackgroundChange.rows_[row2].choices_.empty()
               ? std::string("")
-              : g_BackgroundChange.rows[row2].choices[iAnswers[row2]];
+              : g_BackgroundChange.rows_[row2].choices_[answers[row2]];
     } break;
   }
 
-  if (c == delete_change || newChange.m_def.m_sFile1.empty()) {
+  if (c == delete_change || new_change.def_.file1_.empty()) {
     // don't add
   } else {
-    m_pSong->AddBackgroundChange(g_CurrentBGChangeLayer, newChange);
+    song_->AddBackgroundChange(g_CurrentBGChangeLayer, new_change);
   }
   g_CurrentBGChangeLayer = BACKGROUND_LAYER_Invalid;
 }
@@ -6628,70 +7226,68 @@ void ScreenEdit::HandleBGChangeChoice(
 void ScreenEdit::SetupCourseAttacks() {
   /* This is the first beat that can be changed without it being visible.  Until
    * we draw for the first time, any beat can be changed. */
-  GAMESTATE->m_pPlayerState[main_player_]->m_fLastDrawnBeat = -100;
+  GAMESTATE->player_state_[main_player_]->last_drawn_beat_ = -100;
 
   // Put course options into effect.
-  GAMESTATE->m_pPlayerState[main_player_]->m_ModsToApply.clear();
-  GAMESTATE->m_pPlayerState[main_player_]->RemoveActiveAttacks();
+  GAMESTATE->player_state_[main_player_]->mods_to_apply_.clear();
+  GAMESTATE->player_state_[main_player_]->RemoveActiveAttacks();
 
-  if (GAMESTATE->m_pCurCourse) {
+  if (GAMESTATE->cur_course_) {
     AttackArray Attacks;
 
     if (EDIT_MODE == EditMode_CourseMods) {
-      Attacks = GAMESTATE->m_pCurCourse
-                    ->m_vEntries[GAMESTATE->m_iEditCourseEntryIndex]
-                    .attacks;
+      Attacks =
+          GAMESTATE->cur_course_->entries_[GAMESTATE->edit_course_entry_index_]
+              .attacks_;
     } else {
-      GAMESTATE->m_pCurCourse
+      GAMESTATE->cur_course_
           ->RevertFromDisk();  // Remove this and have a separate reload key?
 
-      for (unsigned e = 0; e < GAMESTATE->m_pCurCourse->m_vEntries.size();
-           ++e) {
-        if (GAMESTATE->m_pCurCourse->m_vEntries[e].songID.ToSong() != m_pSong) {
+      for (unsigned e = 0; e < GAMESTATE->cur_course_->entries_.size(); ++e) {
+        if (GAMESTATE->cur_course_->entries_[e].song_id_.ToSong() != song_) {
           continue;
         }
 
-        Attacks = GAMESTATE->m_pCurCourse->m_vEntries[e].attacks;
+        Attacks = GAMESTATE->cur_course_->entries_[e].attacks_;
         break;
       }
     }
 
     for (Attack& attack : Attacks) {
-      GAMESTATE->m_pPlayerState[main_player_]->LaunchAttack(attack);
+      GAMESTATE->player_state_[main_player_]->LaunchAttack(attack);
     }
   } else {
     const PlayerOptions& p =
-        GAMESTATE->m_pPlayerState[main_player_]->m_PlayerOptions.GetCurrent();
-    if (GAMESTATE->m_pCurSong && p.m_fNoAttack == 0 && p.m_fRandAttack == 0) {
-      AttackArray& attacks = GAMESTATE->m_bIsUsingStepTiming
-                                 ? GAMESTATE->m_pCurSteps[PLAYER_1]->m_Attacks
-                                 : GAMESTATE->m_pCurSong->m_Attacks;
+        GAMESTATE->player_state_[main_player_]->player_options_.GetCurrent();
+    if (GAMESTATE->cur_song_ && p.no_attack_ == 0 && p.rand_attack_ == 0) {
+      AttackArray attacks = GAMESTATE->is_using_step_timing_
+                                ? GAMESTATE->cur_steps_[PLAYER_1]->GetAttacks()
+                                : GAMESTATE->cur_song_->attacks_;
 
       if (attacks.size() > 0) {
         for (Attack& attack : attacks) {
           // LaunchAttack is actually a misnomer.  The function actually adds
           // the attack to a list in the PlayerState which is checked and
           // updated every tick to see which ones to actually activate. -Kyz
-          GAMESTATE->m_pPlayerState[main_player_]->LaunchAttack(attack);
+          GAMESTATE->player_state_[main_player_]->LaunchAttack(attack);
         }
       }
     }
   }
 
-  GAMESTATE->m_pPlayerState[main_player_]
+  GAMESTATE->player_state_[main_player_]
       ->RebuildPlayerOptionsFromActiveAttacks();
 }
 
 void ScreenEdit::CopyToLastSave() {
-  ASSERT(GAMESTATE->m_pCurSteps[main_player_] != nullptr);
+  ASSERT(GAMESTATE->cur_steps_[main_player_] != nullptr);
 
-  m_SongLastSave = *GAMESTATE->m_pCurSong;
-  m_vStepsLastSave.clear();
-  const std::vector<Steps*>& vSteps =
-      GAMESTATE->m_pCurSong->GetStepsByStepsType(
-          GAMESTATE->m_pCurSteps[main_player_]->m_StepsType);
-  for (Steps* it : vSteps) {
-    m_vStepsLastSave.push_back(*it);
+  song_last_save_ = *GAMESTATE->cur_song_;
+  steps_last_save_.clear();
+  const std::vector<Steps*>& steps = GAMESTATE->cur_song_->GetStepsByStepsType(
+      GAMESTATE->cur_steps_[main_player_]->steps_type_);
+  for (Steps* it : steps) {
+    steps_last_save_.push_back(*it);
   }
 }
 
@@ -6699,75 +7295,217 @@ void ScreenEdit::CopyFromLastSave() {
   // We are assuming two things here:
   // 1) No steps can be created by ScreenEdit
   // 2) No steps can be deleted by ScreenEdit (except possibly when we exit)
-  *GAMESTATE->m_pCurSong = m_SongLastSave;
-  const std::vector<Steps*>& vSteps =
-      GAMESTATE->m_pCurSong->GetStepsByStepsType(
-          GAMESTATE->m_pCurSteps[main_player_]->m_StepsType);
+  *GAMESTATE->cur_song_ = song_last_save_;
+  const std::vector<Steps*>& steps = GAMESTATE->cur_song_->GetStepsByStepsType(
+      GAMESTATE->cur_steps_[main_player_]->steps_type_);
   ASSERT_M(
-      vSteps.size() == m_vStepsLastSave.size(),
+      steps.size() == steps_last_save_.size(),
       ssprintf(
-          "Step sizes don't match: %d, %d", int(vSteps.size()),
-          int(m_vStepsLastSave.size())));
-  for (unsigned i = 0; i < vSteps.size(); ++i) {
-    *vSteps[i] = m_vStepsLastSave[i];
+          "Step sizes don't match: %d, %d", int(steps.size()),
+          int(steps_last_save_.size())));
+  for (unsigned i = 0; i < steps.size(); ++i) {
+    *steps[i] = steps_last_save_[i];
   }
 }
 
 void ScreenEdit::RevertFromDisk() {
-  ASSERT(GAMESTATE->m_pCurSteps[PLAYER_1] != nullptr);
+  ASSERT(GAMESTATE->cur_steps_[PLAYER_1] != nullptr);
   StepsID id;
-  id.FromSteps(GAMESTATE->m_pCurSteps[PLAYER_1]);
+  id.FromSteps(GAMESTATE->cur_steps_[PLAYER_1]);
   ASSERT(id.IsValid());
 
   // If m_bInStepEditor is true while the song is reloaded, it screws up
   // loading and results in the steps being cleared.  -Kyz
-  GAMESTATE->m_bInStepEditor = false;
-  GAMESTATE->m_pCurSong->ReloadFromSongDir();
-  GAMESTATE->m_bInStepEditor = true;
+  GAMESTATE->in_step_editor_ = false;
+  GAMESTATE->cur_song_->ReloadFromSongDir();
+  GAMESTATE->in_step_editor_ = true;
 
-  Steps* pNewSteps = id.ToSteps(GAMESTATE->m_pCurSong, true);
-  if (!pNewSteps) {
+  Steps* new_steps = id.ToSteps(GAMESTATE->cur_song_, true);
+  if (!new_steps) {
     // If the Steps we were currently editing vanished when we did the revert,
     // put a blank Steps in its place.  Note that this does not have to be the
     // work of someone maliciously changing the simfile; it could happen to
     // someone editing a new stepchart and reverting from disk, for example.
-    pNewSteps = GAMESTATE->m_pCurSong->CreateSteps();
-    pNewSteps->CreateBlank(id.GetStepsType());
-    pNewSteps->SetDifficulty(id.GetDifficulty());
-    GAMESTATE->m_pCurSong->AddSteps(pNewSteps);
+    new_steps = GAMESTATE->cur_song_->CreateSteps();
+    new_steps->CreateBlank(id.GetStepsType());
+    new_steps->SetDifficulty(id.GetDifficulty());
+    GAMESTATE->cur_song_->AddSteps(new_steps);
   }
-  GAMESTATE->m_pCurSteps[PLAYER_1].Set(pNewSteps);
-  m_pSteps = pNewSteps;
+  GAMESTATE->cur_steps_[PLAYER_1].Set(new_steps);
+  steps_ = new_steps;
+  note_field_edit_.LoadWaveform(steps_->GetMusicPath());
 
   CopyToLastSave();
   SetDirty(false);
-  SONGMAN->Invalidate(GAMESTATE->m_pCurSong);
+  SONGMAN->Invalidate(GAMESTATE->cur_song_);
 }
 
-void ScreenEdit::SaveUndo() {
-  m_bHasUndo = true;
-  m_Undo.CopyAll(m_NoteDataEdit);
+void ScreenEdit::SaveUndo(const std::string& description) {
+  UndoState state;
+  state.note_data_.CopyAll(note_data_edit_);
+  state.description_ = description;
+  undo_stack_.push_back(state);
+  if (undo_stack_.size() > kMaxUndoStates) {
+    undo_stack_.erase(undo_stack_.begin());
+  }
+  // A new action invalidates any history that was previously undone.
+  redo_stack_.clear();
 }
 
-static LocalizedString UNDO("ScreenEdit", "Undo");
+static LocalizedString UNDO("ScreenEdit", "Undo - %s");
 static LocalizedString CANT_UNDO("ScreenEdit", "Can't undo - no undo data.");
 void ScreenEdit::Undo() {
-  if (m_bHasUndo) {
-    std::swap(m_Undo, m_NoteDataEdit);
-    SCREENMAN->SystemMessage(UNDO);
+  if (!undo_stack_.empty()) {
+    UndoState redo_state;
+    redo_state.note_data_.CopyAll(note_data_edit_);
+    redo_state.description_ = undo_stack_.back().description_;
+
+    const std::string description = undo_stack_.back().description_;
+    note_data_edit_.CopyAll(undo_stack_.back().note_data_);
+    undo_stack_.pop_back();
+
+    redo_stack_.push_back(redo_state);
+    if (redo_stack_.size() > kMaxUndoStates) {
+      redo_stack_.erase(redo_stack_.begin());
+    }
+
+    SCREENMAN->SystemMessage(
+        ssprintf(UNDO.GetValue().c_str(), description.c_str()));
   } else {
     SCREENMAN->SystemMessage(CANT_UNDO);
     SCREENMAN->PlayInvalidSound();
   }
 }
 
-void ScreenEdit::ClearUndo() {
-  m_bHasUndo = false;
-  m_Undo.ClearAll();
+static LocalizedString REDO("ScreenEdit", "Redo - %s");
+static LocalizedString CANT_REDO("ScreenEdit", "Can't redo - no redo data.");
+void ScreenEdit::Redo() {
+  if (!redo_stack_.empty()) {
+    UndoState undo_state;
+    undo_state.note_data_.CopyAll(note_data_edit_);
+    undo_state.description_ = redo_stack_.back().description_;
+
+    const std::string description = redo_stack_.back().description_;
+    note_data_edit_.CopyAll(redo_stack_.back().note_data_);
+    redo_stack_.pop_back();
+
+    undo_stack_.push_back(undo_state);
+    if (undo_stack_.size() > kMaxUndoStates) {
+      undo_stack_.erase(undo_stack_.begin());
+    }
+
+    SCREENMAN->SystemMessage(
+        ssprintf(REDO.GetValue().c_str(), description.c_str()));
+  } else {
+    SCREENMAN->SystemMessage(CANT_REDO);
+    SCREENMAN->PlayInvalidSound();
+  }
 }
 
-static LocalizedString CREATES_MORE_THAN_NOTES(
-    "ScreenEdit", "This change creates more than %d notes in a measure.");
+void ScreenEdit::ClearUndo() {
+  undo_stack_.clear();
+  redo_stack_.clear();
+}
+
+static LocalizedString NOTHING_SELECTED(
+    "ScreenEdit", "Nothing selected - use Select an area first.");
+static LocalizedString CUT_TO_CLIPBOARD(
+    "ScreenEdit", "Cut - Selection moved to clipboard.");
+static LocalizedString COPY_TO_CLIPBOARD(
+    "ScreenEdit", "Copy - Selection copied to clipboard.");
+static LocalizedString CLIPBOARD_EMPTY(
+    "ScreenEdit", "Clipboard is empty - nothing to paste.");
+static LocalizedString PASTE_FROM_CLIPBOARD(
+    "ScreenEdit", "Paste - Clipboard pasted at current beat.");
+
+static LocalizedString CUT_WITH_TIMING(
+    "ScreenEdit", "Cut - Selection and timing cut to clipboard.");
+static LocalizedString COPY_WITH_TIMING(
+    "ScreenEdit", "Copy - Selection and timing copied to clipboard.");
+static LocalizedString PASTE_WITH_TIMING(
+    "ScreenEdit", "Paste - Clipboard and timing pasted at current beat.");
+
+// Moves the timing segments covering the current selection in or out of the
+// timing clipboard.
+void ScreenEdit::CutSelectionToClipboard(bool include_timing) {
+  if (note_field_edit_.begin_marker_ == -1 ||
+      note_field_edit_.end_marker_ == -1) {
+    SCREENMAN->SystemMessage(NOTHING_SELECTED);
+    SCREENMAN->PlayInvalidSound();
+    return;
+  }
+
+  const int begin = note_field_edit_.begin_marker_;
+  const int end = note_field_edit_.end_marker_;
+
+  if (include_timing) {
+    clipboard_full_timing_.Clear();
+    GetAppropriateTiming().CopyRange(
+        begin, end, TimingSegmentType_Invalid, 0, clipboard_full_timing_);
+  }
+  clipboard_has_timing_ = include_timing;
+
+  HandleAlterMenuChoice(cut);
+
+  if (include_timing) {
+    GetAppropriateTimingForUpdate().ClearRange(
+        begin, end, TimingSegmentType_Invalid);
+    SetDirty(true);
+  }
+
+  SCREENMAN->SystemMessage(include_timing ? CUT_WITH_TIMING : CUT_TO_CLIPBOARD);
+}
+
+void ScreenEdit::CopySelectionToClipboard(bool include_timing) {
+  if (note_field_edit_.begin_marker_ == -1 ||
+      note_field_edit_.end_marker_ == -1) {
+    SCREENMAN->SystemMessage(NOTHING_SELECTED);
+    SCREENMAN->PlayInvalidSound();
+    return;
+  }
+
+  if (include_timing) {
+    clipboard_full_timing_.Clear();
+    GetAppropriateTiming().CopyRange(
+        note_field_edit_.begin_marker_, note_field_edit_.end_marker_,
+        TimingSegmentType_Invalid, 0, clipboard_full_timing_);
+  }
+  clipboard_has_timing_ = include_timing;
+
+  HandleAlterMenuChoice(copy);
+  SCREENMAN->SystemMessage(
+      include_timing ? COPY_WITH_TIMING : COPY_TO_CLIPBOARD);
+}
+
+void ScreenEdit::PasteClipboardAtCurrentBeat(bool include_timing) {
+  if (clipboard_.IsEmpty()) {
+    SCREENMAN->SystemMessage(CLIPBOARD_EMPTY);
+    SCREENMAN->PlayInvalidSound();
+    return;
+  }
+
+  HandleAreaMenuChoice(paste_at_current_beat);
+
+  const bool pasted_timing = include_timing && clipboard_has_timing_;
+  if (pasted_timing) {
+    clipboard_full_timing_.CopyRange(
+        0, MAX_NOTE_ROW, TimingSegmentType_Invalid, GetRow(),
+        GetAppropriateTimingForUpdate());
+    SetDirty(true);
+  }
+
+  SCREENMAN->SystemMessage(
+      pasted_timing ? PASTE_WITH_TIMING : PASTE_FROM_CLIPBOARD);
+}
+
+static LocalizedString WAVEFORM_SHOWN("ScreenEdit", "Waveform - Shown.");
+static LocalizedString WAVEFORM_HIDDEN("ScreenEdit", "Waveform - Hidden.");
+void ScreenEdit::ToggleWaveform() {
+  const bool show = !note_field_edit_.GetShowWaveform();
+  note_field_edit_.SetShowWaveform(show);
+  SCREENMAN->SystemMessage(show ? WAVEFORM_SHOWN : WAVEFORM_HIDDEN);
+}
+
 static LocalizedString CREATES_NOTES_PAST_END(
     "ScreenEdit",
     "This change creates notes past the end of the music and is not allowed.");
@@ -6778,33 +7516,39 @@ void ScreenEdit::CheckNumberOfNotesAndUndo() {
     return;
   }
 
-  const float fBeat =
-      GAMESTATE->m_pPlayerState[main_player_]->m_Position.m_fSongBeat;
-  const TimeSignatureSegment* curTime =
-      GAMESTATE->m_pCurSong->m_SongTiming.GetTimeSignatureSegmentAtBeat(fBeat);
-  int rowsPerMeasure = curTime->GetDen() * curTime->GetNum();
+  const float beat =
+      GAMESTATE->player_state_[main_player_]->position_.song_beat_;
+  const TimeSignatureSegment* cur_time =
+      GAMESTATE->cur_song_->song_timing_.GetTimeSignatureSegmentAtBeat(beat);
+  int rows_per_measure = cur_time->GetDen() * cur_time->GetNum();
 
-  for (int row = 0; row <= m_NoteDataEdit.GetLastRow(); row += rowsPerMeasure) {
-    int iNumNotesThisMeasure = 0;
+  for (int row = 0; row <= note_data_edit_.GetLastRow();
+       row += rows_per_measure) {
+    int num_notes_this_measure = 0;
     FOREACH_NONEMPTY_ROW_ALL_TRACKS_RANGE(
-        m_NoteDataEdit, r, row, row + rowsPerMeasure)
-    iNumNotesThisMeasure += m_NoteDataEdit.GetNumTapNonEmptyTracks(r);
+        note_data_edit_, r, row, row + rows_per_measure)
+    num_notes_this_measure += note_data_edit_.GetNumTapNonEmptyTracks(r);
   }
 
-  if (GAMESTATE->m_pCurSteps[0]->IsAnEdit()) {
+  if (GAMESTATE->cur_steps_[0]->IsAnEdit()) {
     /* Check that the action didn't push notes any farther past the last
      * measure. This blocks Insert Beat from pushing past the end, but allows
      * Delete Beat to pull back the notes that are already past the end.
      */
-    float fNewLastBeat = m_NoteDataEdit.GetLastBeat();
-    bool bLastBeatIncreased = fNewLastBeat > m_Undo.GetLastBeat();
-    bool bPassedTheEnd = fNewLastBeat > GetMaximumBeatForNewNote();
-    if (bLastBeatIncreased && bPassedTheEnd) {
+    float new_last_beat = note_data_edit_.GetLastBeat();
+    float previous_last_beat =
+        undo_stack_.empty() ? 0.f : undo_stack_.back().note_data_.GetLastBeat();
+    bool last_beat_increased = new_last_beat > previous_last_beat;
+    bool passed_the_end = new_last_beat > GetMaximumBeatForNewNote();
+    if (last_beat_increased && passed_the_end) {
       Undo();
-      m_bHasUndo = false;
-      std::string sError = CREATES_NOTES_PAST_END.GetValue() + "\n\n" +
-                           CHANGE_REVERTED.GetValue();
-      ScreenPrompt::Prompt(SM_None, sError);
+      // The reverted state is invalid; don't let it be reached via Redo.
+      if (!redo_stack_.empty()) {
+        redo_stack_.pop_back();
+      }
+      std::string error = CREATES_NOTES_PAST_END.GetValue() + "\n\n" +
+                          CHANGE_REVERTED.GetValue();
+      ScreenPrompt::Prompt(SM_None, error);
       return;
     }
   }
@@ -6816,20 +7560,20 @@ float ScreenEdit::GetMaximumBeatForNewNote() const {
     case EditMode_Practice:
     case EditMode_CourseMods:
     case EditMode_Home: {
-      Song& s = *GAMESTATE->m_pCurSong;
-      float fEndBeat = s.GetLastBeat();
+      Song& s = *GAMESTATE->cur_song_;
+      float end_beat = s.GetLastBeat();
 
       /* Round up to the next measure end.  Some songs end on weird beats
        * mid-measure, and it's odd to have movement capped to these weird
        * beats. */
-      TimingData& timing = s.m_SongTiming;
-      float playerBeat = GetAppropriatePosition().m_fSongBeat;
-      int beatsPerMeasure =
-          timing.GetTimeSignatureSegmentAtBeat(playerBeat)->GetNum();
-      fEndBeat += beatsPerMeasure;
-      fEndBeat = ftruncf(fEndBeat, (float)beatsPerMeasure);
+      TimingData& timing = s.song_timing_;
+      float player_beat = GetAppropriatePosition().song_beat_;
+      int beats_per_measure =
+          timing.GetTimeSignatureSegmentAtBeat(player_beat)->GetNum();
+      end_beat += beats_per_measure;
+      end_beat = ftruncf(end_beat, (float)beats_per_measure);
 
-      return fEndBeat;
+      return end_beat;
     }
     case EditMode_Full:
       return NoteRowToBeat(MAX_NOTE_ROW);
@@ -6837,31 +7581,31 @@ float ScreenEdit::GetMaximumBeatForNewNote() const {
 }
 
 float ScreenEdit::GetMaximumBeatForMoving() const {
-  float fEndBeat = GetMaximumBeatForNewNote();
+  float end_beat = GetMaximumBeatForNewNote();
 
   /* Jump to GetLastBeat even if it's past the song's last beat
    * so that users can delete garbage steps past then end that they have
    * have inserted in a text editor.  Once they delete all steps on
    * GetLastBeat() and move off of that beat, they won't be able to return. */
-  fEndBeat = std::max(fEndBeat, m_NoteDataEdit.GetLastBeat());
+  end_beat = std::max(end_beat, note_data_edit_.GetLastBeat());
 
-  return fEndBeat;
+  return end_beat;
 }
 
 struct EditHelpLine {
-  const char* szEnglishDescription;
-  std::vector<EditButton> veb;
+  const char* english_description_;
+  std::vector<EditButton> veb_;
 
   EditHelpLine(
-      const char* _szEnglishDescription, EditButton eb0,
+      const char* english_description, EditButton eb0,
       EditButton eb1 = EditButton_Invalid, EditButton eb2 = EditButton_Invalid,
       EditButton eb3 = EditButton_Invalid, EditButton eb4 = EditButton_Invalid,
       EditButton eb5 = EditButton_Invalid, EditButton eb6 = EditButton_Invalid,
       EditButton eb7 = EditButton_Invalid, EditButton eb8 = EditButton_Invalid,
       EditButton eb9 = EditButton_Invalid) {
-    szEnglishDescription = _szEnglishDescription;
+    english_description_ = english_description;
 #define PUSH_IF_VALID(x) \
-  if (x != EditButton_Invalid) veb.push_back(x);
+  if (x != EditButton_Invalid) veb_.push_back(x);
     PUSH_IF_VALID(eb0);
     PUSH_IF_VALID(eb1);
     PUSH_IF_VALID(eb2);
@@ -6936,12 +7680,17 @@ static const EditHelpLine g_EditHelpLines[] = {
     EditHelpLine("Add to/remove from right half", EDIT_BUTTON_RIGHT_SIDE),
     EditHelpLine("Switch Timing", EDIT_BUTTON_SWITCH_TIMINGS),
     EditHelpLine("Switch player (Routine only)", EDIT_BUTTON_SWITCH_PLAYERS),
+    EditHelpLine("Undo/Redo", EDIT_BUTTON_UNDO, EDIT_BUTTON_REDO),
+    EditHelpLine(
+        "Cut/Copy selection to clipboard", EDIT_BUTTON_CUT, EDIT_BUTTON_COPY),
+    EditHelpLine("Paste from clipboard", EDIT_BUTTON_PASTE),
+    EditHelpLine("Toggle waveform display", EDIT_BUTTON_TOGGLE_WAVEFORM),
 };
 
 static bool IsMapped(EditButton eb, const MapEditToDI& editmap) {
   for (int s = 0; s < NUM_EDIT_TO_DEVICE_SLOTS; s++) {
-    DeviceInput diPress = editmap.button[eb][s];
-    if (diPress.IsValid()) {
+    DeviceInput press = editmap.button_[eb][s];
+    if (press.IsValid()) {
       return true;
     }
   }
@@ -6950,72 +7699,105 @@ static bool IsMapped(EditButton eb, const MapEditToDI& editmap) {
 
 static void ProcessKeyName(std::string& s) { Replace(s, "Key_", ""); }
 
-static void ProcessKeyNames(std::vector<std::string>& vs, bool doSort) {
+static void ProcessKeyNames(std::vector<std::string>& vs, bool do_sort) {
   for (std::string& s : vs) {
     ProcessKeyName(s);
   }
 
-  if (doSort) {
+  if (do_sort) {
     sort(vs.begin(), vs.end());
   }
-  std::vector<std::string>::iterator toDelete = unique(vs.begin(), vs.end());
-  vs.erase(toDelete, vs.end());
+  std::vector<std::string>::iterator to_delete = unique(vs.begin(), vs.end());
+  vs.erase(to_delete, vs.end());
 }
 
 static std::string GetDeviceButtonsLocalized(
     const std::vector<EditButton>& veb, const MapEditToDI& editmap) {
-  std::vector<std::string> vsPress;
-  std::vector<std::string> vsHold;
+  std::vector<std::string> vs_press;
+  std::vector<std::string> vs_hold;
   for (const EditButton& eb : veb) {
     if (!IsMapped(eb, editmap)) {
       continue;
     }
 
     for (int s = 0; s < NUM_EDIT_TO_DEVICE_SLOTS; s++) {
-      DeviceInput diPress = editmap.button[eb][s];
-      DeviceInput diHold = editmap.hold[eb][s];
-      if (diPress.IsValid()) {
-        vsPress.push_back(
-            Capitalize(INPUTMAN->GetLocalizedInputString(diPress)));
+      DeviceInput di_press = editmap.button_[eb][s];
+      DeviceInput di_hold = editmap.hold_[eb][s];
+      if (di_press.IsValid()) {
+        vs_press.push_back(
+            Capitalize(INPUTMAN->GetLocalizedInputString(di_press)));
       }
-      if (diHold.IsValid()) {
-        vsHold.push_back(Capitalize(INPUTMAN->GetLocalizedInputString(diHold)));
+      if (di_hold.IsValid()) {
+        vs_hold.push_back(
+            Capitalize(INPUTMAN->GetLocalizedInputString(di_hold)));
       }
     }
   }
 
-  ProcessKeyNames(vsPress, false);
-  ProcessKeyNames(vsHold, true);
+  ProcessKeyNames(vs_press, false);
+  ProcessKeyNames(vs_hold, true);
 
-  std::string s = join("/", vsPress);
-  if (!vsHold.empty()) {
-    s = join("/", vsHold) + " + " + s;
+  std::string s = join("/", vs_press);
+  if (!vs_hold.empty()) {
+    s = join("/", vs_hold) + " + " + s;
   }
   return s;
 }
 
+AttackArray ScreenEdit::GetAttacksForEditing() const {
+  if (GAMESTATE->is_using_step_timing_) {
+    return steps_->GetAttacks();
+  }
+  return song_->attacks_;
+}
+
+AttackArray& ScreenEdit::GetAttackArray(AttackSource source) {
+  return source == AttackSource::Song ? song_->attacks_
+                                      : steps_->GetStepsAttacks();
+}
+
+AttackArray& ScreenEdit::GetSelectedAttackArray() {
+  ASSERT(selected_attack_.has_value());
+  return GetAttackArray(selected_attack_->source_);
+}
+
+Attack& ScreenEdit::GetSelectedAttack() {
+  return GetSelectedAttackArray()[selected_attack_->index_];
+}
+
+ScreenEdit::SelectedAttack ScreenEdit::ResolveAttackIndex(
+    int combined_index) const {
+  if (!GAMESTATE->is_using_step_timing_) {
+    return {AttackSource::Song, combined_index};
+  }
+
+  const int song_attack_count = song_->attacks_.size();
+  if (combined_index < song_attack_count) {
+    return {AttackSource::Song, combined_index};
+  }
+  return {AttackSource::Steps, combined_index - song_attack_count};
+}
+
 void ScreenEdit::DoStepAttackMenu() {
   const TimingData& timing = GetAppropriateTiming();
-  float startTime = timing.GetElapsedTimeFromBeat(GetBeat());
-  AttackArray& attacks =
-      (GAMESTATE->m_bIsUsingStepTiming ? m_pSteps->m_Attacks
-                                       : m_pSong->m_Attacks);
-  std::vector<int> points = FindAllAttacksAtTime(attacks, startTime);
+  float start_time = timing.GetElapsedTimeFromBeat(GetBeat());
+  AttackArray attacks = GetAttacksForEditing();
+  std::vector<int> points = FindAllAttacksAtTime(attacks, start_time);
 
-  g_AttackAtTimeMenu.rows.clear();
+  g_AttackAtTimeMenu.rows_.clear();
   unsigned index = 0;
 
   for (int& i : points) {
     const Attack& attack = attacks[i];
     std::string desc = ssprintf(
-        "%g -> %g (%d mod[s])", startTime, startTime + attack.fSecsRemaining,
+        "%g -> %g (%d mod[s])", start_time, start_time + attack.secs_remaining_,
         attack.GetNumAttacks());
 
-    g_AttackAtTimeMenu.rows.push_back(MenuRowDef(
+    g_AttackAtTimeMenu.rows_.push_back(MenuRowDef(
         index++, desc, true, EditMode_CourseMods, false, false, 0, "Modify",
         "Delete"));
   }
-  g_AttackAtTimeMenu.rows.push_back(MenuRowDef(
+  g_AttackAtTimeMenu.rows_.push_back(MenuRowDef(
       index, "Add Attack", true, EditMode_CourseMods, true, true, 0, nullptr));
 
   EditMiniMenu(&g_AttackAtTimeMenu, SM_BackFromAttackAtTime);
@@ -7026,8 +7808,8 @@ static LocalizedString NO_KEYSND("ScreenEdit", "None");
 static LocalizedString NEWKEYSND("ScreenEdit", "New Sound");
 
 void ScreenEdit::DoKeyboardTrackMenu() {
-  g_KeysoundTrack.rows.clear();
-  std::vector<std::string>& kses = m_pSong->m_vsKeysoundFile;
+  g_KeysoundTrack.rows_.clear();
+  std::vector<std::string>& kses = song_->keysound_file_;
 
   std::vector<std::string> choices;
   for (const std::string& ks : kses) {
@@ -7035,57 +7817,57 @@ void ScreenEdit::DoKeyboardTrackMenu() {
   }
   choices.push_back(NEWKEYSND);
   choices.push_back(NO_KEYSND);
-  int numKeysounds = kses.size();
-  int foundKeysounds = 0;
-  for (int i = 0; i < m_NoteDataEdit.GetNumTracks(); ++i) {
-    const TapNote& tn = m_NoteDataEdit.GetTapNote(i, this->GetRow());
-    int keyIndex = tn.iKeysoundIndex;
-    if (keyIndex == -1) {
-      keyIndex = numKeysounds;
+  int num_keysounds = kses.size();
+  int found_keysounds = 0;
+  for (int i = 0; i < note_data_edit_.GetNumTracks(); ++i) {
+    const TapNote& tn = note_data_edit_.GetTapNote(i, this->GetRow());
+    int key_index = tn.keysound_index_;
+    if (key_index == -1) {
+      key_index = num_keysounds;
     } else {
-      ++foundKeysounds;
+      ++found_keysounds;
     }
 
-    g_KeysoundTrack.rows.push_back(MenuRowDef(
+    g_KeysoundTrack.rows_.push_back(MenuRowDef(
         i, ssprintf(TRACK_NUM.GetValue().c_str(), i + 1), true, EditMode_Full,
-        false, false, keyIndex, choices));
+        false, false, key_index, choices));
   }
-  g_KeysoundTrack.rows.push_back(MenuRowDef(
-      m_NoteDataEdit.GetNumTracks(), "Remove Keysound", foundKeysounds > 0,
+  g_KeysoundTrack.rows_.push_back(MenuRowDef(
+      note_data_edit_.GetNumTracks(), "Remove Keysound", found_keysounds > 0,
       EditMode_Full, false, false, 0, kses));
 
   EditMiniMenu(&g_KeysoundTrack, SM_BackFromKeysoundTrack);
 }
 
 void ScreenEdit::DoHelp() {
-  g_EditHelp.rows.clear();
+  g_EditHelp.rows_.clear();
 
   for (unsigned i = 0; i < ARRAYLEN(g_EditHelpLines); ++i) {
     const EditHelpLine& hl = g_EditHelpLines[i];
 
-    if (!IsMapped(hl.veb[0], m_EditMappingsDeviceInput)) {
+    if (!IsMapped(hl.veb_[0], edit_mappings_device_input_)) {
       continue;
     }
 
-    std::string sButtons =
-        GetDeviceButtonsLocalized(hl.veb, m_EditMappingsDeviceInput);
-    std::string sDescription =
-        THEME->GetString("EditHelpDescription", hl.szEnglishDescription);
+    std::string buttons =
+        GetDeviceButtonsLocalized(hl.veb_, edit_mappings_device_input_);
+    std::string description =
+        THEME->GetString("EditHelpDescription", hl.english_description_);
 
 #if defined(MACOSX)
-    Replace(sButtons, "Ctrl", "Cmd");
-    Replace(sButtons, "Alt", "Option");
+    Replace(buttons, "Ctrl", "Cmd");
+    Replace(buttons, "Alt", "Option");
 #endif
 
     // TODO: Better way of hiding routine only key on non-routine.
-    if (hl.veb[0] == EDIT_BUTTON_SWITCH_PLAYERS &&
-        m_InputPlayerNumber == PLAYER_INVALID) {
+    if (hl.veb_[0] == EDIT_BUTTON_SWITCH_PLAYERS &&
+        input_player_number_ == PLAYER_INVALID) {
       continue;
     }
 
-    g_EditHelp.rows.push_back(MenuRowDef(
-        -1, sDescription, false, EditMode_Practice, false, false, 0,
-        sButtons.c_str()));
+    g_EditHelp.rows_.push_back(MenuRowDef(
+        -1, description, false, EditMode_Practice, false, false, 0,
+        buttons.c_str()));
   }
 
   EditMiniMenu(&g_EditHelp);
@@ -7095,7 +7877,7 @@ void ScreenEdit::SeekSong(float second) {
   float desired_beat = GetAppropriateTiming().GetBeatFromElapsedTime(second);
   // Don't seek past the final beat of the song.
   ScrollTo(std::min(desired_beat, GetMaximumBeatForNewNote()));
-  m_fTrailingBeat = GetBeat();
+  trailing_beat_ = GetBeat();
 }
 
 // lua start

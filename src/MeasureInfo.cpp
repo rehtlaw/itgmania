@@ -8,62 +8,23 @@
 #include "NoteTypes.h"
 #include "RageUtil.h"
 
-std::string MeasureInfo::ToString() const {
-  std::vector<std::string> asMeasureInfo;
-  for (unsigned i = 0; i < npsPerMeasure.size(); i++) {
-    asMeasureInfo.push_back(ssprintf("%.3f", npsPerMeasure[i]));
-  }
-
-  for (unsigned i = 0; i < notesPerMeasure.size(); i++) {
-    asMeasureInfo.push_back(ssprintf("%d", notesPerMeasure[i]));
-  }
-
-  return join(",", asMeasureInfo);
-}
-
-void MeasureInfo::FromString(const std::string& sValues) {
-  std::vector<std::string> asValues;
-  split(sValues, ",", asValues, true);
-  int half_size = static_cast<int>(asValues.size()) / 2;
-
-  float peak_nps = 0;
-  for (int i = 0; i < half_size; i++) {
-    float nps = StringToFloat(asValues[i]);
-    npsPerMeasure.push_back(nps);
-    if (nps > peak_nps) {
-      peak_nps = nps;
-    }
-  }
-  for (unsigned i = half_size; i < asValues.size(); i++) {
-    notesPerMeasure.push_back(StringToInt(asValues[i]));
-  }
-  measureCount = half_size;
-  peakNps = peak_nps;
-}
+static const int ROWS_PER_MEASURE = ROWS_PER_BEAT * BEATS_PER_MEASURE;
 
 void MeasureInfo::CalculateMeasureInfo(
     const NoteData& in, TimingData* timing, MeasureInfo& out) {
-  int lastRow = in.GetLastRow();
-  int lastRowMeasureIndex = 0;
-  int lastRowBeatIndex = 0;
-  int lastRowRemainder = 0;
-  timing->NoteRowToMeasureAndBeat(
-      lastRow, lastRowMeasureIndex, lastRowBeatIndex, lastRowRemainder);
+  int last_row = in.GetLastRow();
+  int total_measure_count = last_row / ROWS_PER_MEASURE + 1;
 
-  int totalMeasureCount = lastRowMeasureIndex + 1;
+  out.notes_per_measure_.clear();
+  out.nps_per_measure_.clear();
 
-  out.notesPerMeasure.clear();
-  out.npsPerMeasure.clear();
-
-  out.notesPerMeasure.resize(totalMeasureCount, 0);
-  out.npsPerMeasure.resize(totalMeasureCount, 0);
+  out.notes_per_measure_.resize(total_measure_count, 0);
+  out.nps_per_measure_.resize(total_measure_count, 0);
 
   NoteData::all_tracks_const_iterator curr_note =
       in.GetTapNoteRangeAllTracks(0, MAX_NOTE_ROW);
 
-  int iMeasureIndexOut = 0;
-  int iBeatIndexOut = 0;
-  int iRowsRemainder = 0;
+  int measure_index_out = 0;
 
   float peak_nps = 0;
   int curr_row = -1;
@@ -77,10 +38,9 @@ void MeasureInfo::CalculateMeasureInfo(
       }
       // Before moving on to a new row, update the notes per measure for the
       // current measure.
-      out.notesPerMeasure[iMeasureIndexOut] += notes_this_row;
-      // Update iMeasureIndex for the current row
-      timing->NoteRowToMeasureAndBeat(
-          curr_note.Row(), iMeasureIndexOut, iBeatIndexOut, iRowsRemainder);
+      out.notes_per_measure_[measure_index_out] += notes_this_row;
+      // Update iMeasureIndex for the current row.
+      measure_index_out = curr_note.Row() / ROWS_PER_MEASURE;
       curr_row = curr_note.Row();
       notes_this_row = 0;
     }
@@ -88,25 +48,26 @@ void MeasureInfo::CalculateMeasureInfo(
     // Regardless of how many notes are on this row, it's only considered 1
     // "note" when we want to calculate nps. So jumps/brackets don't inflate the
     // nps value.
-    if (curr_note->type == TapNoteType_Tap ||
-        curr_note->type == TapNoteType_HoldHead) {
+    if (curr_note->type_ == TapNoteType_Tap ||
+        curr_note->type_ == TapNoteType_HoldHead) {
       notes_this_row = 1;
     }
     ++curr_note;
   }
 
   // And handle the final note...
-  out.notesPerMeasure[iMeasureIndexOut] += notes_this_row;
+  out.notes_per_measure_[measure_index_out] += notes_this_row;
 
   // Now that all of the notes have been parsed, calculate nps for each measure
-  for (int m = 0; m < totalMeasureCount; m++) {
-    if (out.notesPerMeasure[m] == 0) {
-      out.npsPerMeasure[m] = 0;
+  for (int m = 0; m < total_measure_count; m++) {
+    if (out.notes_per_measure_[m] == 0) {
+      out.nps_per_measure_[m] = 0;
       continue;
     }
 
-    float measureDuration = timing->GetElapsedTimeFromBeat(4 * (m + 1)) -
-                            timing->GetElapsedTimeFromBeat(4 * m);
+    float measure_duration =
+        timing->GetElapsedTimeFromBeat(BEATS_PER_MEASURE * (m + 1)) -
+        timing->GetElapsedTimeFromBeat(BEATS_PER_MEASURE * m);
 
     // FIXME: We subtract the time at the current measure from the time at the
     // next measure to determine the duration of this measure in seconds, and
@@ -125,15 +86,16 @@ void MeasureInfo::CalculateMeasureInfo(
     // As a hold over for this case, we check that the duration is <= 0.12
     // (instead of 0), so this only breaks for cases where charts are of 2,000
     // BPM (which are likely rarer than those with warps).
-    float nps =
-        measureDuration < 0.12 ? 0 : (out.notesPerMeasure[m] / measureDuration);
-    out.npsPerMeasure[m] = nps;
+    float nps = measure_duration < 0.12
+                    ? 0
+                    : (out.notes_per_measure_[m] / measure_duration);
+    out.nps_per_measure_[m] = nps;
 
     if (nps > peak_nps) {
       peak_nps = nps;
     }
   }
 
-  out.peakNps = peak_nps;
-  out.measureCount = totalMeasureCount;
+  out.peak_nps_ = peak_nps;
+  out.measure_count_ = total_measure_count;
 }

@@ -36,27 +36,27 @@ typedef uint8_t apixel[4];
       (uint8_t)table[PAM_GETB(p)], (uint8_t)table[PAM_GETA(p)])
 
 struct acolorhist_item {
-  apixel acolor;
-  int value;
+  apixel acolor_;
+  int value_;
 };
 
 typedef struct acolorhist_list_item* acolorhist_list;
 struct acolorhist_list_item {
-  struct acolorhist_item ch;
-  acolorhist_list next;
+  struct acolorhist_item ch_;
+  acolorhist_list next_;
 };
 
 static const unsigned int HASH_SIZE = 20023u;
 
 struct acolorhash_hash {
-  acolorhist_list hash[HASH_SIZE];
-  acolorhash_hash() { ZERO(hash); }
+  acolorhist_list hash_[HASH_SIZE];
+  acolorhash_hash() { ZERO(hash_); }
 
   ~acolorhash_hash() {
     for (unsigned i = 0; i < HASH_SIZE; ++i) {
       acolorhist_list achl, achlnext;
-      for (achl = hash[i]; achl != nullptr; achl = achlnext) {
-        achlnext = achl->next;
+      for (achl = hash_[i]; achl != nullptr; achl = achlnext) {
+        achlnext = achl->next_;
         free(achl);
       }
     }
@@ -66,7 +66,6 @@ struct acolorhash_hash {
 #define MAXCOLORS 32767
 #define FS_SCALE 1024 /* Floyd-Steinberg scaling factor */
 
-/* #define REP_AVERAGE_COLORS */
 #define REP_AVERAGE_PIXELS
 
 static acolorhist_item* mediancut(
@@ -74,46 +73,45 @@ static acolorhist_item* mediancut(
 
 static bool compare_index_0(
     const acolorhist_item& ch1, const acolorhist_item& ch2) {
-  return ch1.acolor[0] < ch2.acolor[0];
+  return ch1.acolor_[0] < ch2.acolor_[0];
 }
 
 static bool compare_index_1(
     const acolorhist_item& ch1, const acolorhist_item& ch2) {
-  return ch1.acolor[1] < ch2.acolor[1];
+  return ch1.acolor_[1] < ch2.acolor_[1];
 }
 
 static bool compare_index_2(
     const acolorhist_item& ch1, const acolorhist_item& ch2) {
-  return ch1.acolor[2] < ch2.acolor[2];
+  return ch1.acolor_[2] < ch2.acolor_[2];
 }
 
 static bool compare_index_3(
     const acolorhist_item& ch1, const acolorhist_item& ch2) {
-  return ch1.acolor[3] < ch2.acolor[3];
+  return ch1.acolor_[3] < ch2.acolor_[3];
 }
 
 static acolorhist_item* pam_computeacolorhist(
-    const RageSurface* src, int maxacolors, int* acolorsP);
+    const RageSurface* src, int maxacolors, int* acolors_p);
 static void pam_addtoacolorhash(
-    acolorhash_hash& acht, const uint8_t acolorP[4], int value);
+    acolorhash_hash& acht, const uint8_t acolor_p[4], int value);
 static int pam_lookupacolor(
-    const acolorhash_hash& acht, const uint8_t acolorP[4]);
+    const acolorhash_hash& acht, const uint8_t acolor_p[4]);
 static void pam_freeacolorhist(acolorhist_item* achv);
 
 struct pixerror_t {
-  int c[4];
+  int c_[4];
 };
 
-void RageSurfaceUtils::Palettize(
-    RageSurface*& pImg, int iColors, bool bDither) {
-  ASSERT(iColors != 0);
+void RageSurfaceUtils::Palettize(RageSurface*& img, int i_colors, bool dither) {
+  ASSERT(i_colors != 0);
 
   acolorhist_item* acolormap = nullptr;
   int newcolors = 0;
 
   // "apixel", etc. make assumptions about byte order.
   RageSurfaceUtils::ConvertSurface(
-      pImg, pImg->w, pImg->h, 32, Swap32BE(0xFF000000), Swap32BE(0x00FF0000),
+      img, img->w_, img->h_, 32, Swap32BE(0xFF000000), Swap32BE(0x00FF0000),
       Swap32BE(0x0000FF00), Swap32BE(0x000000FF));
 
   pixval maxval = 255;
@@ -127,7 +125,7 @@ void RageSurfaceUtils::Palettize(
     acolorhist_item* achv;
     int colors;
     for (;;) {
-      achv = pam_computeacolorhist(pImg, MAXCOLORS, &colors);
+      achv = pam_computeacolorhist(img, MAXCOLORS, &colors);
       if (achv != nullptr) {
         break;
       }
@@ -137,37 +135,37 @@ void RageSurfaceUtils::Palettize(
       for (int c = 0; c <= maxval; ++c) {
         table[c] = ((uint8_t)c * newmaxval + maxval / 2) / maxval;
       }
-      for (int row = 0; row < pImg->h; ++row) {
-        apixel* pP = (apixel*)(pImg->pixels + row * pImg->pitch);
-        for (int col = 0; col < pImg->w; ++col, ++pP) {
-          PAM_DEPTH(*pP);
+      for (int row = 0; row < img->h_; ++row) {
+        apixel* p = (apixel*)(img->pixels_ + row * img->pitch_);
+        for (int col = 0; col < img->w_; ++col, ++p) {
+          PAM_DEPTH(*p);
         }
       }
       maxval = newmaxval;
     }
-    newcolors = std::min(colors, iColors);
+    newcolors = std::min(colors, i_colors);
 
     // Apply median-cut to histogram, making the new acolormap.
-    acolormap = mediancut(achv, colors, pImg->h * pImg->w, maxval, newcolors);
+    acolormap = mediancut(achv, colors, img->h_ * img->w_, maxval, newcolors);
     pam_freeacolorhist(achv);
   }
 
-  RageSurface* pRet = CreateSurface(pImg->w, pImg->h, 8, 0, 0, 0, 0);
-  pRet->format->palette->ncolors = newcolors;
+  RageSurface* ret = CreateSurface(img->w_, img->h_, 8, 0, 0, 0, 0);
+  ret->format_->palette_->ncolors_ = newcolors;
 
   // Rescale the palette colors to a maxval of 255.
   {
-    std::unique_ptr<RageSurfacePalette>& pal = pRet->format->palette;
-    for (int x = 0; x < pal->ncolors; ++x) {
+    std::unique_ptr<RageSurfacePalette>& pal = ret->format_->palette_;
+    for (int x = 0; x < pal->ncolors_; ++x) {
       // This is really just PAM_DEPTH() broken out for the palette.
-      pal->colors[x].r =
-          (PAM_GETR(acolormap[x].acolor) * 255 + (maxval >> 1)) / maxval;
-      pal->colors[x].g =
-          (PAM_GETG(acolormap[x].acolor) * 255 + (maxval >> 1)) / maxval;
-      pal->colors[x].b =
-          (PAM_GETB(acolormap[x].acolor) * 255 + (maxval >> 1)) / maxval;
-      pal->colors[x].a =
-          (PAM_GETA(acolormap[x].acolor) * 255 + (maxval >> 1)) / maxval;
+      pal->colors_[x].r_ =
+          (PAM_GETR(acolormap[x].acolor_) * 255 + (maxval >> 1)) / maxval;
+      pal->colors_[x].g_ =
+          (PAM_GETG(acolormap[x].acolor_) * 255 + (maxval >> 1)) / maxval;
+      pal->colors_[x].b_ =
+          (PAM_GETB(acolormap[x].acolor_) * 255 + (maxval >> 1)) / maxval;
+      pal->colors_[x].a_ =
+          (PAM_GETA(acolormap[x].acolor_) * 255 + (maxval >> 1)) / maxval;
     }
   }
 
@@ -177,40 +175,40 @@ void RageSurfaceUtils::Palettize(
   bool fs_direction = 0;
   pixerror_t *thiserr = nullptr, *nexterr = nullptr;
 
-  if (bDither) {
+  if (dither) {
     // Initialize Floyd-Steinberg error vectors.
-    thiserr = new pixerror_t[pImg->w + 2];
-    nexterr = new pixerror_t[pImg->w + 2];
+    thiserr = new pixerror_t[img->w_ + 2];
+    nexterr = new pixerror_t[img->w_ + 2];
 
-    memset(thiserr, 0, sizeof(pixerror_t) * (pImg->w + 2));
+    memset(thiserr, 0, sizeof(pixerror_t) * (img->w_ + 2));
   }
 
-  for (int row = 0; row < pImg->h; ++row) {
-    if (bDither) {
-      memset(nexterr, 0, sizeof(pixerror_t) * (pImg->w + 2));
+  for (int row = 0; row < img->h_; ++row) {
+    if (dither) {
+      memset(nexterr, 0, sizeof(pixerror_t) * (img->w_ + 2));
     }
 
     int col, limitcol;
     if (!fs_direction) {
       col = 0;
-      limitcol = pImg->w;
+      limitcol = img->w_;
     } else {
-      col = pImg->w - 1;
+      col = img->w_ - 1;
       limitcol = -1;
     }
 
-    const uint8_t* pIn = pImg->pixels + row * pImg->pitch;
-    uint8_t* pOut = pRet->pixels + row * pRet->pitch;
-    pIn += col * 4;
-    pOut += col;
+    const uint8_t* in = img->pixels_ + row * img->pitch_;
+    uint8_t* out = ret->pixels_ + row * ret->pitch_;
+    in += col * 4;
+    out += col;
 
     do {
       int32_t sc[4];
-      uint8_t pixel[4] = {pIn[0], pIn[1], pIn[2], pIn[3]};
-      if (bDither) {
+      uint8_t pixel[4] = {in[0], in[1], in[2], in[3]};
+      if (dither) {
         // Use Floyd-Steinberg errors to adjust actual color.
         for (int c = 0; c < 4; ++c) {
-          sc[c] = pixel[c] + thiserr[col + 1].c[c] / FS_SCALE;
+          sc[c] = pixel[c] + thiserr[col + 1].c_[c] / FS_SCALE;
           sc[c] = std::clamp(sc[c], 0, (int32_t)maxval);
         }
 
@@ -223,23 +221,23 @@ void RageSurfaceUtils::Palettize(
       int ind = pam_lookupacolor(acht, pixel);
       if (ind == -1) {
         // No; search acolormap for closest match.
-        static int square_table[512], *pSquareTable = nullptr;
-        if (pSquareTable == nullptr) {
-          pSquareTable = square_table + 256;
+        static int square_table[512], *p_square_table = nullptr;
+        if (p_square_table == nullptr) {
+          p_square_table = square_table + 256;
           for (int c = -256; c < 256; ++c) {
-            pSquareTable[c] = c * c;
+            p_square_table[c] = c * c;
           }
         }
 
         long dist = 2000000000;
         for (int i = 0; i < newcolors; ++i) {
-          const uint8_t* colors2 = acolormap[i].acolor;
+          const uint8_t* colors2 = acolormap[i].acolor_;
 
           int newdist = 0;
-          newdist += pSquareTable[int(pixel[0]) - colors2[0]];
-          newdist += pSquareTable[int(pixel[1]) - colors2[1]];
-          newdist += pSquareTable[int(pixel[2]) - colors2[2]];
-          newdist += pSquareTable[int(pixel[3]) - colors2[3]];
+          newdist += p_square_table[int(pixel[0]) - colors2[0]];
+          newdist += p_square_table[int(pixel[1]) - colors2[1]];
+          newdist += p_square_table[int(pixel[2]) - colors2[2]];
+          newdist += p_square_table[int(pixel[3]) - colors2[3]];
 
           if (newdist < dist) {
             ind = i;
@@ -250,41 +248,41 @@ void RageSurfaceUtils::Palettize(
         pam_addtoacolorhash(acht, pixel, ind);
       }
 
-      if (bDither) {
+      if (dither) {
         // Propagate Floyd-Steinberg error terms.
         if (!fs_direction) {
           for (int c = 0; c < 4; ++c) {
-            long err = (sc[c] - (long)acolormap[ind].acolor[c]) * FS_SCALE;
-            thiserr[col + 2].c[c] += (err * 7) / 16;
-            nexterr[col].c[c] += (err * 3) / 16;
-            nexterr[col + 1].c[c] += (err * 5) / 16;
-            nexterr[col + 2].c[c] += (err * 1) / 16;
+            long err = (sc[c] - (long)acolormap[ind].acolor_[c]) * FS_SCALE;
+            thiserr[col + 2].c_[c] += (err * 7) / 16;
+            nexterr[col].c_[c] += (err * 3) / 16;
+            nexterr[col + 1].c_[c] += (err * 5) / 16;
+            nexterr[col + 2].c_[c] += (err * 1) / 16;
           }
         } else {
           for (int c = 0; c < 4; ++c) {
-            long err = (sc[c] - (long)acolormap[ind].acolor[c]) * FS_SCALE;
-            thiserr[col].c[c] += (err * 7) / 16;
-            nexterr[col + 2].c[c] += (err * 3) / 16;
-            nexterr[col + 1].c[c] += (err * 5) / 16;
-            nexterr[col].c[c] += (err * 1) / 16;
+            long err = (sc[c] - (long)acolormap[ind].acolor_[c]) * FS_SCALE;
+            thiserr[col].c_[c] += (err * 7) / 16;
+            nexterr[col + 2].c_[c] += (err * 3) / 16;
+            nexterr[col + 1].c_[c] += (err * 5) / 16;
+            nexterr[col].c_[c] += (err * 1) / 16;
           }
         }
       }
 
-      *pOut = (uint8_t)ind;
+      *out = (uint8_t)ind;
 
       if (!fs_direction) {
         ++col;
-        pIn += 4;
-        ++pOut;
+        in += 4;
+        ++out;
       } else {
         --col;
-        pIn -= 4;
-        --pOut;
+        in -= 4;
+        --out;
       }
     } while (col != limitcol);
 
-    if (bDither) {
+    if (dither) {
       std::swap(thiserr, nexterr);
       fs_direction = !fs_direction;
     }
@@ -294,8 +292,8 @@ void RageSurfaceUtils::Palettize(
   delete[] thiserr;
   delete[] nexterr;
 
-  delete pImg;
-  pImg = pRet;
+  delete img;
+  img = ret;
 }
 
 /* Here is the fun part, the median-cut colormap generator.  This is based
@@ -304,13 +302,13 @@ void RageSurfaceUtils::Palettize(
 
 typedef struct box* box_vector;
 struct box {
-  int ind;
-  int colors;
-  int sum;
+  int ind_;
+  int colors_;
+  int sum_;
 };
 
 static bool CompareBySumDescending(const box& b1, const box& b2) {
-  return b2.sum < b1.sum;
+  return b2.sum_ < b1.sum_;
 }
 
 static acolorhist_item* mediancut(
@@ -326,13 +324,13 @@ static acolorhist_item* mediancut(
   ASSERT(acolormap != nullptr);
 
   for (int i = 0; i < newcolors; ++i) {
-    PAM_ASSIGN(acolormap[i].acolor, 0, 0, 0, 0);
+    PAM_ASSIGN(acolormap[i].acolor_, 0, 0, 0, 0);
   }
 
   // Set up the initial box.
-  bv[0].ind = 0;
-  bv[0].colors = colors;
-  bv[0].sum = sum;
+  bv[0].ind_ = 0;
+  bv[0].colors_ = colors;
+  bv[0].sum_ = sum;
   boxes = 1;
 
   // Main loop: split boxes until we have enough.
@@ -344,51 +342,51 @@ static acolorhist_item* mediancut(
     // Find the first splittable box.
     int bi;
     for (bi = 0; bi < boxes; ++bi) {
-      if (bv[bi].colors >= 2) {
+      if (bv[bi].colors_ >= 2) {
         break;
       }
     }
     if (bi == boxes) {
       break;  // ran out of colors!
     }
-    indx = bv[bi].ind;
-    clrs = bv[bi].colors;
-    sm = bv[bi].sum;
+    indx = bv[bi].ind_;
+    clrs = bv[bi].colors_;
+    sm = bv[bi].sum_;
 
     /* Go through the box finding the minimum and maximum of each
      * component - the boundaries of the box. */
     int mins[4], maxs[4];
-    mins[0] = maxs[0] = achv[indx].acolor[0];
-    mins[1] = maxs[1] = achv[indx].acolor[1];
-    mins[2] = maxs[2] = achv[indx].acolor[2];
-    mins[3] = maxs[3] = achv[indx].acolor[3];
+    mins[0] = maxs[0] = achv[indx].acolor_[0];
+    mins[1] = maxs[1] = achv[indx].acolor_[1];
+    mins[2] = maxs[2] = achv[indx].acolor_[2];
+    mins[3] = maxs[3] = achv[indx].acolor_[3];
 
     for (int i = 1; i < clrs; ++i) {
       int v;
-      v = achv[indx + i].acolor[0];
+      v = achv[indx + i].acolor_[0];
       mins[0] = std::min(mins[0], v);
       maxs[0] = std::max(maxs[0], v);
-      v = achv[indx + i].acolor[1];
+      v = achv[indx + i].acolor_[1];
       mins[1] = std::min(mins[1], v);
       maxs[1] = std::max(maxs[1], v);
-      v = achv[indx + i].acolor[2];
+      v = achv[indx + i].acolor_[2];
       mins[2] = std::min(mins[2], v);
       maxs[2] = std::max(maxs[2], v);
-      v = achv[indx + i].acolor[3];
+      v = achv[indx + i].acolor_[3];
       mins[3] = std::min(mins[3], v);
       maxs[3] = std::max(maxs[3], v);
     }
 
     // Find the largest dimension, and sort by that component.
     {
-      int iMax = 0;
+      int max = 0;
       for (int i = 1; i < 3; ++i) {
-        if (maxs[i] - mins[i] > maxs[iMax] - mins[iMax]) {
-          iMax = i;
+        if (maxs[i] - mins[i] > maxs[max] - mins[max]) {
+          max = i;
         }
       }
 
-      switch (iMax) {
+      switch (max) {
         case 0:
           std::sort(&achv[indx], &achv[indx + clrs], compare_index_0);
           break;
@@ -405,22 +403,22 @@ static acolorhist_item* mediancut(
     }
     /* Now find the median based on the counts, so that about half the
      * pixels (not colors, pixels) are in each subdivision. */
-    lowersum = achv[indx].value;
+    lowersum = achv[indx].value_;
     halfsum = sm / 2;
     int j;
     for (j = 1; j < clrs - 1; ++j) {
       if (lowersum >= halfsum) {
         break;
       }
-      lowersum += achv[indx + j].value;
+      lowersum += achv[indx + j].value_;
     }
 
     // Split the box, and sort to bring the biggest boxes to the top.
-    bv[bi].colors = j;
-    bv[bi].sum = lowersum;
-    bv[boxes].ind = indx + j;
-    bv[boxes].colors = clrs - j;
-    bv[boxes].sum = sm - lowersum;
+    bv[bi].colors_ = j;
+    bv[bi].sum_ = lowersum;
+    bv[boxes].ind_ = indx + j;
+    bv[boxes].colors_ = clrs - j;
+    bv[boxes].sum_ = sm - lowersum;
     ++boxes;
     std::sort(&bv[0], &bv[boxes], CompareBySumDescending);
   }
@@ -434,45 +432,28 @@ static acolorhist_item* mediancut(
    * method is used by switching the commenting on the REP_ defines at
    * the beginning of this source file. */
   for (int bi = 0; bi < boxes; ++bi) {
-#ifdef REP_AVERAGE_COLORS
-    int indx = bv[bi].ind;
-    int clrs = bv[bi].colors;
-    long r = 0, g = 0, b = 0, a = 0;
-
-    for (i = 0; i < clrs; ++i) {
-      r += PAM_GETR(achv[indx + i].acolor);
-      g += PAM_GETG(achv[indx + i].acolor);
-      b += PAM_GETB(achv[indx + i].acolor);
-      a += PAM_GETA(achv[indx + i].acolor);
-    }
-    r = r / clrs;
-    g = g / clrs;
-    b = b / clrs;
-    a = a / clrs;
-    PAM_ASSIGN(acolormap[bi].acolor, r, g, b, a);
-#endif  // REP_AVERAGE_COLORS
 #ifdef REP_AVERAGE_PIXELS
-    int indx = bv[bi].ind;
-    int clrs = bv[bi].colors;
-    long r = 0, g = 0, b = 0, a = 0, lSum = 0;
+    int indx = bv[bi].ind_;
+    int clrs = bv[bi].colors_;
+    long r = 0, g = 0, b = 0, a = 0, l_sum = 0;
 
     for (int i = 0; i < clrs; ++i) {
-      r += PAM_GETR(achv[indx + i].acolor) * achv[indx + i].value;
-      g += PAM_GETG(achv[indx + i].acolor) * achv[indx + i].value;
-      b += PAM_GETB(achv[indx + i].acolor) * achv[indx + i].value;
-      a += PAM_GETA(achv[indx + i].acolor) * achv[indx + i].value;
-      lSum += achv[indx + i].value;
+      r += PAM_GETR(achv[indx + i].acolor_) * achv[indx + i].value_;
+      g += PAM_GETG(achv[indx + i].acolor_) * achv[indx + i].value_;
+      b += PAM_GETB(achv[indx + i].acolor_) * achv[indx + i].value_;
+      a += PAM_GETA(achv[indx + i].acolor_) * achv[indx + i].value_;
+      l_sum += achv[indx + i].value_;
     }
-    r = r / lSum;
+    r = r / l_sum;
     r = std::min(r, (long)maxval);
-    g = g / lSum;
+    g = g / l_sum;
     g = std::min(g, (long)maxval);
-    b = b / lSum;
+    b = b / l_sum;
     b = std::min(b, (long)maxval);
-    a = a / lSum;
+    a = a / l_sum;
     a = std::min(a, (long)maxval);
     PAM_ASSIGN(
-        acolormap[bi].acolor, (uint8_t)r, (uint8_t)g, (uint8_t)b, (uint8_t)a);
+        acolormap[bi].acolor_, (uint8_t)r, (uint8_t)g, (uint8_t)b, (uint8_t)a);
 #endif  // REP_AVERAGE_PIXELS
   }
 
@@ -502,36 +483,36 @@ static acolorhist_item* mediancut(
    (unsigned)HASH_SIZE)
 
 static bool pam_computeacolorhash(
-    const RageSurface* src, int maxacolors, int* acolorsP,
+    const RageSurface* src, int maxacolors, int* acolors_p,
     acolorhash_hash& hash) {
-  ASSERT(src->format->BytesPerPixel == 4);
+  ASSERT(src->format_->bytes_per_pixel_ == 4);
 
-  *acolorsP = 0;
+  *acolors_p = 0;
 
   // Go through the entire image, building a hash table of colors.
-  for (int row = 0; row < src->h; ++row) {
-    const apixel* pP = (const apixel*)(src->pixels + row * src->pitch);
-    for (int col = 0; col < src->w; ++col, pP++) {
-      int hashval = pam_hashapixel(*pP);
+  for (int row = 0; row < src->h_; ++row) {
+    const apixel* p = (const apixel*)(src->pixels_ + row * src->pitch_);
+    for (int col = 0; col < src->w_; ++col, p++) {
+      int hashval = pam_hashapixel(*p);
       acolorhist_list achl;
-      for (achl = hash.hash[hashval]; achl != nullptr; achl = achl->next) {
-        if (PAM_EQUAL(achl->ch.acolor, *pP)) {
+      for (achl = hash.hash_[hashval]; achl != nullptr; achl = achl->next_) {
+        if (PAM_EQUAL(achl->ch_.acolor_, *p)) {
           break;
         }
       }
       if (achl != nullptr) {
-        ++achl->ch.value;
+        ++achl->ch_.value_;
       } else {
-        if (++(*acolorsP) > maxacolors) {
+        if (++(*acolors_p) > maxacolors) {
           return false;
         }
         achl = (acolorhist_list)malloc(sizeof(struct acolorhist_list_item));
         ASSERT(achl != nullptr);
 
-        memcpy(achl->ch.acolor, *pP, sizeof(apixel));
-        achl->ch.value = 1;
-        achl->next = hash.hash[hashval];
-        hash.hash[hashval] = achl;
+        memcpy(achl->ch_.acolor_, *p, sizeof(apixel));
+        achl->ch_.value_ = 1;
+        achl->next_ = hash.hash_[hashval];
+        hash.hash_[hashval] = achl;
       }
     }
   }
@@ -549,10 +530,10 @@ static acolorhist_item* pam_acolorhashtoacolorhist(
   // Loop through the hash table.
   int j = 0;
   for (unsigned i = 0; i < HASH_SIZE; ++i) {
-    for (acolorhist_list achl = acht.hash[i]; achl != nullptr;
-         achl = achl->next) {
+    for (acolorhist_list achl = acht.hash_[i]; achl != nullptr;
+         achl = achl->next_) {
       // Add the new entry.
-      achv[j] = achl->ch;
+      achv[j] = achl->ch_;
       ++j;
     }
   }
@@ -562,36 +543,36 @@ static acolorhist_item* pam_acolorhashtoacolorhist(
 }
 
 static acolorhist_item* pam_computeacolorhist(
-    const RageSurface* src, int maxacolors, int* acolorsP) {
+    const RageSurface* src, int maxacolors, int* acolors_p) {
   acolorhash_hash acht;
-  if (!pam_computeacolorhash(src, maxacolors, acolorsP, acht)) {
+  if (!pam_computeacolorhash(src, maxacolors, acolors_p, acht)) {
     return nullptr;
   }
 
-  acolorhist_item* achv = pam_acolorhashtoacolorhist(acht, *acolorsP);
+  acolorhist_item* achv = pam_acolorhashtoacolorhist(acht, *acolors_p);
   return achv;
 }
 
 static void pam_addtoacolorhash(
-    acolorhash_hash& acht, const uint8_t acolorP[4], int value) {
+    acolorhash_hash& acht, const uint8_t acolor_p[4], int value) {
   acolorhist_list achl =
       (acolorhist_list)malloc(sizeof(struct acolorhist_list_item));
   ASSERT(achl != nullptr);
 
-  int hash = pam_hashapixel(acolorP);
-  memcpy(achl->ch.acolor, acolorP, sizeof(apixel));
-  achl->ch.value = value;
-  achl->next = acht.hash[hash];
-  acht.hash[hash] = achl;
+  int hash = pam_hashapixel(acolor_p);
+  memcpy(achl->ch_.acolor_, acolor_p, sizeof(apixel));
+  achl->ch_.value_ = value;
+  achl->next_ = acht.hash_[hash];
+  acht.hash_[hash] = achl;
 }
 
 static int pam_lookupacolor(
-    const acolorhash_hash& acht, const uint8_t acolorP[4]) {
-  const int hash = pam_hashapixel(acolorP);
-  for (acolorhist_list_item* achl = acht.hash[hash]; achl != nullptr;
-       achl = achl->next) {
-    if (PAM_EQUAL(achl->ch.acolor, acolorP)) {
-      return achl->ch.value;
+    const acolorhash_hash& acht, const uint8_t acolor_p[4]) {
+  const int hash = pam_hashapixel(acolor_p);
+  for (acolorhist_list_item* achl = acht.hash_[hash]; achl != nullptr;
+       achl = achl->next_) {
+    if (PAM_EQUAL(achl->ch_.acolor_, acolor_p)) {
+      return achl->ch_.value_;
     }
   }
 

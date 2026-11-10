@@ -7,35 +7,35 @@
 /** @brief The different fields to potentially translate. */
 struct TitleFields {
   void SaveToStrings(
-      std::string& sTitle, std::string& sSubtitle, std::string& sArtist,
-      std::string& sTitleTranslit, std::string& sSubtitleTranslit,
-      std::string& sArtistTranslit) const {
-    sTitle = Title;
-    sSubtitle = Subtitle;
-    sArtist = Artist;
-    sTitleTranslit = TitleTranslit;
-    sSubtitleTranslit = SubtitleTranslit;
-    sArtistTranslit = ArtistTranslit;
+      std::string& title, std::string& subtitle, std::string& artist,
+      std::string& title_translit, std::string& subtitle_translit,
+      std::string& artist_translit) const {
+    title = title_;
+    subtitle = subtitle_;
+    artist = artist_;
+    title_translit = title_translit_;
+    subtitle_translit = subtitle_translit_;
+    artist_translit = artist_translit_;
   }
 
   void LoadFromStrings(
-      std::string sTitle, std::string sSubtitle, std::string sArtist,
-      std::string sTitleTranslit, std::string sSubtitleTranslit,
-      std::string sArtistTranslit) {
-    Title = sTitle;
-    Subtitle = sSubtitle;
-    Artist = sArtist;
-    TitleTranslit = sTitleTranslit;
-    SubtitleTranslit = sSubtitleTranslit;
-    ArtistTranslit = sArtistTranslit;
+      std::string title, std::string subtitle, std::string artist,
+      std::string title_translit, std::string subtitle_translit,
+      std::string artist_translit) {
+    title_ = title;
+    subtitle_ = subtitle;
+    artist_ = artist;
+    title_translit_ = title_translit;
+    subtitle_translit_ = subtitle_translit;
+    artist_translit_ = artist_translit;
   }
-  std::string Title, Subtitle, Artist;
-  std::string TitleTranslit, SubtitleTranslit, ArtistTranslit;
+  std::string title_, subtitle_, artist_;
+  std::string title_translit_, subtitle_translit_, artist_translit_;
 };
 struct TitleTrans;
 /** @brief Automatic translation for Song titles. */
 class TitleSubst {
-  std::vector<TitleTrans*> ttab;
+  std::vector<TitleTrans*> ttab_;
 
   void AddTrans(const TitleTrans& tr);
 

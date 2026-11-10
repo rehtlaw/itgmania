@@ -15,16 +15,16 @@ class InputHandler_Win32_Pump : public InputHandler {
   InputHandler_Win32_Pump();
   ~InputHandler_Win32_Pump();
   std::string GetDeviceSpecificInputString(const DeviceInput& di);
-  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& vDevicesOut);
+  void GetDevicesAndDescriptions(std::vector<InputDeviceInfo>& devices_out);
 
  private:
-  USBDevice* m_pDevice;
-  RageThread InputThread;
-  bool m_bShutdown;
+  USBDevice* device_;
+  RageThread input_thread_;
+  bool shutdown_;
 
   static int InputThread_Start(void* p);
   void InputThreadMain();
-  void HandleInput(int devno, int event);
+  void HandleInput(int device, int event);
 };
 
 #endif

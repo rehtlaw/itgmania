@@ -21,6 +21,7 @@
 
 #include "RageSound.h"
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -44,66 +45,64 @@
 #include "global.h"
 
 RageSoundParams::RageSoundParams()
-    : m_StartSecond(0),
-      m_LengthSeconds(-1),
-      m_fFadeInSeconds(0),
-      m_fFadeOutSeconds(0),
-      m_Volume(1.0f),
-      m_fAttractVolume(1.0f),
-      m_fPitch(1.0f),
-      m_fSpeed(1.0f),
-      m_StartTime(RageZeroTimer),
-      StopMode(M_AUTO),
-      m_bIsCriticalSound(false) {}
+    : start_second_(0),
+      length_seconds_(-1),
+      fade_in_seconds_(0),
+      fade_out_seconds_(0),
+      volume_(1.0f),
+      attract_volume_(1.0f),
+      pitch_(1.0f),
+      speed_(1.0f),
+      start_time_(RageZeroTimer),
+      stop_mode_(M_AUTO),
+      is_critical_sound_(false) {}
 
 RageSoundLoadParams::RageSoundLoadParams()
-    : m_bSupportRateChanging(false), m_bSupportPan(false) {}
+    : support_rate_changing_(false), support_pan_(false) {}
 
 RageSound::RageSound()
-    : m_Mutex("RageSound"),
-      m_pSource(nullptr),
-      m_sFilePath(""),
-      m_Param(),
-      m_iStreamFrame(0),
-      m_iStoppedSourceFrame(0),
-      m_bPlaying(false),
-      m_bDeleteWhenFinished(false),
-      m_sError("") {
+    : mutex_("RageSound"),
+      source_(nullptr),
+      file_path_(""),
+      param_(),
+      stopped_source_frame_(0),
+      playing_(false),
+      delete_when_finished_(false),
+      error_("") {
   ASSERT(SOUNDMAN != nullptr);
 }
 
 RageSound::~RageSound() { Unload(); }
 
 RageSound::RageSound(const RageSound& cpy)
-    : RageSoundBase(cpy), m_Mutex("RageSound"), m_pSource(nullptr) {
+    : RageSoundBase(cpy), mutex_("RageSound"), source_(nullptr) {
   ASSERT(SOUNDMAN != nullptr);
 
   *this = cpy;
 }
 
 RageSound& RageSound::operator=(const RageSound& cpy) {
-  LockMut(cpy.m_Mutex);
+  LockMut(cpy.mutex_);
 
   /* If m_bDeleteWhenFinished, then nobody that has a reference to the sound
    * should be making copies. */
-  ASSERT(!cpy.m_bDeleteWhenFinished);
+  ASSERT(!cpy.delete_when_finished_);
 
-  m_Param = cpy.m_Param;
-  m_iStreamFrame = cpy.m_iStreamFrame;
-  m_iStoppedSourceFrame = cpy.m_iStoppedSourceFrame;
-  m_bPlaying = false;
-  m_bDeleteWhenFinished = false;
+  param_ = cpy.param_;
+  stopped_source_frame_ = cpy.stopped_source_frame_;
+  playing_ = false;
+  delete_when_finished_ = false;
 
-  if (m_pSource != nullptr) {
-    delete m_pSource;
+  if (source_ != nullptr) {
+    delete source_;
   }
-  if (cpy.m_pSource) {
-    m_pSource = cpy.m_pSource->Copy();
+  if (cpy.source_) {
+    source_ = cpy.source_->Copy();
   } else {
-    m_pSource = nullptr;
+    source_ = nullptr;
   }
 
-  m_sFilePath = cpy.m_sFilePath;
+  file_path_ = cpy.file_path_;
 
   return *this;
 }
@@ -113,40 +112,40 @@ void RageSound::Unload() {
     StopPlaying();
   }
 
-  LockMut(m_Mutex);
+  LockMut(mutex_);
 
-  if (m_pSource != nullptr) {
-    delete m_pSource;
+  if (source_ != nullptr) {
+    delete source_;
   }
-  m_pSource = nullptr;
+  source_ = nullptr;
 
-  m_sFilePath = "";
+  file_path_ = "";
 }
 
 /* The sound will self-delete itself when it stops playing. If the sound is not
  * playing, the sound will be deleted immediately. The caller loses ownership
  * of the sound. */
 void RageSound::DeleteSelfWhenFinishedPlaying() {
-  m_Mutex.Lock();
+  mutex_.Lock();
 
-  if (!m_bPlaying) {
-    m_Mutex.Unlock();
+  if (!playing_) {
+    mutex_.Unlock();
     delete this;
     return;
   }
 
-  m_bDeleteWhenFinished = true;
-  m_Mutex.Unlock();
+  delete_when_finished_ = true;
+  mutex_.Unlock();
 }
 
-bool RageSound::IsLoaded() const { return m_pSource != nullptr; }
+bool RageSound::IsLoaded() const { return source_ != nullptr; }
 
 class RageSoundReader_Silence : public RageSoundReader {
  public:
   int GetLength() const { return 0; }
   int GetLength_Fast() const { return 0; }
-  int SetPosition(int iFrame) { return 1; }
-  int Read(float* pBuf, int iFrames) { return RageSoundReader::END_OF_FILE; }
+  int SetPosition(int frame) { return 1; }
+  int Read(float* buf, int frames) { return RageSoundReader::END_OF_FILE; }
   RageSoundReader* Copy() const { return new RageSoundReader_Silence; }
   int GetSampleRate() const { return FALLBACK_SAMPLE_RATE; }
   unsigned GetNumChannels() const { return 1; }
@@ -155,108 +154,134 @@ class RageSoundReader_Silence : public RageSoundReader {
   std::string GetError() const { return ""; }
 };
 
-bool RageSound::Load(std::string sSoundFilePath) {
+bool RageSound::Load(std::string sound_file_path) {
   /* Automatically determine whether to precache */
   /* TODO: Hook this up to a pref? */
-  return Load(sSoundFilePath, false);
+  return Load(sound_file_path, false);
 }
 
 bool RageSound::Load(
-    std::string sSoundFilePath, bool bPrecache,
-    const RageSoundLoadParams* pParams) {
+    std::string sound_file_path, bool precache,
+    const RageSoundLoadParams* params) {
   LOG->Trace(
-      "RageSound: Load \"%s\" (precache: %i)", sSoundFilePath.c_str(),
-      bPrecache);
+      "RageSound: Load \"%s\" (precache: %i)", sound_file_path.c_str(),
+      precache);
 
-  if (pParams == nullptr) {
-    static const RageSoundLoadParams Defaults;
-    pParams = &Defaults;
+  if (params == nullptr) {
+    static const RageSoundLoadParams kDefaults;
+    params = &kDefaults;
   }
 
   /* If this sound is already preloaded and held by SOUNDMAN, just make a copy
    * of that.  Since RageSoundReader_Preload is refcounted, this is cheap. */
-  RageSoundReader* pSound = SOUNDMAN->GetLoadedSound(sSoundFilePath);
-  bool bNeedBuffer = true;
-  if (pSound == nullptr) {
+  RageSoundReader* sound = SOUNDMAN->GetLoadedSound(sound_file_path);
+  bool need_buffer = true;
+  if (sound == nullptr) {
     std::string error;
-    bool bPrebuffer;
-    pSound = RageSoundReader_FileReader::OpenFile(
-        sSoundFilePath, error, &bPrebuffer);
-    if (pSound == nullptr) {
+    bool prebuffer;
+    sound = RageSoundReader_FileReader::OpenFile(
+        sound_file_path, error, &prebuffer);
+    if (sound == nullptr) {
       LOG->Warn(
           "RageSound::Load: error opening sound \"%s\": %s",
-          sSoundFilePath.c_str(), error.c_str());
+          sound_file_path.c_str(), error.c_str());
 
-      pSound = new RageSoundReader_Silence;
+      sound = new RageSoundReader_Silence;
     }
 
     /* If the sound is prebuffered into memory, we don't need to buffer reads.
      */
-    if (bPrebuffer) {
-      bNeedBuffer = false;
+    if (prebuffer) {
+      need_buffer = false;
     }
   } else {
     /* The sound we were given from SOUNDMAN is already preloaded. */
-    bPrecache = false;
-    bNeedBuffer = false;
+    precache = false;
+    need_buffer = false;
   }
 
-  LoadSoundReader(pSound);
+  LoadSoundReader(sound);
 
   /* Try to precache.  Do this after calling LoadSoundReader() to put the
    * sound in this->m_pSource, so we preload after resampling. */
-  if (bPrecache) {
-    if (RageSoundReader_Preload::PreloadSound(m_pSource)) {
+  if (precache) {
+    if (RageSoundReader_Preload::PreloadSound(source_)) {
       /* We've preloaded the sound.  Pass it to SOUNDMAN, for reuse. */
       SOUNDMAN->AddLoadedSound(
-          sSoundFilePath, (RageSoundReader_Preload*)m_pSource);
+          sound_file_path, (RageSoundReader_Preload*)source_);
     }
-    bNeedBuffer = false;
+    need_buffer = false;
   }
 
-  m_pSource = new RageSoundReader_Extend(m_pSource);
-  if (bNeedBuffer) {
-    m_pSource = new RageSoundReader_ThreadedBuffer(m_pSource);
+  source_ = new RageSoundReader_Extend(source_);
+  if (need_buffer) {
+    source_ = new RageSoundReader_ThreadedBuffer(source_);
   }
-  m_pSource = new RageSoundReader_PostBuffering(m_pSource);
+  source_ = new RageSoundReader_PostBuffering(source_);
 
-  if (pParams->m_bSupportRateChanging) {
-    RageSoundReader_PitchChange* pRate =
-        new RageSoundReader_PitchChange(m_pSource);
-    m_pSource = pRate;
-  }
-
-  if (pParams->m_bSupportPan) {
-    m_pSource = new RageSoundReader_Pan(m_pSource);
+  if (params->support_rate_changing_) {
+    RageSoundReader_PitchChange* rate =
+        new RageSoundReader_PitchChange(source_);
+    source_ = rate;
   }
 
-  m_sFilePath = sSoundFilePath;
+  if (params->support_pan_) {
+    source_ = new RageSoundReader_Pan(source_);
+  }
 
-  m_Mutex.SetName(ssprintf("RageSound (%s)", Basename(sSoundFilePath).c_str()));
+  file_path_ = sound_file_path;
+
+  mutex_.SetName(ssprintf("RageSound (%s)", Basename(sound_file_path).c_str()));
 
   return true;
 }
 
-void RageSound::LoadSoundReader(RageSoundReader* pSound) {
+void RageSound::LoadSoundReader(RageSoundReader* sound) {
   Unload();
 
-  m_iStreamFrame = m_iStoppedSourceFrame = 0;
+  stopped_source_frame_ = 0;
 
-  const int iNeededRate = SOUNDMAN->GetDriverSampleRate();
-  bool bSupportRateChange = false;
-  if (iNeededRate != pSound->GetSampleRate() || bSupportRateChange) {
-    RageSoundReader_Resample_Good* Resample =
-        new RageSoundReader_Resample_Good(pSound, iNeededRate);
-    pSound = Resample;
+  const int needed_rate = SOUNDMAN->GetDriverSampleRate();
+  bool support_rate_change = false;
+  if (needed_rate != sound->GetSampleRate() || support_rate_change) {
+    RageSoundReader_Resample_Good* resample =
+        new RageSoundReader_Resample_Good(sound, needed_rate);
+    sound = resample;
   }
 
-  m_pSource = pSound;
+  source_ = sound;
 }
 
+namespace {
+void AppendMixPosition(
+    RageSoundMixPosition* positions, int max_positions, int& position_count,
+    int64_t source_frame, int got_frames, float rate) {
+  if (position_count > 0) {
+    RageSoundMixPosition& previous = positions[position_count - 1];
+    const int64_t expected_source_frame =
+        previous.source_frame_ +
+        static_cast<int64_t>(std::llround(
+            previous.frames_ *
+            static_cast<double>(previous.source_to_stream_ratio_)));
+    if (previous.source_to_stream_ratio_ == rate &&
+        expected_source_frame == source_frame) {
+      previous.frames_ += got_frames;
+      return;
+    }
+  }
+
+  ASSERT_M(position_count < max_positions, ssprintf("%d", max_positions));
+  RageSoundMixPosition& position = positions[position_count++];
+  position.source_frame_ = source_frame;
+  position.frames_ = got_frames;
+  position.source_to_stream_ratio_ = rate;
+}
+}  // namespace
+
 /*
- * Retrieve audio data, for mixing.  At the time of this call, the frameno at
- * which the sound will be played doesn't have to be known.  Once committed, and
- * the frameno is known, call CommitPCMData.
+ * Retrieve audio data, for mixing. The driver owns the audible-position
+ * history, so we only need to return the source spans that describe the block
+ * we decoded.
  *
  * RageSound::GetDataToPlay and RageSound::FillBuf are the main threaded API.
  * These need to execute without blocking other threads from calling eg.
@@ -268,100 +293,85 @@ void RageSound::LoadSoundReader(RageSoundReader* pSound) {
  * the requested number of frames will always be returned.
  */
 int RageSound::GetDataToPlay(
-    float* pBuffer, int iFrames, int64_t& iStreamFrame, int& iFramesStored) {
-  /* We only update m_iStreamFrame; only take a shared lock, so we don't block
-   * the main thread. */
-  //	LockMut(m_Mutex);
+    float* buffer, int frames, RageSoundMixPosition* positions,
+    int max_positions, int& position_count, int& frames_stored) {
+  ASSERT_M(playing_, ssprintf("%p", static_cast<void*>(this)));
+  ASSERT(source_ != nullptr);
+  ASSERT(positions != nullptr);
+  ASSERT(max_positions > 0);
 
-  ASSERT_M(m_bPlaying, ssprintf("%p", static_cast<void*>(this)));
-  ASSERT(m_pSource != nullptr);
+  frames_stored = 0;
+  position_count = 0;
 
-  iFramesStored = 0;
-  iStreamFrame = m_iStreamFrame;
-
-  while (iFrames > 0) {
-    float fRate = 1.0f;
-    int iSourceFrame = 0;
+  while (frames > 0) {
+    float rate = 1.0f;
+    int source_frame = 0;
 
     /* Read data from our source. */
-    int iGotFrames = m_pSource->RetriedRead(
-        pBuffer + (iFramesStored * m_pSource->GetNumChannels()), iFrames,
-        &iSourceFrame, &fRate);
+    int got_frames = source_->RetriedRead(
+        buffer + (frames_stored * source_->GetNumChannels()), frames,
+        &source_frame, &rate);
 
-    if (iGotFrames == RageSoundReader::ERROR) {
-      m_sError = m_pSource->GetError();
+    if (got_frames == RageSoundReader::ERROR) {
+      error_ = source_->GetError();
       // This error probably indicates an I/O error, rather than a decoding
       // error.
       LOG->Warn(
           "Decoding %s failed: %s", GetLoadedFilePath().c_str(),
-          m_sError.c_str());
+          error_.c_str());
     }
 
-    if (iGotFrames < 0) {
-      if (!iFramesStored) {
-        return iGotFrames;
+    if (got_frames < 0) {
+      if (!frames_stored) {
+        return got_frames;
       } else {
         break;
       }
     }
 
-    // Scoped global audio mutex lock while updating the position maps.
-    {
-      LockMut(m_Mutex);
-      m_StreamToSourceMap.Insert(
-          m_iStreamFrame, iGotFrames, iSourceFrame, fRate);
-      m_iStreamFrame += iGotFrames;
-    }
-
-    iFramesStored += iGotFrames;
-    iFrames -= iGotFrames;
+    AppendMixPosition(
+        positions, max_positions, position_count, source_frame, got_frames,
+        rate);
+    frames_stored += got_frames;
+    frames -= got_frames;
   }
-  if (m_pSource->GetNumChannels() == 1) {
-    RageSoundUtil::ConvertMonoToStereoInPlace(pBuffer, iFramesStored);
+  if (source_->GetNumChannels() == 1) {
+    RageSoundUtil::ConvertMonoToStereoInPlace(buffer, frames_stored);
   }
 
-  return iFramesStored;
-}
-
-/* Indicate that a block of audio data has been written to the device. */
-void RageSound::CommitPlayingPosition(
-    int64_t iHardwareFrame, int64_t iStreamFrame, int iGotFrames) {
-  m_Mutex.Lock();
-  m_HardwareToStreamMap.Insert(iHardwareFrame, iGotFrames, iStreamFrame);
-  m_Mutex.Unlock();
+  return frames_stored;
 }
 
 /* Start playing from the current position. */
 void RageSound::StartPlaying() {
-  ASSERT(!m_bPlaying);
+  ASSERT(!playing_);
 
   // Move to the start position.
   SetPositionFrames(
-      static_cast<int>(
-          m_Param.m_StartSecond * m_pSource->GetSampleRate() + 0.5));
+      static_cast<int>(param_.start_second_ * source_->GetSampleRate() + 0.5));
 
   /* If m_StartTime is in the past, then we probably set a start time but took
    * too long loading.  We don't want that; log it, since it can be unobvious.
    */
-  if (!m_Param.m_StartTime.IsZero() && m_Param.m_StartTime.Ago() > 0) {
+  if (!param_.start_time_.IsZero() && param_.start_time_.Ago() > 0) {
     LOG->Trace(
         "Sound \"%s\" has a start time %f seconds in the past",
-        GetLoadedFilePath().c_str(), m_Param.m_StartTime.Ago());
+        GetLoadedFilePath().c_str(), param_.start_time_.Ago());
   }
 
   /* Tell the sound manager to start mixing us. */
   //	LOG->Trace("set playing true for %p (StartPlaying) (%s)", this,
   // this->GetLoadedFilePath().c_str());
 
-  m_bPlaying = true;
+  playing_ = true;
 
   /* Save the attract volume, so changes don't affect previously played
    * sounds. */
-  m_Param.m_fAttractVolume = SOUNDMAN->GetVolumeOfNonCriticalSounds();
+  param_.attract_volume_ = SOUNDMAN->GetVolumeOfNonCriticalSounds();
   ApplyParams();
 
   /* Don't lock while calling SOUNDMAN driver calls. */
-  ASSERT(!m_Mutex.IsLockedByThisThread());
+  ASSERT(!mutex_.IsLockedByThisThread());
 
   SOUNDMAN->StartMixing(this);
 
@@ -371,128 +381,107 @@ void RageSound::StartPlaying() {
 
 void RageSound::StopPlaying() {
   /* Don't lock while calling SOUNDMAN driver calls. */
-  ASSERT(!m_Mutex.IsLockedByThisThread());
+  ASSERT(!mutex_.IsLockedByThisThread());
 
   /* Tell the sound driver to stop mixing this sound. */
   SOUNDMAN->StopMixing(this);
 }
 
 /* This is called by sound drivers when we're done playing. */
-void RageSound::SoundIsFinishedPlaying() {
-  if (!m_bPlaying) {
+void RageSound::SoundIsFinishedPlaying(int source_frame) {
+  if (!playing_) {
     return;
   }
 
-  // Get current hardware position to update stopped source frame when sound
-  // finishes playing.
-  int64_t iCurrentHardwareFrame = SOUNDMAN->GetPosition(nullptr);
-
   // Make the decision to delete while inside the lock.
   // Do the actual deletion after releasing the mutex.
-  bool bDeleteThis = false;
+  bool delete_this = false;
   {
     // Global sound mutex
-    LockMut(m_Mutex);
+    LockMut(mutex_);
 
-    // Update the stopped source frame using the current hardware frame,
-    // but only if the hardware-to-stream and stream-to-source maps are not
-    // empty. This branch handles normal cleanup when the sound is not scheduled
-    // for deletion. If the maps are empty, we leave m_iStoppedSourceFrame
-    // untouched.
-    if (m_bDeleteWhenFinished) {
-      m_bDeleteWhenFinished = false;
-      bDeleteThis = true;
+    // Preserve the last known source frame when the driver was able to resolve
+    // one; otherwise keep the previous stopped position.
+    if (delete_when_finished_) {
+      delete_when_finished_ = false;
+      delete_this = true;
     } else {
-      if (!m_HardwareToStreamMap.IsEmpty() && !m_StreamToSourceMap.IsEmpty()) {
-        // Update stopped position only if maps are available; otherwise,
-        // preserve existing value.
-        m_iStoppedSourceFrame = static_cast<int>(
-            GetSourceFrameFromHardwareFrame(iCurrentHardwareFrame));
+      if (source_frame >= 0) {
+        stopped_source_frame_ = source_frame;
       }
 
-      m_bPlaying = false;
-      m_HardwareToStreamMap.Clear();
-      m_StreamToSourceMap.Clear();
+      playing_ = false;
     }
   }
 
-  if (bDeleteThis) {
+  if (delete_this) {
     delete this;
     return;
   }
 }
 
-void RageSound::Play(bool is_action, const RageSoundParams* pParams) {
-  if (m_pSource == nullptr) {
+void RageSound::Play(bool is_action, const RageSoundParams* params) {
+  if (source_ == nullptr) {
     LOG->Warn("RageSound::Play: sound not loaded");
     return;
   }
-  if (is_action && PREFSMAN->m_MuteActions) {
+  if (is_action && PREFSMAN->mute_actions_) {
     return;
   }
 
   if (IsPlaying()) {
-    PlayCopy(is_action, pParams);
+    PlayCopy(is_action, params);
     return;
   }
 
-  if (pParams) {
-    SetParams(*pParams);
+  if (params) {
+    SetParams(*params);
   }
 
   StartPlaying();
 }
 
-void RageSound::PlayCopy(bool is_action, const RageSoundParams* pParams) const {
-  if (is_action && PREFSMAN->m_MuteActions) {
+void RageSound::PlayCopy(bool is_action, const RageSoundParams* params) const {
+  if (is_action && PREFSMAN->mute_actions_) {
     return;
   }
-  RageSound* pSound = new RageSound(*this);
+  RageSound* sound = new RageSound(*this);
 
-  if (pParams) {
-    pSound->SetParams(*pParams);
+  if (params) {
+    sound->SetParams(*params);
   }
 
-  pSound->StartPlaying();
-  pSound->DeleteSelfWhenFinishedPlaying();
+  sound->StartPlaying();
+  sound->DeleteSelfWhenFinishedPlaying();
 }
 
 void RageSound::Stop() { StopPlaying(); }
 
-bool RageSound::Pause(bool bPause) {
-  if (m_pSource == nullptr) {
+bool RageSound::Pause(bool pause) {
+  if (source_ == nullptr) {
     LOG->Warn("RageSound::Pause: sound not loaded");
     return false;
   }
 
-  return SOUNDMAN->Pause(this, bPause);
+  return SOUNDMAN->Pause(this, pause);
 }
 
 float RageSound::GetLengthSeconds() {
-  if (m_pSource == nullptr) {
+  if (source_ == nullptr) {
     LOG->Warn("RageSound::GetLengthSeconds: sound not loaded");
     return -1;
   }
 
-  int iLength = m_pSource->GetLength();
+  int length = source_->GetLength();
 
-  if (iLength < 0) {
+  if (length < 0) {
     LOG->Warn(
         "GetLengthSeconds failed on %s: %s", GetLoadedFilePath().c_str(),
-        m_pSource->GetError().c_str());
+        source_->GetError().c_str());
     return -1;
   }
 
-  return iLength / 1000.f;  // ms -> secs
-}
-
-int RageSound::GetSourceFrameFromHardwareFrame(int64_t iHardwareFrame) const {
-  if (m_HardwareToStreamMap.IsEmpty() || m_StreamToSourceMap.IsEmpty()) {
-    return 0;
-  }
-
-  int64_t iStreamFrame = m_HardwareToStreamMap.Search(iHardwareFrame);
-  return static_cast<int>(m_StreamToSourceMap.Search(iStreamFrame));
+  return length / 1000.f;  // ms -> secs
 }
 
 /* If non-nullptr, approximate is set to true if the returned time is
@@ -504,128 +493,121 @@ int RageSound::GetSourceFrameFromHardwareFrame(int64_t iHardwareFrame) const {
  * grabbing the timestamp (to lock SOUNDMAN); we might lose the scheduler after
  * grabbing it, when releasing SOUNDMAN.
  */
-float RageSound::GetPositionSeconds(RageTimer* pTimestamp) const {
-  // Get our current hardware position.
-  int64_t iCurrentHardwareFrame = SOUNDMAN->GetPosition(pTimestamp);
-
+float RageSound::GetPositionSeconds(RageTimer* timestamp) const {
   // cast the sample rate to be used for the remainder of the function.
-  float fSampleRate = static_cast<float>(m_pSource->GetSampleRate());
+  float sample_rate = static_cast<float>(source_->GetSampleRate());
 
   // Quick check without lock
   if (!IsPlaying()) {
-    return static_cast<float>(m_iStoppedSourceFrame) / fSampleRate;
+    return static_cast<float>(stopped_source_frame_) / sample_rate;
   }
 
-  // If we don't have position information, CommitPlayingPosition hasn't been
-  // called yet
-  LockMut(m_Mutex);
-
-  if (m_HardwareToStreamMap.IsEmpty() || m_StreamToSourceMap.IsEmpty()) {
-    return static_cast<float>(m_iStoppedSourceFrame) / fSampleRate;
+  int source_frame = 0;
+  if (!SOUNDMAN->GetPlayingPosition(this, source_frame, timestamp)) {
+    return static_cast<float>(stopped_source_frame_) / sample_rate;
   }
 
-  int iSourceFrame = GetSourceFrameFromHardwareFrame(iCurrentHardwareFrame);
-  return static_cast<float>(iSourceFrame) / fSampleRate;
+  return static_cast<float>(source_frame) / sample_rate;
 }
 
-bool RageSound::SetPositionFrames(int iFrames) {
-  LockMut(m_Mutex);
+bool RageSound::SetPositionFrames(int frames) {
+  LockMut(mutex_);
 
-  if (m_pSource == nullptr) {
-    LOG->Warn("RageSound::SetPositionFrames(%d): sound not loaded", iFrames);
+  if (source_ == nullptr) {
+    LOG->Warn("RageSound::SetPositionFrames(%d): sound not loaded", frames);
     return false;
   }
 
-  int iRet = m_pSource->SetPosition(iFrames);
-  std::string filePath = GetLoadedFilePath();
-  if (iRet == -1) {
-    m_sError = m_pSource->GetError();
+  int ret = source_->SetPosition(frames);
+  std::string file_path = GetLoadedFilePath();
+  if (ret == -1) {
+    error_ = source_->GetError();
     LOG->Warn(
-        "SetPositionFrames: seek %s failed: %s", filePath.c_str(),
-        m_sError.c_str());
-  } else if (iRet == 0) {
+        "SetPositionFrames: seek %s failed: %s", file_path.c_str(),
+        error_.c_str());
+  } else if (ret == 0) {
     /* Seeked past EOF. */
     LOG->Warn(
-        "SetPositionFrames: %i samples is beyond EOF in %s", iFrames,
-        filePath.c_str());
+        "SetPositionFrames: %i samples is beyond EOF in %s", frames,
+        file_path.c_str());
   } else {
-    m_iStoppedSourceFrame = iFrames;
+    stopped_source_frame_ = frames;
   }
 
-  return iRet == 1;
+  return ret == 1;
 }
 
-float RageSound::GetPlaybackRate() const { return m_Param.m_fSpeed; }
+float RageSound::GetPlaybackRate() const { return param_.speed_; }
 
-RageTimer RageSound::GetStartTime() const { return m_Param.m_StartTime; }
+RageTimer RageSound::GetStartTime() const { return param_.start_time_; }
 
 void RageSound::SetParams(const RageSoundParams& p) {
-  m_Param = p;
+  param_ = p;
   ApplyParams();
 }
 
 void RageSound::ApplyParams() {
-  if (m_pSource == nullptr) {
+  if (source_ == nullptr) {
     return;
   }
 
-  m_pSource->SetProperty("Pitch", m_Param.m_fPitch);
-  m_pSource->SetProperty("Speed", m_Param.m_fSpeed);
-  m_pSource->SetProperty("StartSecond", m_Param.m_StartSecond);
-  m_pSource->SetProperty("LengthSeconds", m_Param.m_LengthSeconds);
-  m_pSource->SetProperty("FadeInSeconds", m_Param.m_fFadeInSeconds);
-  m_pSource->SetProperty("FadeSeconds", m_Param.m_fFadeOutSeconds);
+  source_->SetProperty("Pitch", param_.pitch_);
+  source_->SetProperty("Speed", param_.speed_);
+  source_->SetProperty("StartSecond", param_.start_second_);
+  source_->SetProperty("LengthSeconds", param_.length_seconds_);
+  source_->SetProperty("FadeInSeconds", param_.fade_in_seconds_);
+  source_->SetProperty("FadeSeconds", param_.fade_out_seconds_);
 
-  float fVolume = m_Param.m_Volume;
-  if (!m_Param.m_bIsCriticalSound) {
-    fVolume *= m_Param.m_fAttractVolume;
+  float volume = param_.volume_;
+  if (!param_.is_critical_sound_) {
+    volume *= param_.attract_volume_;
   }
-  m_pSource->SetProperty("Volume", fVolume);
+  source_->SetProperty("Volume", volume);
 
   switch (GetStopMode()) {
     case RageSoundParams::M_LOOP:
-      m_pSource->SetProperty("Loop", 1.0f);
+      source_->SetProperty("Loop", 1.0f);
       break;
     case RageSoundParams::M_STOP:
-      m_pSource->SetProperty("Stop", 1.0f);
+      source_->SetProperty("Stop", 1.0f);
       break;
     case RageSoundParams::M_CONTINUE:
-      m_pSource->SetProperty("Continue", 1.0f);
+      source_->SetProperty("Continue", 1.0f);
       break;
     default:
       break;
   }
 }
 
-bool RageSound::SetProperty(const std::string& sProperty, float fValue) {
-  return m_pSource->SetProperty(sProperty, fValue);
+bool RageSound::SetProperty(const std::string& property, float value) {
+  return source_->SetProperty(property, value);
 }
 
 RageSoundParams::StopMode_t RageSound::GetStopMode() const {
-  if (m_Param.StopMode != RageSoundParams::M_AUTO) {
-    return m_Param.StopMode;
+  if (param_.stop_mode_ != RageSoundParams::M_AUTO) {
+    return param_.stop_mode_;
   }
 
-  if (m_sFilePath.find("loop") != std::string::npos) {
+  if (file_path_.find("loop") != std::string::npos) {
     return RageSoundParams::M_LOOP;
   } else {
     return RageSoundParams::M_STOP;
   }
 }
 
-void RageSound::SetStopModeFromString(const std::string& sStopMode) {
-  if (sStopMode.find("stop") != std::string::npos) {
-    m_Param.StopMode = RageSoundParams::M_STOP;
-  } else if (sStopMode.find("loop") != std::string::npos) {
-    m_Param.StopMode = RageSoundParams::M_LOOP;
-  } else if (sStopMode.find("continue") != std::string::npos) {
-    m_Param.StopMode = RageSoundParams::M_CONTINUE;
-  } else if (sStopMode.find("auto") != std::string::npos) {
-    m_Param.StopMode = RageSoundParams::M_AUTO;
+void RageSound::SetStopModeFromString(const std::string& stop_mode) {
+  if (stop_mode.find("stop") != std::string::npos) {
+    param_.stop_mode_ = RageSoundParams::M_STOP;
+  } else if (stop_mode.find("loop") != std::string::npos) {
+    param_.stop_mode_ = RageSoundParams::M_LOOP;
+  } else if (stop_mode.find("continue") != std::string::npos) {
+    param_.stop_mode_ = RageSoundParams::M_CONTINUE;
+  } else if (stop_mode.find("auto") != std::string::npos) {
+    param_.stop_mode_ = RageSoundParams::M_AUTO;
   } else {
     LOG->Warn(
-        "Invalid stop mode \"%s\" for sound \"%s\"", sStopMode.c_str(),
-        m_sFilePath.c_str());
+        "Invalid stop mode \"%s\" for sound \"%s\"", stop_mode.c_str(),
+        file_path_.c_str());
   }
 }
 
@@ -646,21 +628,21 @@ class LunaRageSound : public Luna<RageSound> {
   }
   static int pitch(T* p, lua_State* L) {
     RageSoundParams params(p->GetParams());
-    params.m_fPitch = FArg(1);
+    params.pitch_ = FArg(1);
     p->SetParams(params);
     COMMON_RETURN_SELF;
   }
 
   static int speed(T* p, lua_State* L) {
     RageSoundParams params(p->GetParams());
-    params.m_fSpeed = FArg(1);
+    params.speed_ = FArg(1);
     p->SetParams(params);
     COMMON_RETURN_SELF;
   }
 
   static int volume(T* p, lua_State* L) {
     RageSoundParams params(p->GetParams());
-    params.m_Volume = FArg(1);
+    params.volume_ = FArg(1);
     p->SetParams(params);
     COMMON_RETURN_SELF;
   }
@@ -676,19 +658,19 @@ class LunaRageSound : public Luna<RageSound> {
 
     std::string val = SArg(1);
     if (val == "StartSecond") {
-      params.m_StartSecond = FArg(2);
+      params.start_second_ = FArg(2);
     } else if (val == "LengthSeconds") {
-      params.m_LengthSeconds = FArg(2);
+      params.length_seconds_ = FArg(2);
     } else if (val == "FadeInSeconds") {
-      params.m_fFadeInSeconds = FArg(2);
+      params.fade_in_seconds_ = FArg(2);
     } else if (val == "FadeSeconds") {
-      params.m_fFadeOutSeconds = FArg(2);
+      params.fade_out_seconds_ = FArg(2);
     } else if (val == "Pitch") {
-      params.m_fPitch = FArg(2);
+      params.pitch_ = FArg(2);
     } else if (val == "Speed") {
-      params.m_fSpeed = FArg(2);
+      params.speed_ = FArg(2);
     } else if (val == "Volume") {
-      params.m_Volume = FArg(2);
+      params.volume_ = FArg(2);
     }
 
     p->SetParams(params);

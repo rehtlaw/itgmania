@@ -7,22 +7,22 @@
 
 class ThreadImpl_Pthreads : public ThreadImpl {
  public:
-  pthread_t thread;
-  mutable char name[16];
+  pthread_t thread_;
+  mutable char name_[16];
 
   /* Linux:
    * Keep a list of child PIDs, so we can send them SIGKILL. This has
    * an added bonus: if this is corrupted, we'll just send signals and
    * they'll fail; we won't blow up (unless we're root). */
-  uint64_t threadHandle;
+  uint64_t thread_handle_;
 
   // These are only used during initialization.
-  int (*m_pFunc)(void* pData);
-  void* m_pData;
-  uint64_t* m_piThreadID;
-  SemaImpl* m_StartFinishedSem;
+  int (*func_)(void* pData);
+  void* data_;
+  uint64_t* thread_id_;
+  SemaImpl* start_finished_sem_;
 
-  void Halt(bool Kill);
+  void Halt(bool kill);
   void Resume();
   uint64_t GetThreadId() const;
   int Wait();
@@ -32,7 +32,7 @@ class MutexImpl_Pthreads : public MutexImpl {
   friend class EventImpl_Pthreads;
 
  public:
-  MutexImpl_Pthreads(RageMutex* parent);
+  MutexImpl_Pthreads();
   ~MutexImpl_Pthreads();
 
   bool Lock();
@@ -40,55 +40,36 @@ class MutexImpl_Pthreads : public MutexImpl {
   void Unlock();
 
  protected:
-  pthread_mutex_t mutex;
+  pthread_mutex_t mutex_;
 };
 
 class EventImpl_Pthreads : public EventImpl {
  public:
-  EventImpl_Pthreads(MutexImpl_Pthreads* pParent);
+  EventImpl_Pthreads(MutexImpl_Pthreads* parent);
   ~EventImpl_Pthreads();
 
-  bool Wait(RageTimer* pTimeout);
+  bool Wait(RageTimer* timeout);
   void Signal();
   void Broadcast();
   bool WaitTimeoutSupported() const;
 
  private:
-  MutexImpl_Pthreads* m_pParent;
-  pthread_cond_t m_Cond;
+  MutexImpl_Pthreads* parent_;
+  pthread_cond_t cond_;
 };
 
-#if 0
-class SemaImpl_Pthreads: public SemaImpl
-{
-public:
-	SemaImpl_Pthreads( int iInitialValue );
-	~SemaImpl_Pthreads();
-	int GetValue() const;
-	void Post();
-	bool Wait();
-	bool TryWait();
-
-private:
-	sem_t sem;
-};
-#else
 class SemaImpl_Pthreads : public SemaImpl {
  public:
-  SemaImpl_Pthreads(int iInitialValue);
+  SemaImpl_Pthreads(int initial_value);
   ~SemaImpl_Pthreads();
-  int GetValue() const { return m_iValue; }
   void Post();
   bool Wait();
-  bool TryWait();
 
  private:
-  pthread_cond_t m_Cond;
-  pthread_mutex_t m_Mutex;
-  unsigned m_iValue;
+  pthread_cond_t cond_;
+  pthread_mutex_t mutex_;
+  unsigned value_;
 };
-
-#endif
 
 #endif
 

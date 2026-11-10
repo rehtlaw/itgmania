@@ -18,12 +18,12 @@ class ScreenOptionsManageCourses : public ScreenOptions {
  public:
   void Init();
   virtual void BeginScreen();
-  virtual void HandleScreenMessage(const ScreenMessage SM);
+  virtual void HandleScreenMessage(const ScreenMessage sm);
   virtual bool MenuSelect(const InputEventPlus& input);
 
  protected:
-  virtual void ImportOptions(int iRow, const std::vector<PlayerNumber>& vpns);
-  virtual void ExportOptions(int iRow, const std::vector<PlayerNumber>& vpns);
+  virtual void ImportOptions(int row, const std::vector<PlayerNumber>& vpns);
+  virtual void ExportOptions(int row, const std::vector<PlayerNumber>& vpns);
 
   virtual void AfterChangeRow(PlayerNumber pn);
   virtual void ProcessMenuStart(const InputEventPlus& input);
@@ -31,8 +31,8 @@ class ScreenOptionsManageCourses : public ScreenOptions {
  private:
   Course* GetCourseWithFocus() const;
 
-  RageSound m_soundDifficultyChanged;
-  std::vector<Course*> m_vpCourses;
+  RageSound sound_difficulty_changed_;
+  std::vector<Course*> courses_;
   ThemeMetric<EditMode> EDIT_MODE;
   ThemeMetric<std::string> CREATE_NEW_SCREEN;
 };

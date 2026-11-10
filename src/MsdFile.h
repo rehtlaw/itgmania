@@ -16,24 +16,22 @@ class MsdFile {
    * Note that &#35;param:param:param:param; is one whole value. */
   struct value_t {
     /** @brief The list of parameters. */
-    std::vector<std::string> params;
+    std::vector<std::string> params_;
     /** @brief Set up the parameters with default values. */
-    value_t() : params() {}
+    value_t() : params_() {}
 
     /**
      * @brief Access the proper parameter.
      * @param i the index.
      * @return the proper parameter.
      */
-    std::string operator[](unsigned i) const {
-      if (i >= params.size()) {
-        return std::string();
-      }
-      return params[i];
+    const std::string& operator[](unsigned i) const {
+      static const std::string empty;
+      return i < params_.size() ? params_[i] : empty;
     }
   };
 
-  MsdFile() : values(), error("") {}
+  MsdFile() : values_(), error_("") {}
 
   /** @brief Remove the MSDFile. */
   virtual ~MsdFile() {}
@@ -44,24 +42,24 @@ class MsdFile {
    * @param bUnescape a flag to see if we need to unescape values.
    * @return its success or failure.
    */
-  bool ReadFile(std::string sFilePath, bool bUnescape);
+  bool ReadFile(std::string file_path, bool unescape);
   /**
    * @brief Attempt to read an MSD file.
    * @param sString the path to the file.
    * @param bUnescape a flag to see if we need to unescape values.
    * @return its success or failure.
    */
-  void ReadFromString(const std::string& sString, bool bUnescape);
+  void ReadFromString(const std::string& string, bool unescape);
 
   /**
    * @brief Should an error take place, have an easy place to get it.
    * @return the current error. */
-  std::string GetError() const { return error; }
+  std::string GetError() const { return error_; }
 
   /**
    * @brief Retrieve the number of values for each tag.
    * @return the nmber of values. */
-  unsigned GetNumValues() const { return values.size(); }
+  unsigned GetNumValues() const { return values_.size(); }
   /**
    * @brief Get the number of parameters for the current index.
    * @param val the current value index.
@@ -71,7 +69,7 @@ class MsdFile {
     if (val >= GetNumValues()) {
       return 0;
     }
-    return values[val].params.size();
+    return values_[val].params_.size();
   }
   /**
    * @brief Get the specified value.
@@ -80,7 +78,7 @@ class MsdFile {
    */
   const value_t& GetValue(unsigned val) const {
     ASSERT(val < GetNumValues());
-    return values[val];
+    return values_[val];
   }
   /**
    * @brief Retrieve the specified parameter.
@@ -97,22 +95,21 @@ class MsdFile {
    * @param len the length of the buffer.
    * @param bUnescape a flag to see if we need to unescape values.
    */
-  void ReadBuf(const char* buf, int len, bool bUnescape);
+  void ReadBuf(const char* buf, int len, bool unescape);
   /**
    * @brief Add a new parameter.
-   * @param buf the new parameter.
-   * @param len the length of the new parameter.
+   * @param s the new parameter.
    */
-  void AddParam(const char* buf, int len);
+  void AddParam(const std::string& s);
   /**
    * @brief Add a new value.
    */
   void AddValue();
 
   /** @brief The list of values. */
-  std::vector<value_t> values;
+  std::vector<value_t> values_;
   /** @brief The error string. */
-  std::string error;
+  std::string error_;
 };
 
 #endif

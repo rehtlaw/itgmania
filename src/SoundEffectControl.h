@@ -13,16 +13,16 @@ class SoundEffectControl {
  public:
   SoundEffectControl();
   void Load(
-      const std::string& sType, PlayerState* pPlayerState,
-      const NoteData* pNoteData);
+      const std::string& type, PlayerState* player_state,
+      const NoteData* note_data);
 
-  void SetSoundReader(RageSoundReader* pPlayer);
+  void SetSoundReader(RageSoundReader* player);
   void ReleaseSound() { SetSoundReader(nullptr); }
 
-  void Update(float fDeltaTime);
+  void Update(float delta_time);
 
  private:
-  void HoldsBeingHeld(int iRow, int& iHoldsHeld, int& iHoldsLetGo) const;
+  void HoldsBeingHeld(int row, int& holds_held, int& holds_let_go) const;
 
   ThemeMetric<std::string> SOUND_PROPERTY;
   ThemeMetric<bool> LOCK_TO_HOLD;
@@ -30,15 +30,15 @@ class SoundEffectControl {
   ThemeMetric<float> PROPERTY_CENTER;
   ThemeMetric<float> PROPERTY_MAX;
 
-  PlayerState* m_pPlayerState;
+  PlayerState* player_state_;
 
-  bool m_bLocked;
+  bool locked_;
 
-  float m_fSample;
-  float m_fLastLevel;
+  float sample_;
+  float last_level_;
 
-  const NoteData* m_pNoteData;
-  RageSoundReader* m_pSoundReader;
+  const NoteData* note_data_;
+  RageSoundReader* sound_reader_;
 };
 
 #endif

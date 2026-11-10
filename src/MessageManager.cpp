@@ -97,51 +97,42 @@ typedef std::set<IMessageSubscriber*> SubscribersSet;
 static std::map<std::string, SubscribersSet> g_MessageToSubscribers;
 
 Message::Message(const std::string& s) {
-  m_sName = s;
-  m_pParams = new LuaTable;
-  m_bBroadcast = false;
+  name_ = s;
+  params_ = new LuaTable;
+  broadcast_ = false;
 }
 
 Message::Message(const MessageID id) {
-  m_sName = MessageIDToString(id);
-  m_pParams = new LuaTable;
-  m_bBroadcast = false;
+  name_ = MessageIDToString(id);
+  params_ = new LuaTable;
+  broadcast_ = false;
 }
 
 Message::Message(const std::string& s, const LuaReference& params) {
-  m_sName = s;
-  m_bBroadcast = false;
+  name_ = s;
+  broadcast_ = false;
   Lua* L = LUA->Get();
-  m_pParams = new LuaTable;  // XXX: creates an extra table
+  params_ = new LuaTable;  // XXX: creates an extra table
   params.PushSelf(L);
-  m_pParams->SetFromStack(L);
+  params_->SetFromStack(L);
   LUA->Release(L);
   //	m_pParams = new LuaTable( params );
 }
 
-Message::~Message() { delete m_pParams; }
+Message::~Message() { delete params_; }
 
-void Message::PushParamTable(lua_State* L) { m_pParams->PushSelf(L); }
+const LuaReference& Message::GetParamTable() const { return *params_; }
 
-void Message::SetParamTable(const LuaReference& params) {
-  Lua* L = LUA->Get();
-  params.PushSelf(L);
-  m_pParams->SetFromStack(L);
-  LUA->Release(L);
+void Message::GetParamFromStack(lua_State* L, const std::string& name) const {
+  params_->Get(L, name);
 }
 
-const LuaReference& Message::GetParamTable() const { return *m_pParams; }
-
-void Message::GetParamFromStack(lua_State* L, const std::string& sName) const {
-  m_pParams->Get(L, sName);
-}
-
-void Message::SetParamFromStack(lua_State* L, const std::string& sName) {
-  m_pParams->Set(L, sName);
+void Message::SetParamFromStack(lua_State* L, const std::string& name) {
+  params_->Set(L, name);
 }
 
 MessageManager::MessageManager() {
-  m_Logging = false;
+  logging_ = false;
   // Register with Lua.
   {
     Lua* L = LUA->Get();
@@ -158,39 +149,35 @@ MessageManager::~MessageManager() {
 }
 
 void MessageManager::Subscribe(
-    IMessageSubscriber* pSubscriber, const std::string& sMessage) {
+    IMessageSubscriber* subscriber, const std::string& message) {
   LockMut(g_Mutex);
 
-  SubscribersSet& subs = g_MessageToSubscribers[sMessage];
+  SubscribersSet& subs = g_MessageToSubscribers[message];
 #ifdef DEBUG
-  SubscribersSet::iterator iter = subs.find(pSubscriber);
+  SubscribersSet::iterator iter = subs.find(subscriber);
   ASSERT_M(
       iter == subs.end(),
-      ssprintf("already subscribed to '%s'", sMessage.c_str()));
+      ssprintf("already subscribed to '%s'", message.c_str()));
 #endif
-  subs.insert(pSubscriber);
+  subs.insert(subscriber);
 }
 
-void MessageManager::Subscribe(IMessageSubscriber* pSubscriber, MessageID m) {
-  Subscribe(pSubscriber, MessageIDToString(m));
+void MessageManager::Subscribe(IMessageSubscriber* subscriber, MessageID m) {
+  Subscribe(subscriber, MessageIDToString(m));
 }
 
 void MessageManager::Unsubscribe(
-    IMessageSubscriber* pSubscriber, const std::string& sMessage) {
+    IMessageSubscriber* subscriber, const std::string& message) {
   LockMut(g_Mutex);
 
-  SubscribersSet& subs = g_MessageToSubscribers[sMessage];
-  SubscribersSet::iterator iter = subs.find(pSubscriber);
+  SubscribersSet& subs = g_MessageToSubscribers[message];
+  SubscribersSet::iterator iter = subs.find(subscriber);
   ASSERT(iter != subs.end());
   subs.erase(iter);
 }
 
-void MessageManager::Unsubscribe(IMessageSubscriber* pSubscriber, MessageID m) {
-  Unsubscribe(pSubscriber, MessageIDToString(m));
-}
-
 void MessageManager::Broadcast(Message& msg) const {
-  if (m_Logging) {
+  if (logging_) {
     LOG->Trace("MESSAGEMAN:Broadcast: %s", msg.GetName().c_str());
   }
   msg.SetBroadcast(true);
@@ -208,9 +195,9 @@ void MessageManager::Broadcast(Message& msg) const {
   }
 }
 
-void MessageManager::Broadcast(const std::string& sMessage) const {
-  ASSERT(!sMessage.empty());
-  Message msg(sMessage);
+void MessageManager::Broadcast(const std::string& message) const {
+  ASSERT(!message.empty());
+  Message msg(message);
   Broadcast(msg);
 }
 
@@ -219,49 +206,33 @@ void MessageManager::Broadcast(MessageID m) const {
 }
 
 bool MessageManager::IsSubscribedToMessage(
-    IMessageSubscriber* pSubscriber, const std::string& sMessage) const {
-  SubscribersSet& subs = g_MessageToSubscribers[sMessage];
-  return subs.find(pSubscriber) != subs.end();
+    IMessageSubscriber* subscriber, const std::string& message) const {
+  SubscribersSet& subs = g_MessageToSubscribers[message];
+  return subs.find(subscriber) != subs.end();
 }
-
-void IMessageSubscriber::ClearMessages(const std::string sMessage) {}
 
 MessageSubscriber::MessageSubscriber(const MessageSubscriber& cpy)
     : IMessageSubscriber(cpy) {
-  for (const std::string& msg : cpy.m_vsSubscribedTo) {
+  for (const std::string& msg : cpy.subscribed_to_) {
     this->SubscribeToMessage(msg);
   }
 }
 
-MessageSubscriber& MessageSubscriber::operator=(const MessageSubscriber& cpy) {
-  if (&cpy == this) {
-    return *this;
-  }
-
-  UnsubscribeAll();
-
-  for (const std::string& msg : cpy.m_vsSubscribedTo) {
-    this->SubscribeToMessage(msg);
-  }
-
-  return *this;
-}
-
-void MessageSubscriber::SubscribeToMessage(const std::string& sMessageName) {
-  MESSAGEMAN->Subscribe(this, sMessageName);
-  m_vsSubscribedTo.push_back(sMessageName);
+void MessageSubscriber::SubscribeToMessage(const std::string& message_name) {
+  MESSAGEMAN->Subscribe(this, message_name);
+  subscribed_to_.push_back(message_name);
 }
 
 void MessageSubscriber::SubscribeToMessage(MessageID message) {
   MESSAGEMAN->Subscribe(this, message);
-  m_vsSubscribedTo.push_back(MessageIDToString(message));
+  subscribed_to_.push_back(MessageIDToString(message));
 }
 
 void MessageSubscriber::UnsubscribeAll() {
-  for (const std::string& s : m_vsSubscribedTo) {
+  for (const std::string& s : subscribed_to_) {
     MESSAGEMAN->Unsubscribe(this, s);
   }
-  m_vsSubscribedTo.clear();
+  subscribed_to_.clear();
 }
 
 // lua start
@@ -275,11 +246,11 @@ class LunaMessageManager : public Luna<MessageManager> {
       luaL_typerror(L, 2, "table or nil");
     }
 
-    LuaReference ParamTable;
+    LuaReference param_table;
     lua_pushvalue(L, 2);
-    ParamTable.SetFromStack(L);
+    param_table.SetFromStack(L);
 
-    Message msg(SArg(1), ParamTable);
+    Message msg(SArg(1), param_table);
     p->Broadcast(msg);
     COMMON_RETURN_SELF;
   }

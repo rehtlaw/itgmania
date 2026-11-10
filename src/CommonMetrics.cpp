@@ -41,8 +41,8 @@ ThemeMetric<int> CommonMetrics::PERCENT_SCORE_DECIMAL_PLACES(
 ThemeMetric<std::string> CommonMetrics::IMAGES_TO_CACHE("Common", "ImageCache");
 
 ThemeMetricDifficultiesToShow::ThemeMetricDifficultiesToShow(
-    const std::string& sGroup, const std::string& sName)
-    : ThemeMetric<std::string>(sGroup, sName) {
+    const std::string& group, const std::string& name)
+    : ThemeMetric<std::string>(group, name) {
   // re-read because ThemeMetric::ThemeMetric calls ThemeMetric::Read, not the
   // derived one
   if (IsLoaded()) {
@@ -54,7 +54,7 @@ void ThemeMetricDifficultiesToShow::Read() {
 
   ThemeMetric<std::string>::Read();
 
-  m_v.clear();
+  v_.clear();
 
   std::vector<std::string> v;
   split(ThemeMetric<std::string>::GetValue(), ",", v);
@@ -70,17 +70,17 @@ void ThemeMetricDifficultiesToShow::Read() {
       LuaHelpers::ReportScriptErrorFmt(
           "Unknown difficulty \"%s\" in CourseDifficultiesToShow.", i.c_str());
     } else {
-      m_v.push_back(d);
+      v_.push_back(d);
     }
   }
 }
 const std::vector<Difficulty>& ThemeMetricDifficultiesToShow::GetValue() const {
-  return m_v;
+  return v_;
 }
 
 ThemeMetricCourseDifficultiesToShow::ThemeMetricCourseDifficultiesToShow(
-    const std::string& sGroup, const std::string& sName)
-    : ThemeMetric<std::string>(sGroup, sName) {
+    const std::string& group, const std::string& name)
+    : ThemeMetric<std::string>(group, name) {
   // re-read because ThemeMetric::ThemeMetric calls ThemeMetric::Read, not the
   // derived one
   if (IsLoaded()) {
@@ -92,7 +92,7 @@ void ThemeMetricCourseDifficultiesToShow::Read() {
 
   ThemeMetric<std::string>::Read();
 
-  m_v.clear();
+  v_.clear();
 
   std::vector<std::string> v;
   split(ThemeMetric<std::string>::GetValue(), ",", v);
@@ -109,19 +109,19 @@ void ThemeMetricCourseDifficultiesToShow::Read() {
           "Unknown CourseDifficulty \"%s\" in CourseDifficultiesToShow.",
           i.c_str());
     } else {
-      m_v.push_back(d);
+      v_.push_back(d);
     }
   }
 }
 const std::vector<CourseDifficulty>&
 ThemeMetricCourseDifficultiesToShow::GetValue() const {
-  return m_v;
+  return v_;
 }
 
 static void RemoveStepsTypes(
-    std::vector<StepsType>& inout, std::string sStepsTypesToRemove) {
+    std::vector<StepsType>& inout, std::string steps_types_to_remove) {
   std::vector<std::string> v;
-  split(sStepsTypesToRemove, ",", v);
+  split(steps_types_to_remove, ",", v);
   if (v.size() == 0) {
     return;  // Nothing to do!
   }
@@ -132,7 +132,7 @@ static void RemoveStepsTypes(
     if (st == StepsType_Invalid) {
       LuaHelpers::ReportScriptErrorFmt(
           "Invalid StepsType value '%s' in '%s'", i.c_str(),
-          sStepsTypesToRemove.c_str());
+          steps_types_to_remove.c_str());
       continue;
     }
 
@@ -144,8 +144,8 @@ static void RemoveStepsTypes(
   }
 }
 ThemeMetricStepsTypesToShow::ThemeMetricStepsTypesToShow(
-    const std::string& sGroup, const std::string& sName)
-    : ThemeMetric<std::string>(sGroup, sName) {
+    const std::string& group, const std::string& name)
+    : ThemeMetric<std::string>(group, name) {
   // re-read because ThemeMetric::ThemeMetric calls ThemeMetric::Read, not the
   // derived one
   if (IsLoaded()) {
@@ -157,18 +157,18 @@ void ThemeMetricStepsTypesToShow::Read() {
 
   ThemeMetric<std::string>::Read();
 
-  m_v.clear();
-  GAMEMAN->GetStepsTypesForGame(GAMESTATE->m_pCurGame, m_v);
+  v_.clear();
+  GAMEMAN->GetStepsTypesForGame(GAMESTATE->cur_game_, v_);
 
-  RemoveStepsTypes(m_v, ThemeMetric<std::string>::GetValue());
+  RemoveStepsTypes(v_, ThemeMetric<std::string>::GetValue());
 }
 const std::vector<StepsType>& ThemeMetricStepsTypesToShow::GetValue() const {
-  return m_v;
+  return v_;
 }
 
 std::string CommonMetrics::LocalizeOptionItem(
-    const std::string& s, bool bOptional) {
-  if (bOptional && !THEME->HasString("OptionNames", s)) {
+    const std::string& s, bool optional) {
+  if (optional && !THEME->HasString("OptionNames", s)) {
     return s;
   }
   return THEME->GetString("OptionNames", s);

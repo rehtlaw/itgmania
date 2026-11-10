@@ -5,47 +5,24 @@
 #include <vector>
 
 #include "EnumHelper.h"
+#include "NoteAnnotation.h"
 #include "StepParityDatastructs.h"
-
+#include "TechCountsCategory.h"
 /** @brief Unknown radar values are given a default value. */
 #define TECHCOUNTS_VAL_UNKNOWN -1
-
-enum TechCountsCategory {
-  TechCountsCategory_Crossovers = 0,
-  TechCountsCategory_HalfCrossovers,
-  TechCountsCategory_FullCrossovers,
-  TechCountsCategory_Footswitches,
-  TechCountsCategory_UpFootswitches,
-  TechCountsCategory_DownFootswitches,
-  TechCountsCategory_Sideswitches,
-  TechCountsCategory_Jacks,
-  TechCountsCategory_Brackets,
-  TechCountsCategory_Doublesteps,
-  NUM_TechCountsCategory,
-  TechCountsCategory_Invalid
-};
-
-const std::string& TechCountsCategoryToString(TechCountsCategory cat);
-/**
- * @brief Turn the radar category into a proper localized string.
- * @param cat the radar category.
- * @return the localized string version of the radar category.
- */
-const std::string& TechCountsCategoryToLocalizedString(TechCountsCategory cat);
-LuaDeclareType(TechCountsCategory);
 
 struct lua_State;
 
 /** @brief Technical statistics */
 struct TechCounts {
  private:
-  float m_Values[NUM_TechCountsCategory];
+  float values_[NUM_TechCountsCategory];
 
  public:
-  float operator[](TechCountsCategory cat) const { return m_Values[cat]; }
-  float& operator[](TechCountsCategory cat) { return m_Values[cat]; }
-  float operator[](int cat) const { return m_Values[cat]; }
-  float& operator[](int cat) { return m_Values[cat]; }
+  float operator[](TechCountsCategory cat) const { return values_[cat]; }
+  float& operator[](TechCountsCategory cat) { return values_[cat]; }
+  float operator[](int cat) const { return values_[cat]; }
+  float& operator[](int cat) { return values_[cat]; }
   TechCounts();
   void MakeUnknown();
   void Zero();
@@ -66,18 +43,16 @@ struct TechCounts {
 
   bool operator!=(const TechCounts& other) const { return !operator==(other); }
 
-  std::string ToString(int iMaxValues = -1) const;  // default = all
-  void FromString(std::string sValues);
-
   void PushSelf(lua_State* L);
   static void CalculateTechCountsFromRows(
       const std::vector<StepParity::Row>& rows,
-      const StepParity::StageLayout* layout, TechCounts& out);
+      const StepParity::StageLayout* layout, TechCounts& out,
+      std::vector<NoteAnnotation>& annotations_out);
 
  private:
   static bool isFootswitch(
-      int c, const StepParity::Row& currentRow,
-      const StepParity::Row& previousRow, float elapsedTime);
+      int c, const StepParity::Row& current_row,
+      const StepParity::Row& previous_row, float elapsed_time);
 };
 
 #endif

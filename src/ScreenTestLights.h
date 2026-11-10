@@ -12,7 +12,7 @@ class ScreenTestLights : public ScreenWithMenuElements {
   virtual void BeginScreen();
   virtual void EndScreen();
 
-  virtual void Update(float fDelta);
+  virtual void Update(float delta);
   virtual bool Input(const InputEventPlus& input);
 
   virtual bool MenuLeft(const InputEventPlus& input);
@@ -21,9 +21,9 @@ class ScreenTestLights : public ScreenWithMenuElements {
   virtual bool MenuBack(const InputEventPlus& input);
 
  private:
-  BitmapText m_textInputs;
+  BitmapText text_inputs_;
 
-  RageTimer m_timerBackToAutoCycle;
+  RageTimer timer_back_to_auto_cycle_;
 };
 
 #endif

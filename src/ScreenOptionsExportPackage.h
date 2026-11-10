@@ -23,12 +23,12 @@ class ScreenOptionsExportPackage : public ScreenOptions {
   virtual void BeginScreen();
 
  protected:
-  virtual void ImportOptions(int iRow, const std::vector<PlayerNumber>& vpns);
-  virtual void ExportOptions(int iRow, const std::vector<PlayerNumber>& vpns);
+  virtual void ImportOptions(int row, const std::vector<PlayerNumber>& vpns);
+  virtual void ExportOptions(int row, const std::vector<PlayerNumber>& vpns);
 
   virtual void ProcessMenuStart(const InputEventPlus& input);
 
-  std::vector<std::string> m_vsPackageTypes;
+  std::vector<std::string> package_types_;
 };
 
 class ScreenOptionsExportPackageSubPage : public ScreenOptions {
@@ -37,12 +37,12 @@ class ScreenOptionsExportPackageSubPage : public ScreenOptions {
   virtual void BeginScreen();
 
  protected:
-  virtual void ImportOptions(int iRow, const std::vector<PlayerNumber>& vpns);
-  virtual void ExportOptions(int iRow, const std::vector<PlayerNumber>& vpns);
+  virtual void ImportOptions(int row, const std::vector<PlayerNumber>& vpns);
+  virtual void ExportOptions(int row, const std::vector<PlayerNumber>& vpns);
 
   virtual void ProcessMenuStart(const InputEventPlus& input);
 
-  std::vector<std::string> m_vsPossibleDirsToExport;
+  std::vector<std::string> possible_dirs_to_export_;
 };
 
 #endif

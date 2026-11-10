@@ -10,27 +10,11 @@
 #include "RageTextureManager.h"
 #include "global.h"
 
-RageTexturePreloader& RageTexturePreloader::operator=(
-    const RageTexturePreloader& rhs) {
-  if (&rhs == this) {
-    return *this;
-  }
-
-  UnloadAll();
-
-  for (unsigned i = 0; i < rhs.m_apTextures.size(); ++i) {
-    RageTexture* pTexture = TEXTUREMAN->CopyTexture(rhs.m_apTextures[i]);
-    m_apTextures.push_back(pTexture);
-  }
-
-  return *this;
-}
-
-void RageTexturePreloader::Load(const RageTextureID& ID) {
+void RageTexturePreloader::Load(const RageTextureID& id) {
   ASSERT(TEXTUREMAN != nullptr);
 
-  RageTexture* pTexture = TEXTUREMAN->LoadTexture(ID);
-  m_apTextures.push_back(pTexture);
+  RageTexture* texture = TEXTUREMAN->LoadTexture(id);
+  textures_.push_back(texture);
 }
 
 void RageTexturePreloader::UnloadAll() {
@@ -38,10 +22,10 @@ void RageTexturePreloader::UnloadAll() {
     return;
   }
 
-  for (unsigned i = 0; i < m_apTextures.size(); ++i) {
-    TEXTUREMAN->UnloadTexture(m_apTextures[i]);
+  for (unsigned i = 0; i < textures_.size(); ++i) {
+    TEXTUREMAN->UnloadTexture(textures_[i]);
   }
-  m_apTextures.clear();
+  textures_.clear();
 }
 
 RageTexturePreloader::~RageTexturePreloader() { UnloadAll(); }

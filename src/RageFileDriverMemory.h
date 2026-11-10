@@ -14,7 +14,7 @@
 struct RageFileObjMemFile;
 class RageFileObjMem : public RageFileObj {
  public:
-  RageFileObjMem(RageFileObjMemFile* pFile = nullptr);
+  RageFileObjMem(RageFileObjMemFile* file = nullptr);
   RageFileObjMem(const RageFileObjMem& cpy);
   ~RageFileObjMem();
 
@@ -26,11 +26,11 @@ class RageFileObjMem : public RageFileObj {
 
   /* Retrieve the contents of this file. */
   const std::string& GetString() const;
-  void PutString(const std::string& sBuf);
+  void PutString(const std::string& buf);
 
  private:
-  RageFileObjMemFile* m_pFile;
-  int m_iFilePos;
+  RageFileObjMemFile* file_;
+  int file_pos_;
 };
 
 class RageFileDriverMem : public RageFileDriver {
@@ -38,14 +38,14 @@ class RageFileDriverMem : public RageFileDriver {
   RageFileDriverMem();
   ~RageFileDriverMem();
 
-  RageFileBasic* Open(const std::string& sPath, int mode, int& err);
+  RageFileBasic* Open(const std::string& path, int mode, int& err);
   void FlushDirCache(const std::string& /* sPath */) {}
 
-  bool Remove(const std::string& sPath);
+  bool Remove(const std::string& path);
 
  private:
-  RageMutex m_Mutex;
-  std::vector<RageFileObjMemFile*> m_Files;
+  RageMutex mutex_;
+  std::vector<RageFileObjMemFile*> files_;
 };
 
 #endif

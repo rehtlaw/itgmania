@@ -15,29 +15,26 @@
 REGISTER_ACTOR_CLASS(ScoreDisplayAliveTime);
 
 ScoreDisplayAliveTime::ScoreDisplayAliveTime() {
-  m_PlayerNumber = PLAYER_INVALID;
-  m_MultiPlayer = MultiPlayer_Invalid;
+  player_number_ = PLAYER_INVALID;
 }
 
 ScoreDisplayAliveTime::~ScoreDisplayAliveTime() {}
 
-void ScoreDisplayAliveTime::LoadFromNode(const XNode* pNode) {
-  BitmapText::LoadFromNode(pNode);
+void ScoreDisplayAliveTime::LoadFromNode(const XNode* node) {
+  BitmapText::LoadFromNode(node);
 
   {
     Lua* L = LUA->Get();
-    bool b = pNode->PushAttrValue(L, "PlayerNumber");
-    LuaHelpers::Pop(L, m_PlayerNumber);
-    bool b2 = pNode->PushAttrValue(L, "MultiPlayer");
-    LuaHelpers::Pop(L, m_MultiPlayer);
-    ASSERT(b || b2);
+    bool b = node->PushAttrValue(L, "PlayerNumber");
+    LuaHelpers::Pop(L, player_number_);
+    ASSERT(b);
     LUA->Release(L);
   }
 }
 
-void ScoreDisplayAliveTime::Update(float fDelta) {
+void ScoreDisplayAliveTime::Update(float delta) {
   UpdateNumber();
-  BitmapText::Update(fDelta);
+  BitmapText::Update(delta);
 }
 
 void ScoreDisplayAliveTime::HandleMessage(const Message& msg) {
@@ -46,24 +43,18 @@ void ScoreDisplayAliveTime::HandleMessage(const Message& msg) {
 }
 
 void ScoreDisplayAliveTime::UpdateNumber() {
-  float fSecsIntoPlay = 0;
-  ASSERT(
-      m_PlayerNumber != PLAYER_INVALID || m_MultiPlayer != MultiPlayer_Invalid);
-  if (m_PlayerNumber != PLAYER_INVALID &&
-      GAMESTATE->IsPlayerEnabled(m_PlayerNumber)) {
-    fSecsIntoPlay =
+  float secs_into_play = 0;
+  ASSERT(player_number_ != PLAYER_INVALID);
+  if (player_number_ != PLAYER_INVALID &&
+      GAMESTATE->IsPlayerEnabled(player_number_)) {
+    secs_into_play =
         STATSMAN->GetAccumPlayedStageStats()
-            .m_player[m_PlayerNumber]
-            .m_fAliveSeconds +
-        STATSMAN->m_CurStageStats.m_player[m_PlayerNumber].m_fAliveSeconds;
-  }
-  if (m_MultiPlayer != MultiPlayer_Invalid &&
-      GAMESTATE->IsMultiPlayerEnabled(m_MultiPlayer)) {
-    fSecsIntoPlay = STATSMAN->GetAccumPlayedStageStats().m_fGameplaySeconds +
-                    STATSMAN->m_CurStageStats.m_fGameplaySeconds;
+            .player_[player_number_]
+            .alive_seconds_ +
+        STATSMAN->cur_stage_stats_.player_[player_number_].alive_seconds_;
   }
 
-  SetText(SecondsToMMSSMsMs(fSecsIntoPlay));
+  SetText(SecondsToMMSSMsMs(secs_into_play));
 }
 
 // lua start

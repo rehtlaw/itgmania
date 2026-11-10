@@ -16,8 +16,7 @@ class ArchHooks_Unix : public ArchHooks {
   void SetTime(tm newtime);
   int64_t GetSystemTimeInMicroseconds();
 
-  void MountInitialFilesystems(const std::string& sDirOfExecutable);
-  float GetDisplayAspectRatio() { return 4.0f / 3; }
+  void MountInitialFilesystems(const std::string& dir_of_executable);
 
   static clockid_t GetClock();
 

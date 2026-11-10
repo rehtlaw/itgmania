@@ -14,19 +14,6 @@
 
 struct lua_State;
 
-/* convenience functions to handle static casting */
-template <class T>
-inline T ToDerived(const TimingSegment* t, TimingSegmentType tst) {
-  ASSERT_M(
-      t && tst == t->GetType(),
-      ssprintf(
-          "type mismatch (expected %s, got %s)",
-          TimingSegmentTypeToString(tst).c_str(),
-          TimingSegmentTypeToString(t->GetType()).c_str()));
-
-  return static_cast<T>(t);
-}
-
 #define TimingSegmentToXWithName(Seg, SegName, SegType)   \
   inline const Seg* To##SegName(const TimingSegment* t) { \
     ASSERT(t->GetType() == SegType);                      \
@@ -64,7 +51,7 @@ class TimingData {
   /**
    * @brief Sets up initial timing data with a defined offset.
    * @param fOffset the offset from the 0th beat. */
-  TimingData(float fOffset = 0);
+  TimingData(float offset = 0);
   ~TimingData();
 
   void Copy(const TimingData& other);
@@ -77,74 +64,57 @@ class TimingData {
     return *this;
   }
 
-  // GetBeatArgs, GetBeatStarts, m_beat_start_lookup, m_time_start_lookup,
-  // PrepareLookup, and ReleaseLookup form a system for speeding up finding
-  // the current beat and bps from the time, or finding the time from the
-  // current beat.
-  // The lookup tables contain indices for the beat and time finding
-  // functions to start at so they don't have to walk through all the timing
-  // segments.
-  // PrepareLookup should be called before gameplay starts, so that the lookup
-  // tables are populated.  ReleaseLookup should be called after gameplay
-  // finishes so that memory isn't wasted.
-  // -Kyz
+  // Lookup tables for faster beat <-> time queries.
   struct GetBeatArgs {
-    float elapsed_time;
-    float beat;
-    float bps_out;
-    float warp_dest_out;
-    int warp_begin_out;
-    bool freeze_out;
-    bool delay_out;
+    float elapsed_time_;
+    float beat_;
+    float bps_out_;
+    float warp_dest_out_;
+    int warp_begin_out_;
+    bool freeze_out_;
+    bool delay_out_;
     GetBeatArgs()
-        : elapsed_time(0),
-          beat(0),
-          bps_out(0),
-          warp_dest_out(0),
-          warp_begin_out(-1),
-          freeze_out(false),
-          delay_out(false) {}
+        : elapsed_time_(0),
+          beat_(0),
+          bps_out_(0),
+          warp_dest_out_(0),
+          warp_begin_out_(-1),
+          freeze_out_(false),
+          delay_out_(false) {}
   };
   struct GetBeatStarts {
-    unsigned int bpm;
-    unsigned int warp;
-    unsigned int stop;
-    unsigned int delay;
-    int last_row;
-    float last_time;
-    float warp_destination;
-    bool is_warping;
+    unsigned int bpm_;
+    unsigned int warp_;
+    unsigned int stop_;
+    unsigned int delay_;
+    int last_row_;
+    float last_time_;
+    float warp_destination_;
+    bool is_warping_;
+    // Row of the most recently entered warp.
+    int warp_begin_row_;
     GetBeatStarts()
-        : bpm(0),
-          warp(0),
-          stop(0),
-          delay(0),
-          last_row(0),
-          last_time(0),
-          warp_destination(0),
-          is_warping(false) {}
+        : bpm_(0),
+          warp_(0),
+          stop_(0),
+          delay_(0),
+          last_row_(0),
+          last_time_(0),
+          warp_destination_(0),
+          is_warping_(false),
+          warp_begin_row_(-1) {}
   };
-  // map can't be used for the lookup table because its find or *_bound
-  // functions would return the wrong entry.
-  // In a std::map<int, int> with three entries, [-1]= 3, [6]= 1, [8]= 2,
-  // lower_bound(0) and upper_bound(0) both returned the entry at [6]= 1.
-  // So the lookup table is a vector of entries and FindEntryInLookup does a
-  // binary search.
-  // -Kyz
   struct lookup_item_t {
-    float first;
-    GetBeatStarts second;
-    lookup_item_t(float f, GetBeatStarts& s) : first(f), second(s) {}
+    float first_;
+    GetBeatStarts second_;
+    lookup_item_t(float f, GetBeatStarts& s) : first_(f), second_(s) {}
   };
   typedef std::vector<lookup_item_t> beat_start_lookup_t;
-  beat_start_lookup_t m_beat_start_lookup;
-  beat_start_lookup_t m_time_start_lookup;
+  mutable beat_start_lookup_t beat_start_lookup_;
+  mutable beat_start_lookup_t time_start_lookup_;
 
-  void PrepareLookup();
-  void ReleaseLookup();
-  void DumpOneTable(const beat_start_lookup_t& lookup, const std::string& name);
-  void DumpLookupTables();
-
+  void EnsureLookups() const;
+  void InvalidateLookups();
   int GetSegmentIndexAtRow(TimingSegmentType tst, int row) const;
   int GetSegmentIndexAtBeat(TimingSegmentType tst, float beat) const {
     return GetSegmentIndexAtRow(tst, BeatToNoteRow(beat));
@@ -179,7 +149,7 @@ class TimingData {
    * @param highest the highest allowed max BPM.
    */
   void GetActualBPM(
-      float& fMinBPMOut, float& fMaxBPMOut, float highest = FLT_MAX) const;
+      float& min_bpm_out, float& max_bpm_out, float highest = FLT_MAX) const;
 
   /**
    * @brief Retrieve the TimingSegment at the specified row.
@@ -188,8 +158,8 @@ class TimingData {
    * @return the segment in question.
    */
   const TimingSegment* GetSegmentAtRow(
-      int iNoteRow, TimingSegmentType tst) const;
-  TimingSegment* GetSegmentAtRow(int iNoteRow, TimingSegmentType tst);
+      int note_row, TimingSegmentType tst) const;
+  TimingSegment* GetSegmentAtRow(int note_row, TimingSegmentType tst);
 
   /**
    * @brief Retrieve the TimingSegment at the given beat.
@@ -198,11 +168,11 @@ class TimingData {
    * @return the segment in question.
    */
   const TimingSegment* GetSegmentAtBeat(
-      float fBeat, TimingSegmentType tst) const {
-    return GetSegmentAtRow(BeatToNoteRow(fBeat), tst);
+      float beat, TimingSegmentType tst) const {
+    return GetSegmentAtRow(BeatToNoteRow(beat), tst);
   }
-  TimingSegment* GetSegmentAtBeat(float fBeat, TimingSegmentType tst) {
-    return GetSegmentAtRow(BeatToNoteRow(fBeat), tst);
+  TimingSegment* GetSegmentAtBeat(float beat, TimingSegmentType tst) {
+    return GetSegmentAtRow(BeatToNoteRow(beat), tst);
   }
 
 #define DefineSegmentWithName(Seg, SegName, SegType)             \
@@ -246,195 +216,136 @@ class TimingData {
 #undef DefineSegment
 
   /* convenience aliases (Set functions are deprecated) */
-  float GetBPMAtRow(int iNoteRow) const {
-    return GetBPMSegmentAtRow(iNoteRow)->GetBPM();
+  float GetBPMAtRow(int note_row) const {
+    return GetBPMSegmentAtRow(note_row)->GetBPM();
   }
-  float GetBPMAtBeat(float fBeat) const {
-    return GetBPMAtRow(BeatToNoteRow(fBeat));
+  float GetBPMAtBeat(float beat) const {
+    return GetBPMAtRow(BeatToNoteRow(beat));
   }
-  void SetBPMAtRow(int iNoteRow, float fBPM) {
-    AddSegment(BPMSegment(iNoteRow, fBPM));
-  }
-  void SetBPMAtBeat(float fBeat, float fBPM) {
-    SetBPMAtRow(BeatToNoteRow(fBeat), fBPM);
+  void SetBPMAtRow(int note_row, float bpm) {
+    AddSegment(BPMSegment(note_row, bpm));
   }
 
-  float GetStopAtRow(int iNoteRow) const {
-    return GetStopSegmentAtRow(iNoteRow)->GetPause();
+  float GetStopAtRow(int note_row) const {
+    return GetStopSegmentAtRow(note_row)->GetPause();
   }
-  float GetStopAtBeat(float fBeat) const {
-    return GetStopAtRow(BeatToNoteRow(fBeat));
+  float GetStopAtBeat(float beat) const {
+    return GetStopAtRow(BeatToNoteRow(beat));
   }
-  void SetStopAtRow(int iNoteRow, float fSeconds) {
-    AddSegment(StopSegment(iNoteRow, fSeconds));
+  void SetStopAtRow(int note_row, float seconds) {
+    AddSegment(StopSegment(note_row, seconds));
   }
-  void SetStopAtBeat(float fBeat, float fSeconds) {
-    SetStopAtRow(BeatToNoteRow(fBeat), fSeconds);
-  }
-
-  float GetDelayAtRow(int iNoteRow) const {
-    return GetDelaySegmentAtRow(iNoteRow)->GetPause();
-  }
-  float GetDelayAtBeat(float fBeat) const {
-    return GetDelayAtRow(BeatToNoteRow(fBeat));
-  }
-  void SetDelayAtRow(int iNoteRow, float fSeconds) {
-    AddSegment(DelaySegment(iNoteRow, fSeconds));
-  }
-  void SetDelayAtBeat(float fBeat, float fSeconds) {
-    SetDelayAtRow(BeatToNoteRow(fBeat), fSeconds);
+  void SetStopAtBeat(float beat, float seconds) {
+    SetStopAtRow(BeatToNoteRow(beat), seconds);
   }
 
-  void SetTimeSignatureAtRow(int iNoteRow, int iNum, int iDen) {
-    AddSegment(TimeSignatureSegment(iNoteRow, iNum, iDen));
+  float GetDelayAtRow(int note_row) const {
+    return GetDelaySegmentAtRow(note_row)->GetPause();
+  }
+  float GetDelayAtBeat(float beat) const {
+    return GetDelayAtRow(BeatToNoteRow(beat));
+  }
+  void SetDelayAtRow(int note_row, float seconds) {
+    AddSegment(DelaySegment(note_row, seconds));
   }
 
-  void SetTimeSignatureAtBeat(float fBeat, int iNum, int iDen) {
-    SetTimeSignatureAtRow(BeatToNoteRow(fBeat), iNum, iDen);
+  float GetWarpAtRow(int note_row) const {
+    return GetWarpSegmentAtRow(note_row)->GetLength();
+  }
+  float GetWarpAtBeat(float beat) const {
+    return GetWarpAtRow(BeatToNoteRow(beat));
+  }
+  void SetWarpAtBeat(float beat, float length) {
+    AddSegment(WarpSegment(BeatToNoteRow(beat), length));
   }
 
-  float GetWarpAtRow(int iNoteRow) const {
-    return GetWarpSegmentAtRow(iNoteRow)->GetLength();
+  int GetTickcountAtRow(int note_row) const {
+    return GetTickcountSegmentAtRow(note_row)->GetTicks();
   }
-  float GetWarpAtBeat(float fBeat) const {
-    return GetWarpAtRow(BeatToNoteRow(fBeat));
-  }
-  /* Note: fLength is in beats, not rows */
-  void SetWarpAtRow(int iRow, float fLength) {
-    AddSegment(WarpSegment(iRow, fLength));
-  }
-  void SetWarpAtBeat(float fBeat, float fLength) {
-    AddSegment(WarpSegment(BeatToNoteRow(fBeat), fLength));
+  int GetTickcountAtBeat(float beat) const {
+    return GetTickcountAtRow(BeatToNoteRow(beat));
   }
 
-  int GetTickcountAtRow(int iNoteRow) const {
-    return GetTickcountSegmentAtRow(iNoteRow)->GetTicks();
+  int GetComboAtRow(int note_row) const {
+    return GetComboSegmentAtRow(note_row)->GetCombo();
   }
-  int GetTickcountAtBeat(float fBeat) const {
-    return GetTickcountAtRow(BeatToNoteRow(fBeat));
-  }
-  void SetTickcountAtRow(int iNoteRow, int iTicks) {
-    AddSegment(TickcountSegment(iNoteRow, iTicks));
-  }
-  void SetTickcountAtBeat(float fBeat, int iTicks) {
-    SetTickcountAtRow(BeatToNoteRow(fBeat), iTicks);
+  int GetMissComboAtRow(int note_row) const {
+    return GetComboSegmentAtRow(note_row)->GetMissCombo();
   }
 
-  int GetComboAtRow(int iNoteRow) const {
-    return GetComboSegmentAtRow(iNoteRow)->GetCombo();
+  const std::string& GetLabelAtRow(int note_row) const {
+    return GetLabelSegmentAtRow(note_row)->GetLabel();
   }
-  int GetComboAtBeat(float fBeat) const {
-    return GetComboAtRow(BeatToNoteRow(fBeat));
+  const std::string& GetLabelAtBeat(float beat) const {
+    return GetLabelAtRow(BeatToNoteRow(beat));
   }
-  int GetMissComboAtRow(int iNoteRow) const {
-    return GetComboSegmentAtRow(iNoteRow)->GetMissCombo();
-  }
-  int GetMissComboAtBeat(float fBeat) const {
-    return GetMissComboAtRow(BeatToNoteRow(fBeat));
+  bool DoesLabelExist(const std::string& label) const;
+
+  float GetSpeedPercentAtRow(int note_row) const {
+    return GetSpeedSegmentAtRow(note_row)->GetRatio();
   }
 
-  const std::string& GetLabelAtRow(int iNoteRow) const {
-    return GetLabelSegmentAtRow(iNoteRow)->GetLabel();
-  }
-  const std::string& GetLabelAtBeat(float fBeat) const {
-    return GetLabelAtRow(BeatToNoteRow(fBeat));
-  }
-  void SetLabelAtRow(int iNoteRow, const std::string& sLabel) {
-    AddSegment(LabelSegment(iNoteRow, sLabel));
-  }
-  void SetLabelAtBeat(float fBeat, const std::string sLabel) {
-    SetLabelAtRow(BeatToNoteRow(fBeat), sLabel);
-  }
-  bool DoesLabelExist(const std::string& sLabel) const;
-
-  float GetSpeedPercentAtRow(int iNoteRow) const {
-    return GetSpeedSegmentAtRow(iNoteRow)->GetRatio();
-  }
-  float GetSpeedPercentAtBeat(float fBeat) const {
-    return GetSpeedPercentAtRow(BeatToNoteRow(fBeat));
-  }
-
-  float GetSpeedWaitAtRow(int iNoteRow) const {
-    return GetSpeedSegmentAtRow(iNoteRow)->GetDelay();
-  }
-  float GetSpeedWaitAtBeat(float fBeat) const {
-    return GetSpeedWaitAtRow(BeatToNoteRow(fBeat));
+  float GetSpeedWaitAtRow(int note_row) const {
+    return GetSpeedSegmentAtRow(note_row)->GetDelay();
   }
 
   // XXX: is there any point to having specific unit types?
-  SpeedSegment::BaseUnit GetSpeedModeAtRow(int iNoteRow) const {
-    return GetSpeedSegmentAtRow(iNoteRow)->GetUnit();
-  }
-  SpeedSegment::BaseUnit GetSpeedModeAtBeat(float fBeat) {
-    return GetSpeedModeAtRow(BeatToNoteRow(fBeat));
+  SpeedSegment::BaseUnit GetSpeedModeAtRow(int note_row) const {
+    return GetSpeedSegmentAtRow(note_row)->GetUnit();
   }
 
   void SetSpeedAtRow(
-      int iNoteRow, float fPercent, float fWait, SpeedSegment::BaseUnit unit) {
-    AddSegment(SpeedSegment(iNoteRow, fPercent, fWait, unit));
+      int note_row, float percent, float wait, SpeedSegment::BaseUnit unit) {
+    AddSegment(SpeedSegment(note_row, percent, wait, unit));
   }
 
-  void SetSpeedAtBeat(
-      float fBeat, float fPercent, float fWait, SpeedSegment::BaseUnit unit) {
-    SetSpeedAtRow(BeatToNoteRow(fBeat), fPercent, fWait, unit);
+  void SetSpeedPercentAtRow(int note_row, float percent) {
+    const SpeedSegment* seg = GetSpeedSegmentAtRow(note_row);
+    SetSpeedAtRow(note_row, percent, seg->GetDelay(), seg->GetUnit());
   }
 
-  void SetSpeedPercentAtRow(int iNoteRow, float fPercent) {
-    const SpeedSegment* seg = GetSpeedSegmentAtRow(iNoteRow);
-    SetSpeedAtRow(iNoteRow, fPercent, seg->GetDelay(), seg->GetUnit());
+  void SetSpeedWaitAtRow(int note_row, float wait) {
+    const SpeedSegment* seg = GetSpeedSegmentAtRow(note_row);
+    SetSpeedAtRow(note_row, seg->GetRatio(), wait, seg->GetUnit());
   }
 
-  void SetSpeedWaitAtRow(int iNoteRow, float fWait) {
-    const SpeedSegment* seg = GetSpeedSegmentAtRow(iNoteRow);
-    SetSpeedAtRow(iNoteRow, seg->GetRatio(), fWait, seg->GetUnit());
+  void SetSpeedModeAtRow(int note_row, SpeedSegment::BaseUnit unit) {
+    const SpeedSegment* seg = GetSpeedSegmentAtRow(note_row);
+    SetSpeedAtRow(note_row, seg->GetRatio(), seg->GetDelay(), unit);
   }
 
-  void SetSpeedModeAtRow(int iNoteRow, SpeedSegment::BaseUnit unit) {
-    const SpeedSegment* seg = GetSpeedSegmentAtRow(iNoteRow);
-    SetSpeedAtRow(iNoteRow, seg->GetRatio(), seg->GetDelay(), unit);
+  void SetSpeedPercentAtBeat(float beat, float percent) {
+    SetSpeedPercentAtRow(BeatToNoteRow(beat), percent);
+  }
+  void SetSpeedWaitAtBeat(float beat, float wait) {
+    SetSpeedWaitAtRow(BeatToNoteRow(beat), wait);
+  }
+  void SetSpeedModeAtBeat(float beat, SpeedSegment::BaseUnit unit) {
+    SetSpeedModeAtRow(BeatToNoteRow(beat), unit);
   }
 
-  void SetSpeedPercentAtBeat(float fBeat, float fPercent) {
-    SetSpeedPercentAtRow(BeatToNoteRow(fBeat), fPercent);
-  }
-  void SetSpeedWaitAtBeat(float fBeat, float fWait) {
-    SetSpeedWaitAtRow(BeatToNoteRow(fBeat), fWait);
-  }
-  void SetSpeedModeAtBeat(float fBeat, SpeedSegment::BaseUnit unit) {
-    SetSpeedModeAtRow(BeatToNoteRow(fBeat), unit);
+  float GetDisplayedSpeedPercent(float beat, float music_seconds) const;
+
+  float GetScrollAtRow(int note_row) const {
+    return GetScrollSegmentAtRow(note_row)->GetRatio();
   }
 
-  float GetDisplayedSpeedPercent(float fBeat, float fMusicSeconds) const;
-
-  float GetScrollAtRow(int iNoteRow) const {
-    return GetScrollSegmentAtRow(iNoteRow)->GetRatio();
+  void SetScrollAtRow(int note_row, float percent) {
+    AddSegment(ScrollSegment(note_row, percent));
   }
-  float GetScrollAtBeat(float fBeat) {
-    return GetScrollAtRow(BeatToNoteRow(fBeat));
+  void SetScrollAtBeat(float beat, float percent) {
+    SetScrollAtRow(BeatToNoteRow(beat), percent);
   }
 
-  void SetScrollAtRow(int iNoteRow, float fPercent) {
-    AddSegment(ScrollSegment(iNoteRow, fPercent));
+  float GetFakeAtRow(int row) const {
+    return GetFakeSegmentAtRow(row)->GetLength();
   }
-  void SetScrollAtBeat(float fBeat, float fPercent) {
-    SetScrollAtRow(BeatToNoteRow(fBeat), fPercent);
-  }
-
-  float GetFakeAtRow(int iRow) const {
-    return GetFakeSegmentAtRow(iRow)->GetLength();
-  }
-  float GetFakeAtBeat(float fBeat) const {
-    return GetFakeAtRow(BeatToNoteRow(fBeat));
+  float GetFakeAtBeat(float beat) const {
+    return GetFakeAtRow(BeatToNoteRow(beat));
   }
 
-  bool IsWarpAtRow(int iRow) const;
-  bool IsWarpAtBeat(float fBeat) const {
-    return IsWarpAtRow(BeatToNoteRow(fBeat));
-  }
-  bool IsFakeAtRow(int iRow) const;
-  bool IsFakeAtBeat(float fBeat) const {
-    return IsFakeAtRow(BeatToNoteRow(fBeat));
-  }
+  bool IsWarpAtRow(int row) const;
+  bool IsFakeAtRow(int row) const;
 
   /**
    * @brief Determine if this notes on this row can be judged.
@@ -443,11 +354,6 @@ class TimingData {
   bool IsJudgableAtRow(int row) const {
     return !IsWarpAtRow(row) && !IsFakeAtRow(row);
   }
-  bool IsJudgableAtBeat(float beat) const {
-    return IsJudgableAtRow(BeatToNoteRow(beat));
-  }
-
-  void MultiplyBPMInBeatRange(int iStartIndex, int iEndIndex, float fFactor);
 
   /**
    * @brief Get measure and beat at a note row.
@@ -460,35 +366,32 @@ class TimingData {
    *                       the last full beat to iNoteRow
    */
   void NoteRowToMeasureAndBeat(
-      int iNoteRow, int& iMeasureIndexOut, int& iBeatIndexOut,
-      int& iRowsRemainder) const;
+      int note_row, int& measure_index_out, int& beat_index_out,
+      int& rows_remainder) const;
 
-  void GetBeatInternal(
-      GetBeatStarts& start, GetBeatArgs& args, unsigned int max_segment) const;
-  float GetElapsedTimeInternal(
-      GetBeatStarts& start, float beat, unsigned int max_segment) const;
+  void GetBeatInternal(GetBeatStarts& start, GetBeatArgs& args) const;
+  float GetElapsedTimeInternal(GetBeatStarts& start, float beat) const;
   void GetBeatAndBPSFromElapsedTime(GetBeatArgs& args) const;
   float GetBeatFromElapsedTime(float elapsed_time)
       const  // shortcut for places that care only about the beat
   {
     GetBeatArgs args;
-    args.elapsed_time = elapsed_time;
+    args.elapsed_time_ = elapsed_time;
     GetBeatAndBPSFromElapsedTime(args);
-    return args.beat;
+    return args.beat_;
   }
-  float GetElapsedTimeFromBeat(float fBeat) const;
+  float GetElapsedTimeFromBeat(float beat) const;
 
   void GetBeatAndBPSFromElapsedTimeNoOffset(GetBeatArgs& args) const;
   float GetBeatFromElapsedTimeNoOffset(float elapsed_time)
       const  // shortcut for places that care only about the beat
   {
     GetBeatArgs args;
-    args.elapsed_time = elapsed_time;
+    args.elapsed_time_ = elapsed_time;
     GetBeatAndBPSFromElapsedTimeNoOffset(args);
-    return args.beat;
+    return args.beat_;
   }
-  float GetElapsedTimeFromBeatNoOffset(float fBeat) const;
-  float GetDisplayedBeat(float fBeat) const;
+  float GetElapsedTimeFromBeatNoOffset(float beat) const;
 
   bool HasBpmChanges() const {
     return GetTimingSegments(SEGMENT_BPM).size() > 1;
@@ -508,8 +411,8 @@ class TimingData {
    */
   bool operator==(const TimingData& other) const {
     FOREACH_ENUM(TimingSegmentType, tst) {
-      const std::vector<TimingSegment*>& us = m_avpTimingSegments[tst];
-      const std::vector<TimingSegment*>& them = other.m_avpTimingSegments[tst];
+      const std::vector<TimingSegment*>& us = timing_segments_[tst];
+      const std::vector<TimingSegment*>& them = other.timing_segments_[tst];
 
       // optimization: check vector sizes before contents
       if (us.size() != them.size()) {
@@ -529,9 +432,9 @@ class TimingData {
       }
     }
 
-    return this->m_fBeat0OffsetInSeconds == other.m_fBeat0OffsetInSeconds &&
-           this->m_fBeat0GroupOffsetInSeconds ==
-               other.m_fBeat0GroupOffsetInSeconds;
+    return this->beat0_offset_in_seconds_ == other.beat0_offset_in_seconds_ &&
+           this->beat0_group_offset_in_seconds_ ==
+               other.beat0_group_offset_in_seconds_;
   }
 
   /**
@@ -542,19 +445,17 @@ class TimingData {
   bool operator!=(const TimingData& other) const { return !operator==(other); }
 
   void ScaleRegion(
-      float fScale = 1, int iStartRow = 0, int iEndRow = MAX_NOTE_ROW,
-      bool bAdjustBPM = false);
-  void InsertRows(int iStartRow, int iRowsToAdd);
-  void DeleteRows(int iStartRow, int iRowsToDelete);
-
-  void SortSegments(TimingSegmentType tst);
+      float scale = 1, int start_row = 0, int end_row = MAX_NOTE_ROW,
+      bool adjust_bpm = false);
+  void InsertRows(int start_row, int rows_to_add);
+  void DeleteRows(int start_row, int rows_to_delete);
 
   const std::vector<TimingSegment*>& GetTimingSegments(
       TimingSegmentType tst) const {
     return const_cast<TimingData*>(this)->GetTimingSegments(tst);
   }
   std::vector<TimingSegment*>& GetTimingSegments(TimingSegmentType tst) {
-    return m_avpTimingSegments[tst];
+    return timing_segments_[tst];
   }
 
   /**
@@ -563,7 +464,7 @@ class TimingData {
    * @param allowEmpty true if completely empty TimingData should be left
    *                   alone, false if it should be changed
    */
-  void TidyUpData(bool allowEmpty);
+  void TidyUpData(bool allow_empty);
 
   // Lua
   void PushSelf(lua_State* L);
@@ -573,13 +474,13 @@ class TimingData {
    *
    * This is for informational purposes only.
    */
-  std::string m_sFile;
+  std::string file_;
 
   /** @brief The initial offset of a song. */
-  float m_fBeat0OffsetInSeconds;
+  float beat0_offset_in_seconds_;
 
   /** @brief The sync offset of this group */
-  float m_fBeat0GroupOffsetInSeconds;
+  float beat0_group_offset_in_seconds_;
 
   // XXX: this breaks encapsulation. get rid of it ASAP
   std::vector<std::string> ToVectorString(
@@ -591,7 +492,7 @@ class TimingData {
 
   // All of the following vectors must be sorted before gameplay.
   std::array<std::vector<TimingSegment*>, NUM_TimingSegmentType>
-      m_avpTimingSegments;
+      timing_segments_;
 };
 
 #endif

@@ -42,16 +42,16 @@ LuaDeclareType(ModsLevel);
 template <class T>
 class ModsGroup {
   T m_[NUM_ModsLevel];
-  RageTimer m_Timer;
+  RageTimer timer_;
 
  public:
   void Init() { Call(ModsLevel_Preferred, &T::Init); }
 
-  void Update(float fDelta) {
+  void Update(float delta) {
     // Don't let the mod approach speed be affected by Tab.
     // TODO: Find a more elegant way of handling this.
-    fDelta = m_Timer.GetDeltaTime();
-    m_[ModsLevel_Current].Approach(m_[ModsLevel_Song], fDelta);
+    delta = timer_.GetDeltaTime();
+    m_[ModsLevel_Current].Approach(m_[ModsLevel_Song], delta);
   }
 
   template <typename U>

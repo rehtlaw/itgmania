@@ -23,182 +23,181 @@
 #define MS_MAX_NAME 32
 
 AnimatedTexture::AnimatedTexture() {
-  m_iCurState = 0;
-  m_fSecsIntoFrame = 0;
-  m_bSphereMapped = false;
-  m_vTexOffset = RageVector2(0, 0);
-  m_vTexVelocity = RageVector2(0, 0);
-  m_BlendMode = BLEND_NORMAL;
+  cur_state_ = 0;
+  secs_into_frame_ = 0;
+  sphere_mapped_ = false;
+  tex_offset_ = RageVector2(0, 0);
+  tex_velocity_ = RageVector2(0, 0);
+  blend_mode_ = BLEND_NORMAL;
 }
 
 AnimatedTexture::~AnimatedTexture() { Unload(); }
 
 RageVector3 RadianToDegree(RageVector3 radian) {
-  constexpr float RAD_TO_DEG = 180.0f / PI;
-  return radian * RAD_TO_DEG;
+  constexpr float kRadToDeg = 180.0f / PI;
+  return radian * kRadToDeg;
 }
 
 void AnimatedTexture::LoadBlank() {
   AnimatedTextureState state(nullptr, 1, RageVector2(0, 0));
-  vFrames.push_back(state);
+  frames_.push_back(state);
 }
 
-void AnimatedTexture::Load(const std::string& sTexOrIniPath) {
-  ASSERT(vFrames.empty());  // don't load more than once
+void AnimatedTexture::Load(const std::string& tex_or_ini_path) {
+  ASSERT(frames_.empty());  // don't load more than once
 
-  m_bSphereMapped = sTexOrIniPath.find("sphere") != std::string::npos;
-  if (sTexOrIniPath.find("add") != std::string::npos) {
-    m_BlendMode = BLEND_ADD;
+  sphere_mapped_ = tex_or_ini_path.find("sphere") != std::string::npos;
+  if (tex_or_ini_path.find("add") != std::string::npos) {
+    blend_mode_ = BLEND_ADD;
   } else {
-    m_BlendMode = BLEND_NORMAL;
+    blend_mode_ = BLEND_NORMAL;
   }
 
-  if (CompareNoCase(GetExtension(sTexOrIniPath), "ini") == 0) {
+  if (CompareNoCase(GetExtension(tex_or_ini_path), "ini") == 0) {
     IniFile ini;
-    if (!ini.ReadFile(sTexOrIniPath)) {
+    if (!ini.ReadFile(tex_or_ini_path)) {
       RageException::Throw(
-          "Error reading \"%s\": %s", sTexOrIniPath.c_str(),
+          "Error reading \"%s\": %s", tex_or_ini_path.c_str(),
           ini.GetError().c_str());
     }
 
-    const XNode* pAnimatedTexture = ini.GetChild("AnimatedTexture");
-    if (pAnimatedTexture == nullptr) {
+    const XNode* animated_texture = ini.GetChild("AnimatedTexture");
+    if (animated_texture == nullptr) {
       RageException::Throw(
           "The animated texture file \"%s\" doesn't contain a section called "
           "\"AnimatedTexture\".",
-          sTexOrIniPath.c_str());
+          tex_or_ini_path.c_str());
     }
 
-    pAnimatedTexture->GetAttrValue("TexVelocityX", m_vTexVelocity.x);
-    pAnimatedTexture->GetAttrValue("TexVelocityY", m_vTexVelocity.y);
-    pAnimatedTexture->GetAttrValue("TexOffsetX", m_vTexOffset.x);
-    pAnimatedTexture->GetAttrValue("TexOffsetY", m_vTexOffset.y);
+    animated_texture->GetAttrValue("TexVelocityX", tex_velocity_.x_);
+    animated_texture->GetAttrValue("TexVelocityY", tex_velocity_.y_);
+    animated_texture->GetAttrValue("TexOffsetX", tex_offset_.x_);
+    animated_texture->GetAttrValue("TexOffsetY", tex_offset_.y_);
 
     for (int i = 0; i < 1000; i++) {
-      std::string sFileKey = ssprintf("Frame%04d", i);
-      std::string sDelayKey = ssprintf("Delay%04d", i);
+      std::string file_key = ssprintf("Frame%04d", i);
+      std::string delay_key = ssprintf("Delay%04d", i);
 
-      std::string sFileName;
-      float fDelay = 0;
-      if (pAnimatedTexture->GetAttrValue(sFileKey, sFileName) &&
-          pAnimatedTexture->GetAttrValue(sDelayKey, fDelay)) {
-        std::string sTranslateXKey = ssprintf("TranslateX%04d", i);
-        std::string sTranslateYKey = ssprintf("TranslateY%04d", i);
+      std::string file_name;
+      float delay = 0;
+      if (animated_texture->GetAttrValue(file_key, file_name) &&
+          animated_texture->GetAttrValue(delay_key, delay)) {
+        std::string translate_x_key = ssprintf("TranslateX%04d", i);
+        std::string translate_y_key = ssprintf("TranslateY%04d", i);
 
-        RageVector2 vOffset(0, 0);
-        pAnimatedTexture->GetAttrValue(sTranslateXKey, vOffset.x);
-        pAnimatedTexture->GetAttrValue(sTranslateYKey, vOffset.y);
+        RageVector2 offset(0, 0);
+        animated_texture->GetAttrValue(translate_x_key, offset.x_);
+        animated_texture->GetAttrValue(translate_y_key, offset.y_);
 
-        RageTextureID ID;
-        ID.filename = Dirname(sTexOrIniPath) + sFileName;
-        ID.bStretch = true;
-        ID.bHotPinkColorKey = true;
-        ID.bMipMaps = true;  // use mipmaps in Models
-        AnimatedTextureState state(
-            TEXTUREMAN->LoadTexture(ID), fDelay, vOffset);
-        vFrames.push_back(state);
+        RageTextureID id;
+        id.filename_ = Dirname(tex_or_ini_path) + file_name;
+        id.stretch_ = true;
+        id.hot_pink_color_key_ = true;
+        id.mip_maps_ = true;  // use mipmaps in Models
+        AnimatedTextureState state(TEXTUREMAN->LoadTexture(id), delay, offset);
+        frames_.push_back(state);
       } else {
         break;
       }
     }
   } else {
-    RageTextureID ID;
-    ID.filename = sTexOrIniPath;
-    ID.bHotPinkColorKey = true;
-    ID.bStretch = true;
-    ID.bMipMaps = true;  // use mipmaps in Models
+    RageTextureID id;
+    id.filename_ = tex_or_ini_path;
+    id.hot_pink_color_key_ = true;
+    id.stretch_ = true;
+    id.mip_maps_ = true;  // use mipmaps in Models
     AnimatedTextureState state(
-        TEXTUREMAN->LoadTexture(ID), 1, RageVector2(0, 0));
-    vFrames.push_back(state);
+        TEXTUREMAN->LoadTexture(id), 1, RageVector2(0, 0));
+    frames_.push_back(state);
   }
 }
 
-void AnimatedTexture::Update(float fDelta) {
-  if (vFrames.empty()) {
+void AnimatedTexture::Update(float delta) {
+  if (frames_.empty()) {
     return;
   }
-  ASSERT(m_iCurState < (int)vFrames.size());
-  m_fSecsIntoFrame += fDelta;
-  if (m_fSecsIntoFrame > vFrames[m_iCurState].fDelaySecs) {
-    m_fSecsIntoFrame -= vFrames[m_iCurState].fDelaySecs;
-    m_iCurState = (m_iCurState + 1) % vFrames.size();
+  ASSERT(cur_state_ < (int)frames_.size());
+  secs_into_frame_ += delta;
+  if (secs_into_frame_ > frames_[cur_state_].delay_secs_) {
+    secs_into_frame_ -= frames_[cur_state_].delay_secs_;
+    cur_state_ = (cur_state_ + 1) % frames_.size();
   }
 }
 
 RageTexture* AnimatedTexture::GetCurrentTexture() {
-  if (vFrames.empty()) {
+  if (frames_.empty()) {
     return nullptr;
   }
-  ASSERT(m_iCurState < (int)vFrames.size());
-  return vFrames[m_iCurState].pTexture;
+  ASSERT(cur_state_ < (int)frames_.size());
+  return frames_[cur_state_].texture_;
 }
 
-int AnimatedTexture::GetNumStates() const { return vFrames.size(); }
+int AnimatedTexture::GetNumStates() const { return frames_.size(); }
 
-void AnimatedTexture::SetState(int iState) {
-  rage_clamp(iState, 0, GetNumStates() - 1);
-  m_iCurState = iState;
+void AnimatedTexture::SetState(int state) {
+  rage_clamp(state, 0, GetNumStates() - 1);
+  cur_state_ = state;
 }
 
 float AnimatedTexture::GetAnimationLengthSeconds() const {
   return std::accumulate(
-      vFrames.begin(), vFrames.end(), 0.f,
+      frames_.begin(), frames_.end(), 0.f,
       [](float total, const AnimatedTextureState& state) {
-        return total + state.fDelaySecs;
+        return total + state.delay_secs_;
       });
 }
 
-void AnimatedTexture::SetSecondsIntoAnimation(float fSeconds) {
-  fSeconds = std::fmod(fSeconds, GetAnimationLengthSeconds());
+void AnimatedTexture::SetSecondsIntoAnimation(float seconds) {
+  seconds = std::fmod(seconds, GetAnimationLengthSeconds());
 
-  m_iCurState = 0;
-  for (unsigned i = 0; i < vFrames.size(); i++) {
-    AnimatedTextureState& ats = vFrames[i];
-    if (fSeconds >= ats.fDelaySecs) {
-      fSeconds -= ats.fDelaySecs;
-      m_iCurState = i + 1;
+  cur_state_ = 0;
+  for (unsigned i = 0; i < frames_.size(); i++) {
+    AnimatedTextureState& ats = frames_[i];
+    if (seconds >= ats.delay_secs_) {
+      seconds -= ats.delay_secs_;
+      cur_state_ = i + 1;
     } else {
       break;
     }
   }
-  m_fSecsIntoFrame = fSeconds;  // remainder
+  secs_into_frame_ = seconds;  // remainder
 }
 
 float AnimatedTexture::GetSecondsIntoAnimation() const {
-  float fSeconds = 0;
+  float seconds = 0;
 
-  for (unsigned i = 0; i < vFrames.size(); i++) {
-    const AnimatedTextureState& ats = vFrames[i];
-    if (int(i) >= m_iCurState) {
+  for (unsigned i = 0; i < frames_.size(); i++) {
+    const AnimatedTextureState& ats = frames_[i];
+    if (int(i) >= cur_state_) {
       break;
     }
 
-    fSeconds += ats.fDelaySecs;
+    seconds += ats.delay_secs_;
   }
-  fSeconds += m_fSecsIntoFrame;
-  return fSeconds;
+  seconds += secs_into_frame_;
+  return seconds;
 }
 
 void AnimatedTexture::Unload() {
-  for (unsigned i = 0; i < vFrames.size(); ++i) {
-    TEXTUREMAN->UnloadTexture(vFrames[i].pTexture);
+  for (unsigned i = 0; i < frames_.size(); ++i) {
+    TEXTUREMAN->UnloadTexture(frames_[i].texture_);
   }
-  vFrames.clear();
-  m_iCurState = 0;
-  m_fSecsIntoFrame = 0;
+  frames_.clear();
+  cur_state_ = 0;
+  secs_into_frame_ = 0;
 }
 
 RageVector2 AnimatedTexture::GetTextureTranslate() {
-  float fPercentIntoAnimation =
+  float percent_into_animation =
       GetSecondsIntoAnimation() / GetAnimationLengthSeconds();
-  RageVector2 v = m_vTexVelocity * fPercentIntoAnimation + m_vTexOffset;
+  RageVector2 v = tex_velocity_ * percent_into_animation + tex_offset_;
 
-  if (vFrames.empty()) {
+  if (frames_.empty()) {
     return v;
   }
 
-  ASSERT(m_iCurState < (int)vFrames.size());
-  v += vFrames[m_iCurState].vTranslate;
+  ASSERT(cur_state_ < (int)frames_.size());
+  v += frames_[cur_state_].translate_;
 
   return v;
 }
@@ -209,9 +208,9 @@ RageVector2 AnimatedTexture::GetTextureTranslate() {
       sLine.c_str())
 
 bool msAnimation::LoadMilkshapeAsciiBones(
-    std::string sAniName, std::string sPath) {
+    std::string ani_name, std::string sPath) {
   FixSlashesInPlace(sPath);
-  const std::string sDir = Dirname(sPath);
+  const std::string dir = Dirname(sPath);
 
   RageFile f;
   if (!f.Open(sPath)) {
@@ -223,9 +222,9 @@ bool msAnimation::LoadMilkshapeAsciiBones(
   std::string sLine;
   int iLineNum = 0;
 
-  msAnimation& Animation = *this;
+  msAnimation& animation = *this;
 
-  bool bLoaded = false;
+  bool loaded = false;
   while (f.GetLine(sLine) > 0) {
     iLineNum++;
 
@@ -234,132 +233,132 @@ bool msAnimation::LoadMilkshapeAsciiBones(
     }
 
     // bones
-    int nNumBones = 0;
-    if (sscanf(sLine.c_str(), "Bones: %d", &nNumBones) != 1) {
+    int num_bones = 0;
+    if (sscanf(sLine.c_str(), "Bones: %d", &num_bones) != 1) {
       continue;
     }
 
-    char szName[MS_MAX_NAME];
+    char name[MS_MAX_NAME];
 
-    Animation.Bones.resize(nNumBones);
+    animation.bones_.resize(num_bones);
 
-    for (int i = 0; i < nNumBones; i++) {
-      msBone& Bone = Animation.Bones[i];
+    for (int i = 0; i < num_bones; i++) {
+      msBone& bone = animation.bones_[i];
 
       // name
       if (f.GetLine(sLine) <= 0) {
         THROW;
       }
-      if (sscanf(sLine.c_str(), "\"%31[^\"]\"", szName) != 1) {
+      if (sscanf(sLine.c_str(), "\"%31[^\"]\"", name) != 1) {
         THROW;
       }
-      Bone.sName = szName;
+      bone.name_ = name;
 
       // parent
       if (f.GetLine(sLine) <= 0) {
         THROW;
       }
-      strcpy(szName, "");
-      sscanf(sLine.c_str(), "\"%31[^\"]\"", szName);
+      strcpy(name, "");
+      sscanf(sLine.c_str(), "\"%31[^\"]\"", name);
 
-      Bone.sParentName = szName;
+      bone.parent_name_ = name;
 
       // flags, position, rotation
-      RageVector3 Position, Rotation;
+      RageVector3 position, rotation;
       if (f.GetLine(sLine) <= 0) {
         THROW;
       }
 
-      int nFlags;
+      int flags;
       if (sscanf(
-              sLine.c_str(), "%d %f %f %f %f %f %f", &nFlags, &Position[0],
-              &Position[1], &Position[2], &Rotation[0], &Rotation[1],
-              &Rotation[2]) != 7) {
+              sLine.c_str(), "%d %f %f %f %f %f %f", &flags, &position[0],
+              &position[1], &position[2], &rotation[0], &rotation[1],
+              &rotation[2]) != 7) {
         THROW;
       }
-      Rotation = RadianToDegree(Rotation);
+      rotation = RadianToDegree(rotation);
 
-      Bone.nFlags = nFlags;
-      memcpy(&Bone.Position, &Position, sizeof(Bone.Position));
-      memcpy(&Bone.Rotation, &Rotation, sizeof(Bone.Rotation));
+      bone.flags_ = flags;
+      memcpy(&bone.position_, &position, sizeof(bone.position_));
+      memcpy(&bone.rotation_, &rotation, sizeof(bone.rotation_));
 
       // position key count
       if (f.GetLine(sLine) <= 0) {
         THROW;
       }
-      int nNumPositionKeys = 0;
-      if (sscanf(sLine.c_str(), "%d", &nNumPositionKeys) != 1) {
+      int num_position_keys = 0;
+      if (sscanf(sLine.c_str(), "%d", &num_position_keys) != 1) {
         THROW;
       }
 
-      Bone.PositionKeys.resize(nNumPositionKeys);
+      bone.position_keys_.resize(num_position_keys);
 
-      for (int j = 0; j < nNumPositionKeys; ++j) {
+      for (int j = 0; j < num_position_keys; ++j) {
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
 
-        float fTime;
+        float time;
         if (sscanf(
-                sLine.c_str(), "%f %f %f %f", &fTime, &Position[0],
-                &Position[1], &Position[2]) != 4) {
+                sLine.c_str(), "%f %f %f %f", &time, &position[0], &position[1],
+                &position[2]) != 4) {
           THROW;
         }
 
         msPositionKey key = {};
-        key.fTime = fTime;
-        key.Position = RageVector3(Position[0], Position[1], Position[2]);
-        Bone.PositionKeys[j] = key;
+        key.time_ = time;
+        key.position_ = RageVector3(position[0], position[1], position[2]);
+        bone.position_keys_[j] = key;
       }
 
       // rotation key count
       if (f.GetLine(sLine) <= 0) {
         THROW;
       }
-      int nNumRotationKeys = 0;
-      if (sscanf(sLine.c_str(), "%d", &nNumRotationKeys) != 1) {
+      int num_rotation_keys = 0;
+      if (sscanf(sLine.c_str(), "%d", &num_rotation_keys) != 1) {
         THROW;
       }
 
-      Bone.RotationKeys.resize(nNumRotationKeys);
+      bone.rotation_keys_.resize(num_rotation_keys);
 
-      for (int j = 0; j < nNumRotationKeys; ++j) {
+      for (int j = 0; j < num_rotation_keys; ++j) {
         if (f.GetLine(sLine) <= 0) {
           THROW;
         }
 
-        float fTime;
+        float time;
         if (sscanf(
-                sLine.c_str(), "%f %f %f %f", &fTime, &Rotation[0],
-                &Rotation[1], &Rotation[2]) != 4) {
+                sLine.c_str(), "%f %f %f %f", &time, &rotation[0], &rotation[1],
+                &rotation[2]) != 4) {
           THROW;
         }
-        Rotation = RadianToDegree(Rotation);
+        rotation = RadianToDegree(rotation);
 
         msRotationKey key = {};
-        key.fTime = fTime;
-        Rotation = RageVector3(Rotation[0], Rotation[1], Rotation[2]);
-        RageQuatFromHPR(&key.Rotation, Rotation);
-        Bone.RotationKeys[j] = key;
+        key.time_ = time;
+        rotation = RageVector3(rotation[0], rotation[1], rotation[2]);
+        RageQuatFromHPR(&key.rotation_, rotation);
+        bone.rotation_keys_[j] = key;
       }
     }
 
     // Ignore "Frames:" in file.  Calculate it ourself
-    Animation.nTotalFrames = 0;
-    for (int i = 0; i < (int)Animation.Bones.size(); i++) {
-      msBone& Bone = Animation.Bones[i];
-      for (unsigned j = 0; j < Bone.PositionKeys.size(); ++j) {
-        Animation.nTotalFrames =
-            std::max(Animation.nTotalFrames, (int)Bone.PositionKeys[j].fTime);
+    animation.total_frames_ = 0;
+    for (int i = 0; i < (int)animation.bones_.size(); i++) {
+      msBone& bone = animation.bones_[i];
+      for (unsigned j = 0; j < bone.position_keys_.size(); ++j) {
+        animation.total_frames_ = std::max(
+            animation.total_frames_, (int)bone.position_keys_[j].time_);
       }
-      for (unsigned j = 0; j < Bone.RotationKeys.size(); ++j) {
-        Animation.nTotalFrames =
-            std::max(Animation.nTotalFrames, (int)Bone.RotationKeys[j].fTime);
+      for (unsigned j = 0; j < bone.rotation_keys_.size(); ++j) {
+        animation.total_frames_ = std::max(
+            animation.total_frames_, (int)bone.rotation_keys_[j].time_);
       }
     }
   }
 
-  return bLoaded;
+  return loaded;
 }
 
 /*

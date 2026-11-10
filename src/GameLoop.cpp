@@ -28,42 +28,47 @@
 #include "global.h"
 
 static RageTimer g_GameplayTimer;
+static RageTimer g_LastInputTimer;
 
 static Preference<bool> g_bNeverBoostAppPriority(
     "NeverBoostAppPriority", false);
+
+static Preference<int> g_iQuitAfterIdleSeconds("QuitAfterIdleSeconds", 0);
 
 /* experimental: force a specific update rate. This prevents big  animation
  * jumps on frame skips. 0 to disable. */
 static Preference<float> g_fConstantUpdateDeltaSeconds(
     "ConstantUpdateDeltaSeconds", 0);
 
-void HandleInputEvents(float fDeltaTime);
+void HandleInputEvents(float delta_time);
 
 static float g_fUpdateRate = 1;
-void GameLoop::SetUpdateRate(float fUpdateRate) { g_fUpdateRate = fUpdateRate; }
+void GameLoop::SetUpdateRate(float update_rate) { g_fUpdateRate = update_rate; }
 
 float GameLoop::GetUpdateRate() { return g_fUpdateRate; }
 
-static void CheckGameLoopTimerSkips(float fDeltaTime) {
-  static int iLastFPS = 0;
-  int iThisFPS = DISPLAY->GetFPS();
+void GameLoop::ResetInputIdleTimer() { g_LastInputTimer.Touch(); }
+
+static void CheckGameLoopTimerSkips(float delta_time) {
+  static int last_fps = 0;
+  int this_fps = DISPLAY->GetFPS();
 
   /* If vsync is on, and we have a solid framerate (vsync == refresh and we've
    * sustained this for at least one second), we expect the amount of time for
    * the last frame to be 1/FPS. */
-  if (iThisFPS != DISPLAY->GetActualVideoModeParams().rate ||
-      iThisFPS != iLastFPS) {
-    iLastFPS = iThisFPS;
+  if (this_fps != DISPLAY->GetActualVideoModeParams().rate_ ||
+      this_fps != last_fps) {
+    last_fps = this_fps;
     return;
   }
 
-  const float fExpectedTime = 1.0f / iThisFPS;
-  const float fDifference = fDeltaTime - fExpectedTime;
-  if (std::abs(fDifference) > 0.002f && std::abs(fDifference) < 0.100f) {
+  const float expected_time = 1.0f / this_fps;
+  const float difference = delta_time - expected_time;
+  if (std::abs(difference) > 0.002f && std::abs(difference) < 0.100f) {
     LOG->Trace(
         "GameLoop timer skip: %i FPS, expected %.3f, got %.3f (%.3f "
         "difference)",
-        iThisFPS, fExpectedTime, fDeltaTime, fDifference);
+        this_fps, expected_time, delta_time, difference);
   }
 }
 
@@ -93,9 +98,9 @@ static void CheckInputDevices() {
   if (INPUTMAN->DevicesChanged()) {
     INPUTFILTER->Reset();  // fix "buttons stuck" if button held while unplugged
     INPUTMAN->LoadDrivers();
-    std::string sMessage;
-    if (INPUTMAPPER->CheckForChangedInputDevicesAndRemap(sMessage)) {
-      SCREENMAN->SystemMessage(sMessage);
+    std::string message;
+    if (INPUTMAPPER->CheckForChangedInputDevicesAndRemap(message)) {
+      SCREENMAN->SystemMessage(message);
     }
   }
 }
@@ -103,8 +108,8 @@ static void CheckInputDevices() {
 // On the next update, change themes, and load sNewScreen.
 static std::string g_NewTheme;
 static std::string g_NewGame;
-void GameLoop::ChangeTheme(const std::string& sNewTheme) {
-  g_NewTheme = sNewTheme;
+void GameLoop::ChangeTheme(const std::string& new_theme) {
+  g_NewTheme = new_theme;
 }
 
 void GameLoop::ChangeGame(
@@ -143,8 +148,8 @@ void DoChangeTheme() {
   // We always need to force the theme to reload because we cleared the lua
   // state by calling RegisterTypes so the scripts in Scripts/ need to run.
   THEME->SwitchThemeAndLanguage(
-      g_NewTheme, THEME->GetCurLanguage(), PREFSMAN->m_bPseudoLocalize, true);
-  PREFSMAN->m_sTheme.Set(g_NewTheme);
+      g_NewTheme, THEME->GetCurLanguage(), PREFSMAN->pseudo_localize_, true);
+  PREFSMAN->theme_.Set(g_NewTheme);
 
   // Apply the new window title, icon and aspect ratio.
   StepMania::ApplyGraphicOptions();
@@ -161,8 +166,8 @@ void DoChangeTheme() {
   // So now the correct thing to do is for a theme to specify its entry
   // point after a theme change, ensuring that we are going to a valid
   // screen and not crashing. -Kyz
-  std::string newScreenName = GetNewScreenName();
-  SCREENMAN->SetNewScreen(newScreenName);
+  std::string new_screen_name = GetNewScreenName();
+  SCREENMAN->SetNewScreen(new_screen_name);
 
   // Indicate no further theme change is needed
   g_NewTheme = std::string();
@@ -177,7 +182,7 @@ void DoChangeGame() {
   // The prefs allow specifying a different default theme to use for each
   // game type.  So if a theme name isn't passed in, fetch from the prefs.
   if (g_NewTheme.empty()) {
-    g_NewTheme = PREFSMAN->m_sTheme;
+    g_NewTheme = PREFSMAN->theme_;
   }
   if (g_NewTheme != THEME->GetCurThemeName() &&
       THEME->IsThemeSelectable(g_NewTheme)) {
@@ -189,8 +194,8 @@ void DoChangeGame() {
     TEXTUREMAN->DoDelayedDelete();
     LUA->RegisterTypes();
     THEME->SwitchThemeAndLanguage(
-        g_NewTheme, THEME->GetCurLanguage(), PREFSMAN->m_bPseudoLocalize);
-    PREFSMAN->m_sTheme.Set(g_NewTheme);
+        g_NewTheme, THEME->GetCurLanguage(), PREFSMAN->pseudo_localize_);
+    PREFSMAN->theme_.Set(g_NewTheme);
     StepMania::ApplyGraphicOptions();
     SCREENMAN = new ScreenManager();
   }
@@ -215,7 +220,7 @@ void DoChangeGame() {
 
   // Set the input scheme for the new game, and load keymaps.
   if (INPUTMAPPER) {
-    INPUTMAPPER->SetInputScheme(&g->m_InputScheme);
+    INPUTMAPPER->SetInputScheme(&g->input_scheme_);
     INPUTMAPPER->ReadMappingsFromDisk();
   }
   // aj's comment transplanted from ScreenOptionsMasterPrefs.cpp:GameSel. -Kyz
@@ -231,41 +236,21 @@ void DoChangeGame() {
 }
 }  // namespace
 
-void GameLoop::UpdateAllButDraw(bool bRunningFromVBLANK) {
-  // Flag to indicate whether an update has been processed during the VBLANK
-  // period.
-  static bool m_bUpdatedDuringVBLANK = false;
-
-  // If we're running from VBLANK, and we've already updated during the VBLANK
-  // period, don't update again. This is to prevent multiple updates during the
-  // same VBLANK period.
-  if (!bRunningFromVBLANK && m_bUpdatedDuringVBLANK) {
-    m_bUpdatedDuringVBLANK = false;
-    return;
-  }
-
-  // If we're running from VBLANK, indicate we've updated during the VBLANK
-  // period. Otherwise, make sure the flag is cleared.
-  if (bRunningFromVBLANK) {
-    m_bUpdatedDuringVBLANK = true;
-  } else {
-    m_bUpdatedDuringVBLANK = false;
-  }
-
+void GameLoop::UpdateAllButDraw() {
   // If the constant update delta is set, use that value. Otherwise, use the
   // delta time from the gameplay timer.
-  float fDeltaTime = (g_fConstantUpdateDeltaSeconds > 0)
+  float delta_time = (g_fConstantUpdateDeltaSeconds > 0)
                          ? g_fConstantUpdateDeltaSeconds
                          : g_GameplayTimer.GetDeltaTime();
 
   // Use a static boolean to check the preference once per game launch.
   // This is a rarely used debug feature, so we try to skip it if possible.
-  static bool bLogSkips = PREFSMAN->m_bLogSkips;
-  if (bLogSkips) {
-    CheckGameLoopTimerSkips(fDeltaTime);
+  static bool log_skips = PREFSMAN->log_skips_;
+  if (log_skips) {
+    CheckGameLoopTimerSkips(delta_time);
   }
 
-  fDeltaTime *= g_fUpdateRate;
+  delta_time *= g_fUpdateRate;
 
   // Update SOUNDMAN early (before any RageSound::GetPosition calls), to flush
   // position data.
@@ -275,19 +260,19 @@ void GameLoop::UpdateAllButDraw(bool bRunningFromVBLANK) {
    * that depend on it. If you don't do this first, the classes are all acting
    * on old information and will lag. (but no longer fatally, due to
    * timestamping -glenn) */
-  SOUND->Update(fDeltaTime);
-  TEXTUREMAN->Update(fDeltaTime);
-  GAMESTATE->Update(fDeltaTime);
+  SOUND->Update(delta_time);
+  TEXTUREMAN->Update(delta_time);
+  GAMESTATE->Update(delta_time);
   NETWORK->Update();
-  SCREENMAN->Update(fDeltaTime);
+  SCREENMAN->Update(delta_time);
   MEMCARDMAN->Update();
 
   /* Important: Process input AFTER updating game logic, or input will be
    * acting on song beat from last frame */
-  HandleInputEvents(fDeltaTime);
+  HandleInputEvents(delta_time);
 
   // Update the lights
-  LIGHTSMAN->Update(fDeltaTime);
+  LIGHTSMAN->Update(delta_time);
 }
 
 void GameLoop::RunGameLoop() {
@@ -307,7 +292,12 @@ void GameLoop::RunGameLoop() {
 
     CheckFocus();
 
-    UpdateAllButDraw(false);
+    float quit_idle_seconds = g_iQuitAfterIdleSeconds.Get();
+    if (quit_idle_seconds > 0 && g_LastInputTimer.Ago() > quit_idle_seconds) {
+      ArchHooks::SetUserQuit();
+    }
+
+    UpdateAllButDraw();
 
     CallEveryNFrames(500, CheckInputDevices);
 
@@ -321,132 +311,6 @@ void GameLoop::RunGameLoop() {
     HOOKS->UnBoostPriority();
   }
 }
-
-class ConcurrentRenderer {
- public:
-  ConcurrentRenderer();
-  ~ConcurrentRenderer();
-
-  void Start();
-  void Stop();
-
- private:
-  RageThread m_Thread;
-  RageEvent m_Event;
-  bool m_bShutdown;
-  void RenderThread();
-  static int StartRenderThread(void* p);
-
-  enum State {
-    RENDERING_IDLE,
-    RENDERING_START,
-    RENDERING_ACTIVE,
-    RENDERING_END
-  };
-  State m_State;
-};
-static ConcurrentRenderer* g_pConcurrentRenderer = nullptr;
-
-ConcurrentRenderer::ConcurrentRenderer() : m_Event("ConcurrentRenderer") {
-  m_bShutdown = false;
-  m_State = RENDERING_IDLE;
-
-  m_Thread.SetName("ConcurrentRenderer");
-  m_Thread.Create(StartRenderThread, this);
-}
-
-ConcurrentRenderer::~ConcurrentRenderer() {
-  ASSERT(m_State == RENDERING_IDLE);
-  m_bShutdown = true;
-  m_Thread.Wait();
-}
-
-void ConcurrentRenderer::Start() {
-  DISPLAY->BeginConcurrentRenderingMainThread();
-
-  m_Event.Lock();
-  ASSERT(m_State == RENDERING_IDLE);
-  m_State = RENDERING_START;
-  m_Event.Signal();
-  while (m_State != RENDERING_ACTIVE) {
-    m_Event.Wait();
-  }
-  m_Event.Unlock();
-}
-
-void ConcurrentRenderer::Stop() {
-  m_Event.Lock();
-  ASSERT(m_State == RENDERING_ACTIVE);
-  m_State = RENDERING_END;
-  m_Event.Signal();
-  while (m_State != RENDERING_IDLE) {
-    m_Event.Wait();
-  }
-  m_Event.Unlock();
-
-  DISPLAY->EndConcurrentRenderingMainThread();
-}
-
-void ConcurrentRenderer::RenderThread() {
-  ASSERT(SCREENMAN != nullptr);
-
-  while (!m_bShutdown) {
-    m_Event.Lock();
-    while (m_State == RENDERING_IDLE && !m_bShutdown) {
-      m_Event.Wait();
-    }
-    m_Event.Unlock();
-
-    if (m_State == RENDERING_START) {
-      /* We're starting to render. Set up, and then kick the event to wake
-       * up the calling thread. */
-      DISPLAY->BeginConcurrentRendering();
-      HOOKS->SetupConcurrentRenderingThread();
-
-      LOG->Trace("ConcurrentRenderer::RenderThread start");
-
-      m_Event.Lock();
-      m_State = RENDERING_ACTIVE;
-      m_Event.Signal();
-      m_Event.Unlock();
-    }
-
-    /* This is started during Update(). The next thing the game loop
-     * will do is Draw, so shift operations around to put Draw at the
-     * top. This makes sure updates are seamless. */
-    if (m_State == RENDERING_ACTIVE) {
-      SCREENMAN->Draw();
-
-      float fDeltaTime = g_GameplayTimer.GetDeltaTime();
-      SCREENMAN->Update(fDeltaTime);
-    }
-
-    if (m_State == RENDERING_END) {
-      LOG->Trace("ConcurrentRenderer::RenderThread done");
-
-      DISPLAY->EndConcurrentRendering();
-
-      m_Event.Lock();
-      m_State = RENDERING_IDLE;
-      m_Event.Signal();
-      m_Event.Unlock();
-    }
-  }
-}
-
-int ConcurrentRenderer::StartRenderThread(void* p) {
-  ((ConcurrentRenderer*)p)->RenderThread();
-  return 0;
-}
-
-void GameLoop::StartConcurrentRendering() {
-  if (g_pConcurrentRenderer == nullptr) {
-    g_pConcurrentRenderer = new ConcurrentRenderer;
-  }
-  g_pConcurrentRenderer->Start();
-}
-
-void GameLoop::FinishConcurrentRendering() { g_pConcurrentRenderer->Stop(); }
 
 /*
  * (c) 2001-2005 Chris Danford, Glenn Maynard

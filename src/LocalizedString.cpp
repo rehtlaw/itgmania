@@ -13,33 +13,33 @@ class LocalizedStringImplDefault : public ILocalizedStringImpl {
     return new LocalizedStringImplDefault;
   }
 
-  void Load(const std::string& sGroup, const std::string& sName) {
-    m_sValue = sName;
+  void Load(const std::string& group, const std::string& name) {
+    value_ = name;
   }
 
-  const std::string& GetLocalized() const { return m_sValue; }
+  const std::string& GetLocalized() const { return value_; }
 
  private:
-  std::string m_sValue;
+  std::string value_;
 };
 
 static LocalizedString::MakeLocalizer g_pMakeLocalizedStringImpl =
     LocalizedStringImplDefault::Create;
 
-void LocalizedString::RegisterLocalizer(MakeLocalizer pFunc) {
-  g_pMakeLocalizedStringImpl = pFunc;
-  for (LocalizedString* pLoc : *m_Subscribers.m_pSubscribers) {
+void LocalizedString::RegisterLocalizer(MakeLocalizer func) {
+  g_pMakeLocalizedStringImpl = func;
+  for (LocalizedString* pLoc : *m_Subscribers.subscribers_) {
     pLoc->CreateImpl();
   }
 }
 
 LocalizedString::LocalizedString(
-    const std::string& sGroup, const std::string& sName) {
+    const std::string& group, const std::string& name) {
   m_Subscribers.Subscribe(this);
 
-  m_sGroup = sGroup;
-  m_sName = sName;
-  m_pImpl = nullptr;
+  group_ = group;
+  name_ = name;
+  impl_ = nullptr;
 
   CreateImpl();
 }
@@ -47,9 +47,9 @@ LocalizedString::LocalizedString(
 LocalizedString::LocalizedString(const LocalizedString& other) {
   m_Subscribers.Subscribe(this);
 
-  m_sGroup = other.m_sGroup;
-  m_sName = other.m_sName;
-  m_pImpl = nullptr;
+  group_ = other.group_;
+  name_ = other.name_;
+  impl_ = nullptr;
 
   CreateImpl();
 }
@@ -57,24 +57,23 @@ LocalizedString::LocalizedString(const LocalizedString& other) {
 LocalizedString::~LocalizedString() {
   m_Subscribers.Unsubscribe(this);
 
-  RageUtil::SafeDelete(m_pImpl);
+  RageUtil::SafeDelete(impl_);
 }
 
 void LocalizedString::CreateImpl() {
-  RageUtil::SafeDelete(m_pImpl);
-  m_pImpl = g_pMakeLocalizedStringImpl();
-  m_pImpl->Load(m_sGroup, m_sName);
+  RageUtil::SafeDelete(impl_);
+  impl_ = g_pMakeLocalizedStringImpl();
+  impl_->Load(group_, name_);
 }
 
-void LocalizedString::Load(
-    const std::string& sGroup, const std::string& sName) {
-  m_sGroup = sGroup;
-  m_sName = sName;
+void LocalizedString::Load(const std::string& group, const std::string& name) {
+  group_ = group;
+  name_ = name;
   CreateImpl();
 }
 
 const std::string& LocalizedString::GetValue() const {
-  return m_pImpl->GetLocalized();
+  return impl_->GetLocalized();
 }
 
 /*

@@ -24,6 +24,7 @@
 #include "RageFile.h"
 #include "RageFileManager.h"
 #include "RageLog.h"
+#include "RageTimer.h"
 #include "RageUtil.h"
 #include "SpecialFiles.h"
 #include "StdString.h"
@@ -36,11 +37,15 @@
 NetworkManager* NETWORK =
     nullptr;  // global and accessible from anywhere in our program
 
-Preference<bool> NetworkManager::httpEnabled(
+Preference<bool> NetworkManager::http_enabled_(
     "HttpEnabled", true, nullptr, PreferenceType::Immutable);
-Preference<std::string> NetworkManager::httpAllowHosts(
+Preference<std::string> NetworkManager::http_allow_hosts_(
     "HttpAllowHosts", "*.groovestats.com,*.itgmania.com", nullptr,
     PreferenceType::Immutable);
+Preference<int> NetworkManager::http_max_concurrent_requests_(
+    "HttpMaxConcurrentRequests", 6, nullptr, PreferenceType::Immutable);
+Preference<int> NetworkManager::http_max_concurrent_downloads_(
+    "HttpMaxConcurrentDownloads", 6, nullptr, PreferenceType::Immutable);
 
 static const char* HttpErrorCodeNames[] = {
     "Blocked",
@@ -72,11 +77,145 @@ static const char* WebSocketMessageTypeNames[] = {
     "Close",
     "Error",
 };
+
+static constexpr int kMaxMainThreadTasksPerUpdate = 32;
+static constexpr float kMaxMainThreadTaskSecondsPerUpdate = 0.001f;
+
+// The most requests either pool runs at once, whatever the preferences say.
+static constexpr int kMaxConcurrencyLimit = 32;
+
 XToString(WebSocketMessageType);
 StringToX(WebSocketMessageType);
 LuaXType(WebSocketMessageType);
 
-NetworkManager::NetworkManager() : httpClient(true), downloadClient(true) {
+HttpRequestPool::HttpRequestPool(
+    int max_threads, bool ordered, const ix::SocketTLSOptions& tls_options)
+    : max_threads_(std::max(max_threads, 1)),
+      ordered_(ordered),
+      tls_options_(tls_options) {}
+
+HttpRequestPool::~HttpRequestPool() { this->Stop(); }
+
+void HttpRequestPool::Enqueue(
+    const ix::HttpRequestArgsPtr& request, Task task) {
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (this->stopping_) {
+      return;
+    }
+
+    this->queue_.push_back(
+        Job{request, std::move(task), this->next_sequence_++});
+
+    // Start another thread when there are more requests waiting than idle
+    // threads to take them.
+    if (this->idle_threads_ < static_cast<int>(this->queue_.size()) &&
+        static_cast<int>(this->threads_.size()) < this->max_threads_) {
+      this->running_.emplace_back();
+      this->threads_.emplace_back(
+          &HttpRequestPool::Run, this, this->threads_.size());
+    }
+  }
+
+  this->cv_.notify_one();
+}
+
+void HttpRequestPool::Stop() {
+  std::deque<Job> dropped;
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->stopping_ = true;
+    dropped.swap(this->queue_);
+    for (const auto& request : this->running_) {
+      if (request) {
+        request->cancel = true;
+      }
+    }
+  }
+
+  this->cv_.notify_all();
+
+  for (auto& thread : this->threads_) {
+    if (thread.joinable()) {
+      thread.join();
+    }
+  }
+
+  // The dropped requests' callbacks (and any download files they hold) are
+  // destroyed here, after the threads are gone and outside the lock.
+}
+
+void HttpRequestPool::Run(std::size_t slot) {
+  // Synchronous client: one request at a time, on this thread.
+  ix::HttpClient client;
+  client.setTLSOptions(this->tls_options_);
+
+  while (true) {
+    Job job;
+    {
+      std::unique_lock<std::mutex> lock(this->mutex_);
+      ++this->idle_threads_;
+      this->cv_.wait(
+          lock, [this] { return this->stopping_ || !this->queue_.empty(); });
+      --this->idle_threads_;
+
+      if (this->stopping_) {
+        return;
+      }
+
+      job = std::move(this->queue_.front());
+      this->queue_.pop_front();
+      this->running_[slot] = job.request_;
+    }
+
+    std::function<void()> result = job.task_(client);
+
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      this->running_[slot].reset();
+    }
+
+    this->Finish(job.sequence_, std::move(result));
+  }
+}
+
+void HttpRequestPool::Finish(
+    std::uint64_t sequence, std::function<void()> result) {
+  if (!this->ordered_) {
+    if (result) {
+      result();
+    }
+    return;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->waiting_results_[sequence] = std::move(result);
+  }
+
+  // Hand on every result whose turn has come. Whichever thread finishes the
+  // request that was holding them up does it, under resultMutex so that no
+  // two threads ever hand results on at once and the order holds.
+  std::lock_guard<std::mutex> handing_on(this->result_mutex_);
+  while (true) {
+    std::function<void()> next;
+    {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      auto it = this->waiting_results_.find(this->next_result_);
+      if (it == this->waiting_results_.end()) {
+        return;
+      }
+      next = std::move(it->second);
+      this->waiting_results_.erase(it);
+      ++this->next_result_;
+    }
+    if (next) {
+      next();
+    }
+  }
+}
+
+NetworkManager::NetworkManager() {
   ix::initNetSystem();
 
   // Register with Lua.
@@ -93,20 +232,23 @@ NetworkManager::NetworkManager() : httpClient(true), downloadClient(true) {
     f.Read(data);
     f.Close();
 
-    this->tlsOptions.caFile = data;
+    this->tls_options_.caFile = data;
   } else {
     LOG->Warn(
         "Reading '%s' failed: %s", SpecialFiles::CA_BUNDLE_PATH.c_str(),
         f.GetError().c_str());
   }
 
-  this->httpClient.setTLSOptions(this->tlsOptions);
-  this->downloadClient.setTLSOptions(this->tlsOptions);
+  this->request_pool_ = std::make_unique<HttpRequestPool>(
+      std::clamp(http_max_concurrent_requests_.Get(), 1, kMaxConcurrencyLimit),
+      /*ordered=*/true, this->tls_options_);
+  this->download_pool_ = std::make_unique<HttpRequestPool>(
+      std::clamp(http_max_concurrent_downloads_.Get(), 1, kMaxConcurrencyLimit),
+      /*ordered=*/false, this->tls_options_);
 
   this->ClearDownloads();
 
-  this->httpWorker = std::thread(&NetworkManager::RunHttpWorker, this);
-  this->webSocketWorker =
+  this->web_socket_worker_ =
       std::thread(&NetworkManager::RunWebSocketWorker, this);
 }
 
@@ -125,42 +267,20 @@ NetworkManager::~NetworkManager() {
 void NetworkManager::CloseAllWebSockets() {
   // Drop queued websocket starts so no new connections come up after cleanup.
   {
-    std::lock_guard<std::mutex> lock(this->webSocketWorkerMutex);
-    this->webSocketWorkerQueue = {};
+    std::lock_guard<std::mutex> lock(this->web_socket_worker_mutex_);
+    this->web_socket_worker_queue_ = {};
   }
 
   // Stop all active websocket connections without aggressively clearing.
-  std::vector<WebSocketHandlePtr> webSocketHandlesCopy;
+  std::vector<WebSocketHandlePtr> web_socket_handles_copy;
   {
-    std::lock_guard<std::mutex> lock(this->webSocketHandlesMutex);
-    webSocketHandlesCopy = this->webSocketHandles;
+    std::lock_guard<std::mutex> lock(this->web_socket_handles_mutex_);
+    web_socket_handles_copy = this->web_socket_handles_;
   }
 
-  for (auto& handle : webSocketHandlesCopy) {
-    handle->webSocket.disableAutomaticReconnection();
-    handle->webSocket.stop();
-  }
-}
-
-void NetworkManager::RunHttpWorker() {
-  while (true) {
-    std::function<void()> task;
-
-    {
-      std::unique_lock<std::mutex> lock(this->httpWorkerMutex);
-      this->httpWorkerCv.wait(lock, [this] {
-        return this->shutdownWorkers.load() || !this->httpWorkerQueue.empty();
-      });
-
-      if (this->shutdownWorkers.load() && this->httpWorkerQueue.empty()) {
-        return;
-      }
-
-      task = std::move(this->httpWorkerQueue.front());
-      this->httpWorkerQueue.pop();
-    }
-
-    task();
+  for (auto& handle : web_socket_handles_copy) {
+    handle->web_socket_.disableAutomaticReconnection();
+    handle->web_socket_.stop();
   }
 }
 
@@ -169,18 +289,19 @@ void NetworkManager::RunWebSocketWorker() {
     std::function<void()> task;
 
     {
-      std::unique_lock<std::mutex> lock(this->webSocketWorkerMutex);
-      this->webSocketWorkerCv.wait(lock, [this] {
-        return this->shutdownWorkers.load() ||
-               !this->webSocketWorkerQueue.empty();
+      std::unique_lock<std::mutex> lock(this->web_socket_worker_mutex_);
+      this->web_socket_worker_cv_.wait(lock, [this] {
+        return this->shutdown_workers_.load() ||
+               !this->web_socket_worker_queue_.empty();
       });
 
-      if (this->shutdownWorkers.load() && this->webSocketWorkerQueue.empty()) {
+      if (this->shutdown_workers_.load() &&
+          this->web_socket_worker_queue_.empty()) {
         return;
       }
 
-      task = std::move(this->webSocketWorkerQueue.front());
-      this->webSocketWorkerQueue.pop();
+      task = std::move(this->web_socket_worker_queue_.front());
+      this->web_socket_worker_queue_.pop();
     }
 
     task();
@@ -188,44 +309,60 @@ void NetworkManager::RunWebSocketWorker() {
 }
 
 void NetworkManager::StopWorkers() {
-  this->shutdownWorkers = true;
+  this->shutdown_workers_ = true;
 
-  this->httpWorkerCv.notify_one();
-  this->webSocketWorkerCv.notify_one();
-
-  if (this->httpWorker.joinable()) {
-    this->httpWorker.join();
+  // Cancels the requests still running, so a download in progress doesn't
+  // hold up quitting.
+  if (this->request_pool_) {
+    this->request_pool_->Stop();
+  }
+  if (this->download_pool_) {
+    this->download_pool_->Stop();
   }
 
-  if (this->webSocketWorker.joinable()) {
-    this->webSocketWorker.join();
+  this->web_socket_worker_cv_.notify_one();
+
+  if (this->web_socket_worker_.joinable()) {
+    this->web_socket_worker_.join();
   }
 }
 
 void NetworkManager::EnqueueMainThreadTask(std::function<void()> task) {
-  if (this->shutdownWorkers.load()) {
+  if (this->shutdown_workers_.load()) {
     return;
   }
 
-  std::lock_guard<std::mutex> lock(this->mainThreadTaskMutex);
-  this->mainThreadTaskQueue.push(std::move(task));
+  std::lock_guard<std::mutex> lock(this->main_thread_task_mutex_);
+  this->main_thread_task_queue_.push(std::move(task));
 }
 
 void NetworkManager::Update() {
-  std::queue<std::function<void()>> tasks;
-  {
-    std::lock_guard<std::mutex> lock(this->mainThreadTaskMutex);
-    std::swap(tasks, this->mainThreadTaskQueue);
-  }
+  RageTimer timer;
+  int tasks_processed = 0;
 
-  while (!tasks.empty()) {
-    tasks.front()();
-    tasks.pop();
+  while (tasks_processed < kMaxMainThreadTasksPerUpdate) {
+    std::function<void()> task;
+    {
+      std::lock_guard<std::mutex> lock(this->main_thread_task_mutex_);
+      if (this->main_thread_task_queue_.empty()) {
+        break;
+      }
+
+      task = std::move(this->main_thread_task_queue_.front());
+      this->main_thread_task_queue_.pop();
+    }
+
+    task();
+    ++tasks_processed;
+
+    if (timer.Ago() >= kMaxMainThreadTaskSecondsPerUpdate) {
+      break;
+    }
   }
 }
 
 bool NetworkManager::IsUrlAllowed(const std::string& url) {
-  if (!this->httpEnabled.Get()) {
+  if (!this->http_enabled_.Get()) {
     return false;
   }
 
@@ -248,25 +385,25 @@ bool NetworkManager::IsUrlAllowed(const std::string& url) {
 
   MakeLower(host);
 
-  std::string allowedHostsStr = this->httpAllowHosts.Get();
-  MakeLower(allowedHostsStr);
+  std::string allowed_hosts_str = this->http_allow_hosts_.Get();
+  MakeLower(allowed_hosts_str);
 
-  std::vector<std::string> allowedHosts;
-  split(allowedHostsStr, ",", allowedHosts);
+  std::vector<std::string> allowed_hosts;
+  split(allowed_hosts_str, ",", allowed_hosts);
 
-  for (const auto& allowedHost : allowedHosts) {
+  for (const auto& allowed_host : allowed_hosts) {
     // subdomain wildcards; ".domain" doesn't match "*.domain", but "a.domain"
     // does
-    if (allowedHost.substr(0, 2) == "*." &&
-        host.length() >= allowedHost.length()) {
-      size_t pos = host.length() - allowedHost.length() + 1;
-      if (host.substr(pos) == allowedHost.substr(1)) {
+    if (allowed_host.substr(0, 2) == "*." &&
+        host.length() >= allowed_host.length()) {
+      size_t pos = host.length() - allowed_host.length() + 1;
+      if (host.substr(pos) == allowed_host.substr(1)) {
         return true;
       }
     }
 
     // literal match
-    if (host == allowedHost) {
+    if (host == allowed_host) {
       return true;
     }
   }
@@ -275,30 +412,34 @@ bool NetworkManager::IsUrlAllowed(const std::string& url) {
 }
 
 HttpRequestFuturePtr NetworkManager::HttpRequest(const HttpRequestArgs& args) {
-  bool useDownloadClient = !args.downloadFile.empty();
-  auto& client = useDownloadClient ? this->downloadClient : this->httpClient;
-  auto downloadFile = std::make_shared<RageFile>();
-  std::string downloadFilename;
+  auto download_file = std::make_shared<RageFile>();
+  std::string download_filename;
 
-  ix::HttpRequestArgsPtr req = client.createRequest(args.url, args.method);
-  req->body = args.body;
-  req->multipartBoundary = args.multipartBoundary;
+  ix::HttpRequestArgsPtr req =
+      this->helper_client_.createRequest(args.url_, args.method_);
+  req->body = args.body_;
+  req->multipartBoundary = args.multipart_boundary_;
 
   req->extraHeaders["User-Agent"] = this->GetUserAgent();
-  for (const auto& entry : args.headers) {
+  for (const auto& entry : args.headers_) {
     req->extraHeaders[entry.first] = entry.second;
   }
 
-  if (!args.downloadFile.empty()) {
-    downloadFilename = std::string("/Downloads/") + args.downloadFile;
-    if (!downloadFile->Open(
-            downloadFilename, RageFile::WRITE | RageFile::STREAMED)) {
+  if (!args.download_file_.empty()) {
+    download_filename = std::string("/Downloads/") + args.download_file_;
+    if (!download_file->Open(
+            download_filename, RageFile::WRITE | RageFile::STREAMED)) {
       req->cancel = true;
     }
 
-    req->onChunkCallback = [args, downloadFile, req](const std::string& data) {
-      if (downloadFile->Write(data.c_str(), data.size()) < 0) {
-        req->cancel = true;
+    // A weak reference: the request owns this callback, and a strong one would
+    // keep the request and its file object alive forever.
+    std::weak_ptr<ix::HttpRequestArgs> weak_req = req;
+    req->onChunkCallback = [download_file, weak_req](const std::string& data) {
+      if (download_file->Write(data.c_str(), data.size()) < 0) {
+        if (auto request = weak_req.lock()) {
+          request->cancel = true;
+        }
       }
     };
 
@@ -307,123 +448,127 @@ HttpRequestFuturePtr NetworkManager::HttpRequest(const HttpRequestArgs& args) {
     req->transferTimeout = INT_MAX;
   }
 
-  if (args.connectTimeout > 0) {
-    req->connectTimeout = args.connectTimeout;
+  if (args.connect_timeout_ > 0) {
+    req->connectTimeout = args.connect_timeout_;
   }
 
-  if (args.transferTimeout > 0) {
-    req->transferTimeout = args.transferTimeout;
+  if (args.transfer_timeout_ > 0) {
+    req->transferTimeout = args.transfer_timeout_;
   }
 
-  if (args.onProgress) {
-    req->onProgressCallback = args.onProgress;
+  if (args.on_progress_) {
+    req->onProgressCallback = args.on_progress_;
   }
 
-  {
-    std::lock_guard<std::mutex> lock(this->httpWorkerMutex);
-    this->httpWorkerQueue.push(
-        [this, useDownloadClient, req, args, downloadFile, downloadFilename]() {
-          if (this->shutdownWorkers.load()) {
-            return;
+  HttpRequestPool& pool = args.download_file_.empty() ? *this->request_pool_
+                                                      : *this->download_pool_;
+
+  pool.Enqueue(
+      req,
+      [this, req, args, download_file,
+       download_filename](ix::HttpClient& client) -> std::function<void()> {
+        if (this->shutdown_workers_.load()) {
+          return nullptr;
+        }
+
+        ix::HttpResponsePtr response =
+            client.request(req->url, req->verb, req->body, req);
+
+        if (!args.download_file_.empty()) {
+          std::string error = download_file->GetError();
+          download_file->Close();
+
+          if (!error.empty()) {
+            std::string error_message =
+                "could not write to " + download_file->GetPath() + ": " + error;
+            FILEMAN->Remove(download_filename);
+            return [args, error_message]() {
+              if (args.on_file_error_) {
+                args.on_file_error_(error_message);
+              }
+            };
           }
+        }
 
-          auto& workerClient =
-              useDownloadClient ? this->downloadClient : this->httpClient;
-
-          workerClient.performRequest(
-              req, [args, downloadFile,
-                    downloadFilename](const ix::HttpResponsePtr& response) {
-                if (!args.downloadFile.empty()) {
-                  std::string error = downloadFile->GetError();
-                  downloadFile->Close();
-
-                  if (!error.empty()) {
-                    std::string errorMessage = "could not write to " +
-                                               downloadFile->GetPath() + ": " +
-                                               error;
-                    if (args.onFileError) {
-                      args.onFileError(errorMessage);
-                    }
-
-                    FILEMAN->Remove(downloadFilename);
-                    return;
-                  }
-                }
-
-                if (args.onResponse) {
-                  args.onResponse(response);
-                }
-              });
-        });
-  }
-
-  this->httpWorkerCv.notify_one();
+        return [args, response]() {
+          if (args.on_response_) {
+            args.on_response_(response);
+          }
+        };
+      });
 
   return std::make_shared<HttpRequestFuture>(req);
 }
 
 WebSocketHandlePtr NetworkManager::WebSocket(const WebSocketArgs& args) {
   auto handle = std::make_shared<WebSocketHandle>();
-  handle->onClose = args.onClose;
+  handle->on_close_ = args.on_close_;
 
-  handle->webSocket.setUrl(args.url);
-  handle->webSocket.setTLSOptions(this->tlsOptions);
-  handle->webSocket.setOnMessageCallback(
-      [onMessage = args.onMessage](const ix::WebSocketMessagePtr& msg) {
-        if (onMessage) {
-          onMessage(*msg);
+  handle->web_socket_.setUrl(args.url_);
+  handle->web_socket_.setTLSOptions(this->tls_options_);
+
+  if (args.enable_deflate_) {
+    handle->web_socket_.enablePerMessageDeflate();
+  } else {
+    handle->web_socket_.disablePerMessageDeflate();
+  }
+
+  handle->web_socket_.setOnMessageCallback(
+      [on_message = args.on_message_](const ix::WebSocketMessagePtr& msg) {
+        if (on_message) {
+          on_message(*msg);
         }
       });
 
   ix::WebSocketHttpHeaders headers;
   headers["User-Agent"] = this->GetUserAgent();
-  for (const auto& entry : args.headers) {
+  for (const auto& entry : args.headers_) {
     headers[entry.first] = entry.second;
   }
-  handle->webSocket.setExtraHeaders(headers);
+  handle->web_socket_.setExtraHeaders(headers);
 
-  if (args.handshakeTimeout > -1) {
-    handle->webSocket.setHandshakeTimeout(args.handshakeTimeout);
+  if (args.handshake_timeout_ > -1) {
+    handle->web_socket_.setHandshakeTimeout(args.handshake_timeout_);
   }
 
-  if (args.pingInterval > -1) {
-    handle->webSocket.setPingInterval(args.pingInterval);
+  if (args.ping_interval_ > -1) {
+    handle->web_socket_.setPingInterval(args.ping_interval_);
   }
 
-  if (args.automaticReconnect) {
-    handle->webSocket.enableAutomaticReconnection();
+  if (args.automatic_reconnect_) {
+    handle->web_socket_.enableAutomaticReconnection();
   } else {
-    handle->webSocket.disableAutomaticReconnection();
+    handle->web_socket_.disableAutomaticReconnection();
   }
 
   {
-    std::lock_guard<std::mutex> lock(this->webSocketWorkerMutex);
-    this->webSocketWorkerQueue.push([this, handle]() {
-      if (this->shutdownWorkers.load()) {
+    std::lock_guard<std::mutex> lock(this->web_socket_worker_mutex_);
+    this->web_socket_worker_queue_.push([this, handle]() {
+      if (this->shutdown_workers_.load()) {
         return;
       }
 
-      handle->webSocket.start();
+      handle->web_socket_.start();
     });
   }
 
-  this->webSocketWorkerCv.notify_one();
+  this->web_socket_worker_cv_.notify_one();
 
   {
-    std::lock_guard<std::mutex> lock(this->webSocketHandlesMutex);
-    webSocketHandles.push_back(handle);
+    std::lock_guard<std::mutex> lock(this->web_socket_handles_mutex_);
+    web_socket_handles_.push_back(handle);
   }
 
   return handle;
 }
 
 std::string NetworkManager::UrlEncode(const std::string& value) {
-  return this->httpClient.urlEncode(value);
+  return this->helper_client_.urlEncode(value);
 }
 
 std::string NetworkManager::EncodeQueryParameters(
     const std::unordered_map<std::string, std::string>& query) {
-  return this->httpClient.serializeHttpParameters(query);
+  return this->helper_client_.serializeHttpParameters(query);
 }
 
 std::string NetworkManager::GetUserAgent() {
@@ -455,11 +600,11 @@ int HttpRequestFuture::Collect(lua_State* L) {
 int HttpRequestFuture::Cancel(lua_State* L) {
   void* udata = luaL_checkudata(L, 1, "HttpRequestFuture");
   auto fut = *static_cast<HttpRequestFuturePtr*>(udata);
-  fut->args->cancel = true;
+  fut->args_->cancel = true;
   return 0;
 }
 
-WebSocketHandle::~WebSocketHandle() { webSocket.stop(); }
+WebSocketHandle::~WebSocketHandle() { web_socket_.stop(); }
 
 int WebSocketHandle::Collect(lua_State* L) {
   void* udata = luaL_checkudata(L, 1, "WebSocketHandle");
@@ -473,11 +618,11 @@ int WebSocketHandle::Close(lua_State* L) {
   auto handle = *static_cast<WebSocketHandlePtr*>(udata);
 
   LUA->YieldLua();
-  handle->webSocket.stop();
+  handle->web_socket_.stop();
   LUA->UnyieldLua();
 
-  if (handle->onClose) {
-    handle->onClose();
+  if (handle->on_close_) {
+    handle->on_close_();
   }
 
   return 1;
@@ -493,7 +638,7 @@ int WebSocketHandle::Send(lua_State* L) {
 
   bool binary = lua_toboolean(L, 3);
 
-  auto info = handle->webSocket.send(data, binary);
+  auto info = handle->web_socket_.send(data, binary);
 
   lua_pushboolean(L, info.success);
   return 1;
@@ -503,14 +648,14 @@ int WebSocketHandle::Send(lua_State* L) {
 #include "LuaBinding.h"
 
 static void registerHttpRequestMetatable(lua_State* L) {
-  const luaL_Reg HttpRequest_meta[] = {
+  const luaL_Reg http_request_meta[] = {
       {"__gc", HttpRequestFuture::Collect},
       {"Cancel", HttpRequestFuture::Cancel},
       {NULL, NULL},
   };
 
   luaL_newmetatable(L, "HttpRequestFuture");
-  luaL_register(L, NULL, HttpRequest_meta);
+  luaL_register(L, NULL, http_request_meta);
   lua_pushvalue(L, -1);
   lua_setfield(L, -2, "__index");
   lua_pop(L, 1);
@@ -519,7 +664,7 @@ static void registerHttpRequestMetatable(lua_State* L) {
 REGISTER_WITH_LUA_FUNCTION(registerHttpRequestMetatable)
 
 static void registerWebSocketMetatable(lua_State* L) {
-  const luaL_Reg WebSocket_meta[] = {
+  const luaL_Reg web_socket_meta[] = {
       {"__gc", WebSocketHandle::Collect},
       {"Close", WebSocketHandle::Close},
       {"Send", WebSocketHandle::Send},
@@ -527,7 +672,7 @@ static void registerWebSocketMetatable(lua_State* L) {
   };
 
   luaL_newmetatable(L, "WebSocketHandle");
-  luaL_register(L, NULL, WebSocket_meta);
+  luaL_register(L, NULL, web_socket_meta);
   lua_pushvalue(L, -1);
   lua_setfield(L, -2, "__index");
   lua_pop(L, 1);
@@ -549,14 +694,14 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     luaL_checktype(L, 1, LUA_TTABLE);
 
     HttpRequestArgs args;
-    int onProgressRef = LUA_NOREF;
-    int onResponseRef = LUA_NOREF;
+    int on_progress_ref = LUA_NOREF;
+    int on_response_ref = LUA_NOREF;
 
     lua_getfield(L, 1, "url");
     if (lua_isnil(L, -1)) {
       luaL_error(L, "url is required");
     } else if (lua_isstring(L, -1)) {
-      args.url = lua_tostring(L, -1);
+      args.url_ = lua_tostring(L, -1);
     } else {
       luaL_error(L, "url must be a string");
     }
@@ -575,7 +720,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
           luaL_error(L, "unknown method: '%s'", method.c_str());
         }
 
-        args.method = method;
+        args.method_ = method;
       } else {
         luaL_error(L, "method must be a string");
       }
@@ -587,7 +732,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
       if (lua_isstring(L, -1)) {
         size_t len;
         const char* s = lua_tolstring(L, -1, &len);
-        args.body = std::string(s, len);
+        args.body_ = std::string(s, len);
       } else {
         luaL_error(L, "body must be a string");
       }
@@ -599,7 +744,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
       if (lua_isstring(L, -1)) {
         size_t len;
         const char* s = lua_tolstring(L, -1, &len);
-        args.multipartBoundary = std::string(s, len);
+        args.multipart_boundary_ = std::string(s, len);
       } else {
         luaL_error(L, "multipartBoundary must be a string");
       }
@@ -622,7 +767,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
           std::string key = lua_tostring(L, -2);
           std::string value = lua_tostring(L, -1);
 
-          args.headers[key] = value;
+          args.headers_[key] = value;
 
           lua_pop(L, 1);
         }
@@ -635,7 +780,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     lua_getfield(L, 1, "connectTimeout");
     if (!lua_isnil(L, -1)) {
       if (lua_isnumber(L, -1)) {
-        args.connectTimeout = lua_tointeger(L, -1);
+        args.connect_timeout_ = lua_tointeger(L, -1);
       } else {
         luaL_error(L, "connectTimeout must be an integer");
       }
@@ -645,7 +790,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     lua_getfield(L, 1, "transferTimeout");
     if (!lua_isnil(L, -1)) {
       if (lua_isnumber(L, -1)) {
-        args.transferTimeout = lua_tointeger(L, -1);
+        args.transfer_timeout_ = lua_tointeger(L, -1);
       } else {
         luaL_error(L, "transferTimeout must be an integer");
       }
@@ -655,7 +800,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     lua_getfield(L, 1, "downloadFile");
     if (!lua_isnil(L, -1)) {
       if (lua_isstring(L, -1)) {
-        args.downloadFile = lua_tostring(L, -1);
+        args.download_file_ = lua_tostring(L, -1);
       } else {
         luaL_error(L, "downloadFile must be a string");
       }
@@ -666,12 +811,12 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     if (!lua_isnil(L, -1)) {
       if (lua_isfunction(L, -1)) {
         lua_pushvalue(L, -1);
-        onProgressRef = luaL_ref(L, LUA_REGISTRYINDEX);
+        on_progress_ref = luaL_ref(L, LUA_REGISTRYINDEX);
 
-        args.onProgress = [p, onProgressRef](int current, int total) {
-          p->EnqueueMainThreadTask([current, total, onProgressRef]() {
+        args.on_progress_ = [p, on_progress_ref](int current, int total) {
+          p->EnqueueMainThreadTask([current, total, on_progress_ref]() {
             Lua* L = LUA->Get();
-            handleProgress(L, current, total, onProgressRef);
+            handleProgress(L, current, total, on_progress_ref);
             LUA->Release(L);
           });
 
@@ -687,45 +832,46 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     if (!lua_isnil(L, -1)) {
       if (lua_isfunction(L, -1)) {
         lua_pushvalue(L, -1);
-        onResponseRef = luaL_ref(L, LUA_REGISTRYINDEX);
+        on_response_ref = luaL_ref(L, LUA_REGISTRYINDEX);
       } else {
-        luaL_unref(L, LUA_REGISTRYINDEX, onProgressRef);
+        luaL_unref(L, LUA_REGISTRYINDEX, on_progress_ref);
         luaL_error(L, "onResponse must be a function");
       }
     }
     lua_pop(L, 1);
 
-    args.onFileError = [p, onProgressRef,
-                        onResponseRef](const std::string& errorMessage) {
-      p->EnqueueMainThreadTask([errorMessage, onProgressRef, onResponseRef]() {
+    args.on_file_error_ = [p, on_progress_ref,
+                           on_response_ref](const std::string& error_message) {
+      p->EnqueueMainThreadTask(
+          [error_message, on_progress_ref, on_response_ref]() {
+            Lua* L = LUA->Get();
+
+            luaL_unref(L, LUA_REGISTRYINDEX, on_progress_ref);
+
+            if (on_response_ref != LUA_NOREF) {
+              handleFileError(L, error_message, on_response_ref);
+            }
+
+            LUA->Release(L);
+          });
+    };
+
+    args.on_response_ = [p, on_progress_ref,
+                         on_response_ref](const ix::HttpResponsePtr& response) {
+      p->EnqueueMainThreadTask([response, on_progress_ref, on_response_ref]() {
         Lua* L = LUA->Get();
 
-        luaL_unref(L, LUA_REGISTRYINDEX, onProgressRef);
+        luaL_unref(L, LUA_REGISTRYINDEX, on_progress_ref);
 
-        if (onResponseRef != LUA_NOREF) {
-          handleFileError(L, errorMessage, onResponseRef);
+        if (on_response_ref != LUA_NOREF) {
+          handleHttpResponse(L, response, on_response_ref);
         }
 
         LUA->Release(L);
       });
     };
 
-    args.onResponse = [p, onProgressRef,
-                       onResponseRef](const ix::HttpResponsePtr& response) {
-      p->EnqueueMainThreadTask([response, onProgressRef, onResponseRef]() {
-        Lua* L = LUA->Get();
-
-        luaL_unref(L, LUA_REGISTRYINDEX, onProgressRef);
-
-        if (onResponseRef != LUA_NOREF) {
-          handleHttpResponse(L, response, onResponseRef);
-        }
-
-        LUA->Release(L);
-      });
-    };
-
-    if (p->IsUrlAllowed(args.url)) {
+    if (p->IsUrlAllowed(args.url_)) {
       auto fut = p->HttpRequest(args);
 
       void* vp = lua_newuserdata(L, sizeof(std::shared_ptr<HttpRequestFuture>));
@@ -734,10 +880,10 @@ class LunaNetworkManager : public Luna<NetworkManager> {
       lua_setmetatable(L, -2);
       return 1;
     } else {
-      LOG->Warn("blocked access to %s", args.url.c_str());
-      luaL_unref(L, LUA_REGISTRYINDEX, onProgressRef);
-      if (onResponseRef != LUA_NOREF) {
-        handleUrlForbidden(L, args.url, onResponseRef);
+      LOG->Warn("blocked access to %s", args.url_.c_str());
+      luaL_unref(L, LUA_REGISTRYINDEX, on_progress_ref);
+      if (on_response_ref != LUA_NOREF) {
+        handleUrlForbidden(L, args.url_, on_response_ref);
       }
       return 0;
     }
@@ -747,13 +893,13 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     luaL_checktype(L, 1, LUA_TTABLE);
 
     WebSocketArgs args;
-    int onMessageRef = LUA_NOREF;
+    int on_message_ref = LUA_NOREF;
 
     lua_getfield(L, 1, "url");
     if (lua_isnil(L, -1)) {
       luaL_error(L, "url is required");
     } else if (lua_isstring(L, -1)) {
-      args.url = lua_tostring(L, -1);
+      args.url_ = lua_tostring(L, -1);
     } else {
       luaL_error(L, "url must be a string");
     }
@@ -775,7 +921,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
           std::string key = lua_tostring(L, -2);
           std::string value = lua_tostring(L, -1);
 
-          args.headers[key] = value;
+          args.headers_[key] = value;
 
           lua_pop(L, 1);
         }
@@ -788,7 +934,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     lua_getfield(L, 1, "handshakeTimeout");
     if (!lua_isnil(L, -1)) {
       if (lua_isnumber(L, -1)) {
-        args.handshakeTimeout = lua_tointeger(L, -1);
+        args.handshake_timeout_ = lua_tointeger(L, -1);
       } else {
         luaL_error(L, "handshakeTimeout must be an integer");
       }
@@ -798,7 +944,7 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     lua_getfield(L, 1, "pingInterval");
     if (!lua_isnil(L, -1)) {
       if (lua_isnumber(L, -1)) {
-        args.pingInterval = lua_tointeger(L, -1);
+        args.ping_interval_ = lua_tointeger(L, -1);
       } else {
         luaL_error(L, "pingInterval must be an integer");
       }
@@ -808,9 +954,20 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     lua_getfield(L, 1, "automaticReconnect");
     if (!lua_isnil(L, -1)) {
       if (lua_isboolean(L, -1)) {
-        args.automaticReconnect = lua_toboolean(L, -1);
+        args.automatic_reconnect_ = lua_toboolean(L, -1);
       } else {
         luaL_error(L, "automaticReconnect must be a boolean");
+      }
+    }
+    lua_pop(L, 1);
+
+    args.enable_deflate_ = true;
+    lua_getfield(L, 1, "enableDeflate");
+    if (!lua_isnil(L, -1)) {
+      if (lua_isboolean(L, -1)) {
+        args.enable_deflate_ = lua_toboolean(L, -1);
+      } else {
+        luaL_error(L, "enableDeflate must be a boolean");
       }
     }
     lua_pop(L, 1);
@@ -819,48 +976,48 @@ class LunaNetworkManager : public Luna<NetworkManager> {
     if (!lua_isnil(L, -1)) {
       if (lua_isfunction(L, -1)) {
         lua_pushvalue(L, -1);
-        onMessageRef = luaL_ref(L, LUA_REGISTRYINDEX);
+        on_message_ref = luaL_ref(L, LUA_REGISTRYINDEX);
       } else {
         luaL_error(L, "onMessage must be a function");
       }
     }
     lua_pop(L, 1);
 
-    args.onMessage = [p, onMessageRef](const ix::WebSocketMessage& msg) {
+    args.on_message_ = [p, on_message_ref](const ix::WebSocketMessage& msg) {
       ix::WebSocketMessageType type = msg.type;
       std::string data = msg.str;
-      ix::WebSocketErrorInfo errorInfo = msg.errorInfo;
-      ix::WebSocketOpenInfo openInfo = msg.openInfo;
-      ix::WebSocketCloseInfo closeInfo = msg.closeInfo;
+      ix::WebSocketErrorInfo error_info = msg.errorInfo;
+      ix::WebSocketOpenInfo open_info = msg.openInfo;
+      ix::WebSocketCloseInfo close_info = msg.closeInfo;
       bool binary = msg.binary;
 
-      p->EnqueueMainThreadTask(
-          [type, data, errorInfo, openInfo, closeInfo, binary, onMessageRef]() {
-            Lua* L = LUA->Get();
-
-            if (onMessageRef != LUA_NOREF) {
-              handleMessage(
-                  L, type, data, errorInfo, openInfo, closeInfo, binary,
-                  onMessageRef);
-            }
-
-            LUA->Release(L);
-          });
-    };
-
-    args.onClose = [p, onMessageRef]() {
-      p->EnqueueMainThreadTask([onMessageRef]() {
+      p->EnqueueMainThreadTask([type, data, error_info, open_info, close_info,
+                                binary, on_message_ref]() {
         Lua* L = LUA->Get();
 
-        if (onMessageRef != LUA_NOREF) {
-          luaL_unref(L, LUA_REGISTRYINDEX, onMessageRef);
+        if (on_message_ref != LUA_NOREF) {
+          handleMessage(
+              L, type, data, error_info, open_info, close_info, binary,
+              on_message_ref);
         }
 
         LUA->Release(L);
       });
     };
 
-    if (p->IsUrlAllowed(args.url)) {
+    args.on_close_ = [p, on_message_ref]() {
+      p->EnqueueMainThreadTask([on_message_ref]() {
+        Lua* L = LUA->Get();
+
+        if (on_message_ref != LUA_NOREF) {
+          luaL_unref(L, LUA_REGISTRYINDEX, on_message_ref);
+        }
+
+        LUA->Release(L);
+      });
+    };
+
+    if (p->IsUrlAllowed(args.url_)) {
       auto handle = p->WebSocket(args);
 
       void* vp = lua_newuserdata(L, sizeof(std::shared_ptr<WebSocketHandle>));
@@ -869,9 +1026,9 @@ class LunaNetworkManager : public Luna<NetworkManager> {
       lua_setmetatable(L, -2);
       return 1;
     } else {
-      LOG->Warn("blocked access to %s", args.url.c_str());
-      if (onMessageRef != LUA_NOREF) {
-        handleWebSocketUrlForbidden(L, args.url, onMessageRef);
+      LOG->Warn("blocked access to %s", args.url_.c_str());
+      if (on_message_ref != LUA_NOREF) {
+        handleWebSocketUrlForbidden(L, args.url_, on_message_ref);
       }
       return 0;
     }
@@ -926,9 +1083,10 @@ class LunaNetworkManager : public Luna<NetworkManager> {
   }
 
  private:
-  static void handleUrlForbidden(Lua* L, std::string& url, int onResponseRef) {
-    lua_rawgeti(L, LUA_REGISTRYINDEX, onResponseRef);
-    luaL_unref(L, LUA_REGISTRYINDEX, onResponseRef);
+  static void handleUrlForbidden(
+      Lua* L, std::string& url, int on_response_ref) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, on_response_ref);
+    luaL_unref(L, LUA_REGISTRYINDEX, on_response_ref);
 
     lua_newtable(L);
 
@@ -943,16 +1101,16 @@ class LunaNetworkManager : public Luna<NetworkManager> {
   }
 
   static void handleFileError(
-      Lua* L, const std::string& errorMessage, int onResponseRef) {
-    lua_rawgeti(L, LUA_REGISTRYINDEX, onResponseRef);
-    luaL_unref(L, LUA_REGISTRYINDEX, onResponseRef);
+      Lua* L, const std::string& error_message, int on_response_ref) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, on_response_ref);
+    luaL_unref(L, LUA_REGISTRYINDEX, on_response_ref);
 
     lua_newtable(L);
 
     LuaHelpers::Push(L, HttpErrorCode_FileError);
     lua_setfield(L, -2, "error");
 
-    lua_pushstring(L, errorMessage.c_str());
+    lua_pushstring(L, error_message.c_str());
     lua_setfield(L, -2, "errorMessage");
 
     std::string error = "Lua error in HTTP response handler: ";
@@ -960,9 +1118,9 @@ class LunaNetworkManager : public Luna<NetworkManager> {
   }
 
   static void handleHttpResponse(
-      Lua* L, const ix::HttpResponsePtr& response, int onResponseRef) {
-    lua_rawgeti(L, LUA_REGISTRYINDEX, onResponseRef);
-    luaL_unref(L, LUA_REGISTRYINDEX, onResponseRef);
+      Lua* L, const ix::HttpResponsePtr& response, int on_response_ref) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, on_response_ref);
+    luaL_unref(L, LUA_REGISTRYINDEX, on_response_ref);
 
     lua_newtable(L);
 
@@ -1052,8 +1210,8 @@ class LunaNetworkManager : public Luna<NetworkManager> {
   }
 
   static void handleProgress(
-      Lua* L, int current, int total, int onProgressRef) {
-    lua_rawgeti(L, LUA_REGISTRYINDEX, onProgressRef);
+      Lua* L, int current, int total, int on_progress_ref) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, on_progress_ref);
     lua_pushinteger(L, current);
     lua_pushinteger(L, total);
 
@@ -1062,9 +1220,9 @@ class LunaNetworkManager : public Luna<NetworkManager> {
   }
 
   static void handleWebSocketUrlForbidden(
-      Lua* L, std::string& url, int onMessageRef) {
-    lua_rawgeti(L, LUA_REGISTRYINDEX, onMessageRef);
-    luaL_unref(L, LUA_REGISTRYINDEX, onMessageRef);
+      Lua* L, std::string& url, int on_message_ref) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, on_message_ref);
+    luaL_unref(L, LUA_REGISTRYINDEX, on_message_ref);
 
     lua_newtable(L);
 
@@ -1080,10 +1238,11 @@ class LunaNetworkManager : public Luna<NetworkManager> {
 
   static void handleMessage(
       Lua* L, ix::WebSocketMessageType type, const std::string& data,
-      const ix::WebSocketErrorInfo& errorInfo,
-      const ix::WebSocketOpenInfo& openInfo,
-      const ix::WebSocketCloseInfo& closeInfo, bool binary, int onMessageRef) {
-    lua_rawgeti(L, LUA_REGISTRYINDEX, onMessageRef);
+      const ix::WebSocketErrorInfo& error_info,
+      const ix::WebSocketOpenInfo& open_info,
+      const ix::WebSocketCloseInfo& close_info, bool binary,
+      int on_message_ref) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, on_message_ref);
 
     lua_newtable(L);
 
@@ -1102,50 +1261,50 @@ class LunaNetworkManager : public Luna<NetworkManager> {
         LuaHelpers::Push(L, WebSocketMessageType_Open);
         lua_setfield(L, -2, "type");
 
-        lua_pushstring(L, openInfo.uri.c_str());
+        lua_pushstring(L, open_info.uri.c_str());
         lua_setfield(L, -2, "uri");
 
         lua_newtable(L);
-        for (const auto& entry : openInfo.headers) {
+        for (const auto& entry : open_info.headers) {
           lua_pushstring(L, entry.second.c_str());
           lua_setfield(L, -2, entry.first.c_str());
         }
         lua_setfield(L, -2, "headers");
 
-        lua_pushstring(L, openInfo.protocol.c_str());
+        lua_pushstring(L, open_info.protocol.c_str());
         lua_setfield(L, -2, "protocol");
         break;
       case ix::WebSocketMessageType::Close:
         LuaHelpers::Push(L, WebSocketMessageType_Close);
         lua_setfield(L, -2, "type");
 
-        lua_pushstring(L, closeInfo.reason.c_str());
+        lua_pushstring(L, close_info.reason.c_str());
         lua_setfield(L, -2, "reason");
 
-        lua_pushboolean(L, closeInfo.remote);
+        lua_pushboolean(L, close_info.remote);
         lua_setfield(L, -2, "remote");
         break;
       case ix::WebSocketMessageType::Error:
         LuaHelpers::Push(L, WebSocketMessageType_Error);
         lua_setfield(L, -2, "type");
 
-        lua_pushinteger(L, errorInfo.retries);
+        lua_pushinteger(L, error_info.retries);
         lua_setfield(L, -2, "retries");
 
-        lua_pushnumber(L, errorInfo.wait_time);
+        lua_pushnumber(L, error_info.wait_time);
         lua_setfield(L, -2, "waitTime");
 
-        if (errorInfo.http_status > 0) {
-          lua_pushinteger(L, errorInfo.http_status);
+        if (error_info.http_status > 0) {
+          lua_pushinteger(L, error_info.http_status);
         } else {
           lua_pushnil(L);
         }
         lua_setfield(L, -2, "httpStatusCode");
 
-        lua_pushstring(L, errorInfo.reason.c_str());
+        lua_pushstring(L, error_info.reason.c_str());
         lua_setfield(L, -2, "reason");
 
-        lua_pushboolean(L, errorInfo.decompressionError);
+        lua_pushboolean(L, error_info.decompressionError);
         lua_setfield(L, -2, "decompressionError");
         break;
       case ix::WebSocketMessageType::Ping:

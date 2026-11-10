@@ -1,10 +1,10 @@
 #include "ScoreDisplay.h"
 
 void ScoreDisplay::Init(
-    const PlayerState* pPlayerState,
-    const PlayerStageStats* pPlayerStageStats) {
-  m_pPlayerState = pPlayerState;
-  m_pPlayerStageStats = pPlayerStageStats;
+    const PlayerState* player_state,
+    const PlayerStageStats* player_stage_stats) {
+  player_state_ = player_state;
+  player_stage_stats_ = player_stage_stats;
 }
 
 /*

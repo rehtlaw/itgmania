@@ -10,27 +10,27 @@
 class RageFileDriverSlice : public RageFileObj {
  public:
   /* pFile will be freed if DeleteFileWhenFinished is called. */
-  RageFileDriverSlice(RageFileBasic* pFile, int iOffset, int iFileSize);
+  RageFileDriverSlice(RageFileBasic* file, int offset, int file_size);
   RageFileDriverSlice(const RageFileDriverSlice& cpy);
   ~RageFileDriverSlice();
   RageFileDriverSlice* Copy() const;
 
-  void DeleteFileWhenFinished() { m_bFileOwned = true; }
+  void DeleteFileWhenFinished() { file_owned_ = true; }
 
-  int ReadInternal(void* pBuffer, size_t iBytes);
+  int ReadInternal(void* buffer, size_t bytes);
   int WriteInternal(const void* /* pBuffer */, size_t /* iBytes */) {
     SetError("Not implemented");
     return -1;
   }
-  int SeekInternal(int iOffset);
-  int GetFileSize() const { return m_iFileSize; }
-  int GetFD() { return m_pFile->GetFD(); }
+  int SeekInternal(int offset);
+  int GetFileSize() const { return file_size_; }
+  int GetFD() { return file_->GetFD(); }
 
  private:
-  RageFileBasic* m_pFile;
-  int m_iFilePos;
-  int m_iOffset, m_iFileSize;
-  bool m_bFileOwned;
+  RageFileBasic* file_;
+  int file_pos_;
+  int offset_, file_size_;
+  bool file_owned_;
 };
 
 #endif

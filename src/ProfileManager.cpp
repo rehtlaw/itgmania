@@ -1,8 +1,10 @@
 #include "ProfileManager.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
-#include <map>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -41,19 +43,18 @@ ProfileManager* PROFILEMAN =
 #define MAX_ID 99999999
 
 static void DefaultLocalProfileIDInit(
-    size_t /*PlayerNumber*/ i, std::string& sNameOut,
-    std::string& defaultValueOut) {
-  sNameOut = ssprintf("DefaultLocalProfileIDP%d", int(i + 1));
-  defaultValueOut = "";
+    size_t /*PlayerNumber*/ i, std::string& name_out,
+    std::string& default_value_out) {
+  name_out = ssprintf("DefaultLocalProfileIDP%d", int(i + 1));
+  default_value_out = "";
 }
 
-Preference<bool> ProfileManager::m_bProfileStepEdits("ProfileStepEdits", true);
-Preference<bool> ProfileManager::m_bProfileCourseEdits(
+Preference<bool> ProfileManager::profile_step_edits_("ProfileStepEdits", true);
+Preference<bool> ProfileManager::profile_course_edits_(
     "ProfileCourseEdits", true);
-Preference1D<std::string> ProfileManager::m_sDefaultLocalProfileID(
+Preference1D<std::string> ProfileManager::default_local_profile_id_(
     DefaultLocalProfileIDInit, NUM_PLAYERS);
 
-const std::string NEW_MEM_CARD_NAME = "";
 const std::string USER_PROFILES_DIR = "/Save/LocalProfiles/";
 const std::string MACHINE_PROFILE_DIR = "/Save/MachineProfile/";
 const std::string LAST_GOOD_SUBDIR = "LastGood/";
@@ -64,19 +65,46 @@ static Preference<std::string> g_sMemoryCardProfileImportSubdirs(
     "MemoryCardProfileImportSubdirs",
     "StepMania 5.1;StepMania 5;In The Groove 2");
 
-static std::string LocalProfileIDToDir(const std::string& sProfileID) {
-  return USER_PROFILES_DIR + sProfileID + "/";
+static std::string LocalProfileIDToDir(const std::string& profile_id) {
+  return USER_PROFILES_DIR + profile_id + "/";
 }
-static std::string LocalProfileDirToID(const std::string& sDir) {
-  return Basename(sDir);
+
+// Sanitize a display name so it is safe to embed in a directory name.
+constexpr size_t MAX_DISPLAY_NAME_IN_DIR = 32;
+static std::string SanitizeForDirName(const std::string& name) {
+  std::string result;
+
+  result.reserve(name.size());
+  for (unsigned char c : name) {
+    // Allow only alphanumeric characters, underscore, and dash.
+    if (std::isalnum(c) || c == '_' || c == '-') {
+      result += static_cast<char>(c);
+    } else {
+      result += '_';
+    }
+  }
+  // Cap length.
+  if (result.size() > MAX_DISPLAY_NAME_IN_DIR) {
+    result.resize(MAX_DISPLAY_NAME_IN_DIR);
+  }
+  // If the result is all underscores (e.g. the name was only spaces/periods),
+  // treat it as empty so the caller falls back to the number-only format.
+  if (result.find_first_not_of('_') == std::string::npos) {
+    return "";
+  }
+  return result;
+}
+
+static std::string LocalProfileDirToID(const std::string& dir) {
+  return Basename(dir);
 }
 
 struct DirAndProfile {
-  std::string sDir;
-  Profile profile;
+  std::string dir_;
+  Profile profile_;
   void swap(DirAndProfile& other) {
-    sDir.swap(other.sDir);
-    profile.swap(other.profile);
+    dir_.swap(other.dir_);
+    profile_.swap(other.profile_);
   }
 };
 static std::vector<DirAndProfile> g_vLocalProfile;
@@ -88,9 +116,9 @@ static ThemeMetric<int> NUM_FIXED_PROFILES(
   THEME->GetMetric(                   \
       "ProfileManager", ssprintf("FixedProfileCharacterID%d", int(i + 1)))
 
-ProfileManager::ProfileManager() : m_stats_prefix("") {
-  m_pMachineProfile = new Profile;
-  FOREACH_PlayerNumber(pn) m_pMemoryCardProfile[pn] = new Profile;
+ProfileManager::ProfileManager() : stats_prefix_("") {
+  machine_profile_ = new Profile;
+  FOREACH_PlayerNumber(pn) memory_card_profile_[pn] = new Profile;
 
   // Register with Lua.
   {
@@ -106,17 +134,18 @@ ProfileManager::~ProfileManager() {
   // Unregister with Lua.
   LUA->UnsetGlobal("PROFILEMAN");
 
-  RageUtil::SafeDelete(m_pMachineProfile);
-  FOREACH_PlayerNumber(pn) RageUtil::SafeDelete(m_pMemoryCardProfile[pn]);
+  RageUtil::SafeDelete(machine_profile_);
+  FOREACH_PlayerNumber(pn) RageUtil::SafeDelete(memory_card_profile_[pn]);
 }
 
 void ProfileManager::Init() {
   FOREACH_PlayerNumber(p) {
-    m_bWasLoadedFromMemoryCard[p] = false;
-    m_bLastLoadWasTamperedOrCorrupt[p] = false;
-    m_bLastLoadWasFromLastGood[p] = false;
-    m_bNeedToBackUpLastLoad[p] = false;
-    m_bNewProfile[p] = false;
+    was_loaded_from_memory_card_[p] = false;
+    last_load_was_tampered_or_corrupt_[p] = false;
+    last_load_was_from_last_good_[p] = false;
+    need_to_back_up_last_load_[p] = false;
+    new_profile_[p] = false;
+    stats_prefix_change_failed_[p] = false;
   }
 
   LoadMachineProfile();
@@ -131,16 +160,16 @@ void ProfileManager::Init() {
     }
 
     for (int i = g_vLocalProfile.size(); i < NUM_FIXED_PROFILES; i++) {
-      std::string sCharacterID = FIXED_PROFILE_CHARACTER_ID(i);
-      Character* pCharacter = CHARMAN->GetCharacterFromID(sCharacterID);
-      ASSERT_M(pCharacter != nullptr, sCharacterID);
-      std::string sProfileID;
-      bool b = CreateLocalProfile(pCharacter->GetDisplayName(), sProfileID);
+      std::string character_id = FIXED_PROFILE_CHARACTER_ID(i);
+      Character* character = CHARMAN->GetCharacterFromID(character_id);
+      ASSERT_M(character != nullptr, character_id);
+      std::string profile_id;
+      bool b = CreateLocalProfile(character->GetDisplayName(), profile_id);
       ASSERT(b);
-      Profile* pProfile = GetLocalProfile(sProfileID);
-      ASSERT_M(pProfile != nullptr, sProfileID);
-      pProfile->m_sCharacterID = sCharacterID;
-      SaveLocalProfile(sProfileID);
+      Profile* profile = GetLocalProfile(profile_id);
+      ASSERT_M(profile != nullptr, profile_id);
+      profile->character_id_ = character_id;
+      SaveLocalProfile(profile_id);
     }
 
     ASSERT((int)g_vLocalProfile.size() == NUM_FIXED_PROFILES);
@@ -150,59 +179,78 @@ void ProfileManager::Init() {
 bool ProfileManager::FixedProfiles() const { return FIXED_PROFILES; }
 
 ProfileLoadResult ProfileManager::LoadProfile(
-    PlayerNumber pn, std::string sProfileDir, bool bIsMemCard) {
+    PlayerNumber pn, std::string profile_dir, bool is_mem_card) {
   LOG->Trace(
-      "LoadingProfile P%d, %s, %d", pn + 1, sProfileDir.c_str(), bIsMemCard);
+      "LoadingProfile P%d, %s, %d", pn + 1, profile_dir.c_str(), is_mem_card);
 
-  ASSERT(!sProfileDir.empty());
-  ASSERT(Right(sProfileDir, 1) == "/");
+  ASSERT(!profile_dir.empty());
+  ASSERT(Right(profile_dir, 1) == "/");
 
-  m_sProfileDir[pn] = sProfileDir;
-  m_bWasLoadedFromMemoryCard[pn] = bIsMemCard;
-  m_bLastLoadWasFromLastGood[pn] = false;
-  m_bNeedToBackUpLastLoad[pn] = false;
+  profile_dir_[pn] = profile_dir;
+  was_loaded_from_memory_card_[pn] = is_mem_card;
+  last_load_was_from_last_good_[pn] = false;
+  need_to_back_up_last_load_[pn] = false;
+  stats_prefix_change_failed_[pn] = false;
 
   // Try to load the original, non-backup data.
   ProfileLoadResult lr = GetProfile(pn)->LoadAllFromDir(
-      m_sProfileDir[pn], PREFSMAN->m_bSignProfileData);
+      profile_dir_[pn], PREFSMAN->sign_profile_data_);
 
-  std::string sBackupDir = m_sProfileDir[pn] + LAST_GOOD_SUBDIR;
+  std::string backup_dir = profile_dir_[pn] + LAST_GOOD_SUBDIR;
 
   if (lr == ProfileLoadResult_Success) {
     /* Next time the profile is written, move this good profile into LastGood.
      */
-    m_bNeedToBackUpLastLoad[pn] = true;
+    need_to_back_up_last_load_[pn] = true;
   }
 
-  m_bLastLoadWasTamperedOrCorrupt[pn] = lr == ProfileLoadResult_FailedTampered;
+  last_load_was_tampered_or_corrupt_[pn] =
+      lr == ProfileLoadResult_FailedTampered;
 
   //
-  // Try to load from the backup if the original data fails to load
+  // Try to load from the backup if the original data is corrupt or missing.
   //
-  if (lr == ProfileLoadResult_FailedTampered) {
-    lr = GetProfile(pn)->LoadAllFromDir(
-        sBackupDir, PREFSMAN->m_bSignProfileData);
-    m_bLastLoadWasFromLastGood[pn] = lr == ProfileLoadResult_Success;
+  if (lr == ProfileLoadResult_FailedTampered ||
+      lr == ProfileLoadResult_FailedNoProfile) {
+    const ProfileLoadResult primary_lr = lr;
 
-    /* If the LastGood profile doesn't exist at all, and the actual profile was
-     * failed_tampered, then the error should be failed_tampered and not
-     * failed_no_profile. */
-    if (lr == ProfileLoadResult_FailedNoProfile) {
-      LOG->Trace(
-          "Profile was corrupt and LastGood for %s doesn't exist; error is "
-          "ProfileLoadResult_FailedTampered",
-          sProfileDir.c_str());
-      lr = ProfileLoadResult_FailedTampered;
+    if (primary_lr == ProfileLoadResult_FailedNoProfile) {
+      // Validate LastGood separately so a missing or invalid backup does not
+      // overwrite useful non-stats data loaded from the primary directory.
+      Profile backup_profile;
+      lr = backup_profile.LoadStatsFromDir(
+          backup_dir, PREFSMAN->sign_profile_data_);
+    }
+    if (primary_lr == ProfileLoadResult_FailedTampered ||
+        lr == ProfileLoadResult_Success) {
+      lr = GetProfile(pn)->LoadAllFromDir(
+          backup_dir, PREFSMAN->sign_profile_data_);
+    }
+    last_load_was_from_last_good_[pn] = lr == ProfileLoadResult_Success;
+
+    // If the backup also fails, preserve the primary load result.
+    // (a new profile should remain FailedNoProfile)
+    if (!last_load_was_from_last_good_[pn]) {
+      lr = primary_lr;
     }
   }
 
   if (lr == ProfileLoadResult_Success) {
     Profile* prof = GetProfile(pn);
-    if (prof->m_sDisplayName.empty()) {
-      prof->m_sDisplayName = PlayerNumberToLocalizedString(pn);
+    if (prof->display_name_.empty()) {
+      prof->display_name_ = PlayerNumberToLocalizedString(pn);
     }
-    prof->LoadCustomFunction(sProfileDir, pn);
-    prof->LoadSongsFromDir(sProfileDir, ProfileSlot(pn));
+    prof->LoadCustomFunction(profile_dir, pn);
+
+    // LoadSongsFromDir stops starting songs after this limit. Allow time to
+    // finish the last one.
+    const float last_song_seconds = 3;
+    MEMCARDMAN->SetCardAccessTimeLimit(
+        pn, PREFSMAN->custom_songs_load_timeout_ + last_song_seconds);
+    prof->LoadSongsFromDir(profile_dir, ProfileSlot(pn));
+
+    // Give the rest of the access, such as loading edits, a fresh limit.
+    MEMCARDMAN->SetCardAccessTimeLimit(pn, 15);
   }
 
   LOG->Trace("Done loading profile - result %d", lr);
@@ -211,60 +259,63 @@ ProfileLoadResult ProfileManager::LoadProfile(
 }
 
 bool ProfileManager::LoadLocalProfileFromMachine(PlayerNumber pn) {
-  std::string sProfileID = m_sDefaultLocalProfileID[pn];
-  if (sProfileID.empty()) {
-    m_sProfileDir[pn] = "";
+  std::string profile_id = default_local_profile_id_[pn];
+  if (profile_id.empty()) {
+    profile_dir_[pn] = "";
     return false;
   }
 
   // Make sure the profile is currently not in use by another player
   FOREACH_HumanPlayer(pl) {
     if (PROFILEMAN->IsPersistentProfile(pl) &&
-        PROFILEMAN->GetProfile(pl) == PROFILEMAN->GetLocalProfile(sProfileID)) {
-      m_sProfileDir[pn] = "";
+        PROFILEMAN->GetProfile(pl) == PROFILEMAN->GetLocalProfile(profile_id)) {
+      profile_dir_[pn] = "";
       return false;
     }
   }
 
-  m_sProfileDir[pn] = LocalProfileIDToDir(sProfileID);
-  m_bWasLoadedFromMemoryCard[pn] = false;
-  m_bLastLoadWasFromLastGood[pn] = false;
+  profile_dir_[pn] = LocalProfileIDToDir(profile_id);
+  was_loaded_from_memory_card_[pn] = false;
+  last_load_was_from_last_good_[pn] = false;
+  stats_prefix_change_failed_[pn] = false;
 
-  if (GetLocalProfile(sProfileID) == nullptr) {
-    m_sProfileDir[pn] = "";
+  if (GetLocalProfile(profile_id) == nullptr) {
+    profile_dir_[pn] = "";
     return false;
   }
 
-  GetProfile(pn)->LoadCustomFunction(m_sProfileDir[pn], pn);
+  GetProfile(pn)->LoadCustomFunction(profile_dir_[pn], pn);
 
   return true;
 }
 
 void ProfileManager::GetMemoryCardProfileDirectoriesToTry(
-    std::vector<std::string>& asDirsToTry) {
+    std::vector<std::string>& dirs_to_try) {
   /* Try to load the preferred profile. */
-  asDirsToTry.push_back(PREFSMAN->m_sMemoryCardProfileSubdir.Get());
+  dirs_to_try.push_back(PREFSMAN->memory_card_profile_subdir_.Get());
 
   /* If that failed, try loading from all fallback directories. */
-  split(g_sMemoryCardProfileImportSubdirs, ";", asDirsToTry, true);
+  split(g_sMemoryCardProfileImportSubdirs, ";", dirs_to_try, true);
 }
 
 bool ProfileManager::LoadProfileFromMemoryCard(
-    PlayerNumber pn, bool bLoadEdits) {
-  UnloadProfile(pn);
-
-  // mount slot
-  if (MEMCARDMAN->GetCardState(pn) != MemoryCardState_Ready) {
+    PlayerNumber pn, bool load_edits) {
+  // The card must be ready and mounted to determine if a profile already
+  // exists on the card.
+  if (MEMCARDMAN->GetCardState(pn) != MemoryCardState_Ready ||
+      !MEMCARDMAN->IsMounted(pn)) {
     return false;
   }
 
-  std::vector<std::string> asDirsToTry;
-  GetMemoryCardProfileDirectoriesToTry(asDirsToTry);
-  m_bNewProfile[pn] = true;
+  UnloadProfile(pn);
 
-  for (unsigned i = 0; i < asDirsToTry.size(); ++i) {
-    const std::string& sSubdir = asDirsToTry[i];
-    std::string sDir = MEM_CARD_MOUNT_POINT[pn] + sSubdir + "/";
+  std::vector<std::string> dirs_to_try;
+  GetMemoryCardProfileDirectoriesToTry(dirs_to_try);
+  new_profile_[pn] = true;
+
+  for (unsigned i = 0; i < dirs_to_try.size(); ++i) {
+    const std::string& subdir = dirs_to_try[i];
+    std::string dir = MEM_CARD_MOUNT_POINT[pn] + subdir + "/";
 
     /* If the load fails with ProfileLoadResult_FailedNoProfile, keep searching.
      * However, if it fails with failed_tampered, data existed but couldn't be
@@ -274,19 +325,14 @@ bool ProfileManager::LoadProfileFromMemoryCard(
      * but we also want to import scores in the case where the player created
      * a directory for edits before playing, so keep searching if the directory
      * exists with exists with no scores. */
-    ProfileLoadResult res = LoadProfile(pn, sDir, true);
+    ProfileLoadResult res = LoadProfile(pn, dir, true);
     if (res == ProfileLoadResult_Success) {
-      m_bNewProfile[pn] = false;
-      /* If importing, store the directory we imported from, for display
-       * purposes. */
-      if (i > 0) {
-        m_sProfileDirImportedFrom[pn] = asDirsToTry[i];
-      }
+      new_profile_[pn] = false;
       break;
     }
 
     if (res == ProfileLoadResult_FailedTampered) {
-      m_bNewProfile[pn] = false;
+      new_profile_[pn] = false;
       break;
     }
   }
@@ -294,20 +340,20 @@ bool ProfileManager::LoadProfileFromMemoryCard(
   /* If we imported a profile fallback directory, change the memory card
    * directory back to the preferred directory: never write over imported
    * scores. */
-  m_sProfileDir[pn] = MEM_CARD_MOUNT_POINT[pn] +
-                      (std::string)PREFSMAN->m_sMemoryCardProfileSubdir + "/";
+  profile_dir_[pn] = MEM_CARD_MOUNT_POINT[pn] +
+                     (std::string)PREFSMAN->memory_card_profile_subdir_ + "/";
 
   /* Load edits from all fallback directories, newest first. */
-  if (bLoadEdits) {
-    for (unsigned i = 0; i < asDirsToTry.size(); ++i) {
-      const std::string& sSubdir = asDirsToTry[i];
-      std::string sDir = MEM_CARD_MOUNT_POINT[pn] + sSubdir + "/";
+  if (load_edits) {
+    for (unsigned i = 0; i < dirs_to_try.size(); ++i) {
+      const std::string& subdir = dirs_to_try[i];
+      std::string dir = MEM_CARD_MOUNT_POINT[pn] + subdir + "/";
 
-      if (m_bProfileStepEdits) {
-        SONGMAN->LoadStepEditsFromProfileDir(sDir, (ProfileSlot)pn);
+      if (profile_step_edits_) {
+        SONGMAN->LoadStepEditsFromProfileDir(dir, (ProfileSlot)pn);
       }
-      if (m_bProfileCourseEdits) {
-        SONGMAN->LoadCourseEditsFromProfileDir(sDir, (ProfileSlot)pn);
+      if (profile_course_edits_) {
+        SONGMAN->LoadCourseEditsFromProfileDir(dir, (ProfileSlot)pn);
       }
     }
   }
@@ -317,8 +363,8 @@ bool ProfileManager::LoadProfileFromMemoryCard(
 }
 
 bool ProfileManager::LoadFirstAvailableProfile(
-    PlayerNumber pn, bool bLoadEdits) {
-  if (LoadProfileFromMemoryCard(pn, bLoadEdits)) {
+    PlayerNumber pn, bool load_edits) {
+  if (LoadProfileFromMemoryCard(pn, load_edits)) {
     return true;
   }
 
@@ -330,18 +376,18 @@ bool ProfileManager::LoadFirstAvailableProfile(
 }
 
 bool ProfileManager::FastLoadProfileNameFromMemoryCard(
-    std::string sRootDir, std::string& sName) const {
-  std::vector<std::string> asDirsToTry;
-  GetMemoryCardProfileDirectoriesToTry(asDirsToTry);
+    std::string root_dir, std::string& name) const {
+  std::vector<std::string> dirs_to_try;
+  GetMemoryCardProfileDirectoriesToTry(dirs_to_try);
 
-  for (unsigned i = 0; i < asDirsToTry.size(); ++i) {
-    const std::string& sSubdir = asDirsToTry[i];
-    std::string sDir = sRootDir + sSubdir + "/";
+  for (unsigned i = 0; i < dirs_to_try.size(); ++i) {
+    const std::string& subdir = dirs_to_try[i];
+    std::string dir = root_dir + subdir + "/";
 
     Profile profile;
-    ProfileLoadResult res = profile.LoadEditableDataFromDir(sDir);
+    ProfileLoadResult res = profile.LoadEditableDataFromDir(dir);
     if (res == ProfileLoadResult_Success) {
-      sName = profile.GetDisplayNameOrHighScoreName();
+      name = profile.GetDisplayNameOrHighScoreName();
       return true;
     } else if (res != ProfileLoadResult_FailedNoProfile) {
       break;
@@ -352,7 +398,10 @@ bool ProfileManager::FastLoadProfileNameFromMemoryCard(
 }
 
 bool ProfileManager::SaveProfile(PlayerNumber pn) const {
-  if (m_sProfileDir[pn].empty()) {
+  if (profile_dir_[pn].empty()) {
+    return false;
+  }
+  if (stats_prefix_change_failed_[pn]) {
     return false;
   }
 
@@ -363,54 +412,79 @@ bool ProfileManager::SaveProfile(PlayerNumber pn) const {
    * if we save the profile more than once, we haven't re-validated the
    * newly written data.)
    */
-  if (m_bNeedToBackUpLastLoad[pn]) {
-    m_bNeedToBackUpLastLoad[pn] = false;
-    std::string sBackupDir = m_sProfileDir[pn] + LAST_GOOD_SUBDIR;
-    Profile::MoveBackupToDir(m_sProfileDir[pn], sBackupDir);
+  if (need_to_back_up_last_load_[pn]) {
+    need_to_back_up_last_load_[pn] = false;
+    std::string backup_dir = profile_dir_[pn] + LAST_GOOD_SUBDIR;
+    Profile::MoveBackupToDir(profile_dir_[pn], backup_dir);
   }
 
   bool b = GetProfile(pn)->SaveAllToDir(
-      m_sProfileDir[pn], PREFSMAN->m_bSignProfileData);
+      profile_dir_[pn], PREFSMAN->sign_profile_data_);
 
   return b;
 }
 
-bool ProfileManager::SaveLocalProfile(std::string sProfileID) {
-  const Profile* pProfile = GetLocalProfile(sProfileID);
-  ASSERT(pProfile != nullptr);
-  std::string sDir = LocalProfileIDToDir(sProfileID);
-  bool b = pProfile->SaveAllToDir(sDir, PREFSMAN->m_bSignProfileData);
+bool ProfileManager::SaveLocalProfile(std::string profile_id) {
+  const Profile* profile = GetLocalProfile(profile_id);
+  ASSERT(profile != nullptr);
+  std::string dir = LocalProfileIDToDir(profile_id);
+  bool b = profile->SaveAllToDir(dir, PREFSMAN->sign_profile_data_);
   return b;
 }
 
 void ProfileManager::UnloadProfile(PlayerNumber pn) {
-  if (m_sProfileDir[pn].empty()) {
+  if (profile_dir_[pn].empty()) {
     // Don't bother unloading a profile that wasn't loaded in the first place.
     // Saves us an expensive and pointless trip through all the songs.
     return;
   }
-  m_sProfileDir[pn] = "";
-  m_sProfileDirImportedFrom[pn] = "";
-  m_bWasLoadedFromMemoryCard[pn] = false;
-  m_bLastLoadWasTamperedOrCorrupt[pn] = false;
-  m_bLastLoadWasFromLastGood[pn] = false;
-  m_bNeedToBackUpLastLoad[pn] = false;
-  m_pMemoryCardProfile[pn]->InitAll();
+  profile_dir_[pn] = "";
+  was_loaded_from_memory_card_[pn] = false;
+  last_load_was_tampered_or_corrupt_[pn] = false;
+  last_load_was_from_last_good_[pn] = false;
+  need_to_back_up_last_load_[pn] = false;
+  stats_prefix_change_failed_[pn] = false;
+  memory_card_profile_[pn]->InitAll();
   SONGMAN->FreeAllLoadedFromProfile((ProfileSlot)pn);
 }
 
 const Profile* ProfileManager::GetProfile(PlayerNumber pn) const {
   ASSERT(pn >= 0 && pn < NUM_PLAYERS);
 
-  if (m_sProfileDir[pn].empty()) {
+  if (profile_dir_[pn].empty()) {
     // return an empty profile
-    return m_pMemoryCardProfile[pn];
+    return memory_card_profile_[pn];
   } else if (ProfileWasLoadedFromMemoryCard(pn)) {
-    return m_pMemoryCardProfile[pn];
+    return memory_card_profile_[pn];
   } else {
-    std::string sProfileID = LocalProfileDirToID(m_sProfileDir[pn]);
-    return GetLocalProfile(sProfileID);
+    std::string profile_id = LocalProfileDirToID(profile_dir_[pn]);
+    return GetLocalProfile(profile_id);
   }
+}
+
+const Profile* ProfileManager::GetProfileByGuid(const std::string& guid) const {
+  if (guid.empty()) {
+    return nullptr;
+  }
+
+  if (machine_profile_ != nullptr && machine_profile_->guid_ == guid) {
+    return machine_profile_;
+  }
+
+  FOREACH_PlayerNumber(pn) {
+    const Profile* profile = GetProfile(pn);
+    if (profile != nullptr && profile->guid_ == guid) {
+      return profile;
+    }
+  }
+
+  for (const DirAndProfile& dap : g_vLocalProfile) {
+    if (dap.profile_.guid_ == guid) {
+      return &dap.profile_;
+    }
+  }
+
+  return nullptr;
 }
 
 std::string ProfileManager::GetPlayerName(PlayerNumber pn) const {
@@ -424,15 +498,51 @@ static void add_category_to_global_list(std::vector<DirAndProfile>& cat) {
   g_vLocalProfile.insert(g_vLocalProfile.end(), cat.begin(), cat.end());
 }
 
+template <typename CompareAscending>
+static void LoadLocalProfiles(CompareAscending compare_ascending) {
+  const bool ascending = PREFSMAN->profile_sort_order_ascending_;
+
+  std::vector<std::string> profile_ids;
+  GetDirListing(USER_PROFILES_DIR + "*", profile_ids, true, true);
+
+  std::vector<DirAndProfile> categorized_profiles[NUM_ProfileType];
+  for (const std::string& id : profile_ids) {
+    DirAndProfile derp;
+    derp.dir_ = id + "/";
+    derp.profile_.LoadTypeFromDir(derp.dir_);
+    derp.profile_.LoadEditableDataFromDir(derp.dir_);
+    categorized_profiles[derp.profile_.type_].push_back(derp);
+  }
+
+  auto compare = [ascending, compare_ascending](
+                     const DirAndProfile& a, const DirAndProfile& b) {
+    return ascending ? compare_ascending(a, b) : compare_ascending(b, a);
+  };
+  for (std::vector<DirAndProfile>& bucket : categorized_profiles) {
+    std::stable_sort(bucket.begin(), bucket.end(), compare);
+  }
+
+  add_category_to_global_list(categorized_profiles[ProfileType_Guest]);
+  add_category_to_global_list(categorized_profiles[ProfileType_Normal]);
+  add_category_to_global_list(categorized_profiles[ProfileType_Test]);
+
+  for (DirAndProfile& curr : g_vLocalProfile) {
+    curr.profile_.LoadAllFromDir(curr.dir_, PREFSMAN->sign_profile_data_);
+  }
+}
+
 void ProfileManager::RefreshLocalProfilesFromDisk() {
   UnloadAllLocalProfiles();
 
-  switch (PREFSMAN->m_ProfileSortOrder) {
+  switch (PREFSMAN->profile_sort_order_) {
     case ProfileSortOrder_Alphabetical:
       LoadLocalProfilesByName();
       break;
     case ProfileSortOrder_Recent:
       LoadLocalProfilesByRecent();
+      break;
+    case ProfileSortOrder_CreationTime:
+      LoadLocalProfilesByCreationTime();
       break;
     default:
       LoadLocalProfilesByPriority();
@@ -441,186 +551,41 @@ void ProfileManager::RefreshLocalProfilesFromDisk() {
 }
 
 void ProfileManager::LoadLocalProfilesByPriority() {
-  std::vector<std::string> profile_ids;
-  GetDirListing(USER_PROFILES_DIR + "*", profile_ids, true, true);
-  // Profiles have 3 types:
-  // 1.  Guest profiles:
-  //   Meant for use by guests, always at the top of the list.
-  // 2.  Normal profiles:
-  //   Meant for normal use, listed after guests.
-  // e.  Test profiles:
-  //   Meant for use when testing things, listed last.
-  // If the user renames a profile directory manually, that should not be a
-  // problem. -Kyz
-  std::map<ProfileType, std::vector<DirAndProfile>> categorized_profiles;
-  // The type data for a profile is in its own file so that loading isn't
-  // slowed down by copying temporary profiles around to make sure the list
-  // is sorted.  The profiles are loaded at the end. -Kyz
-  for (const std::string& id : profile_ids) {
-    DirAndProfile derp;
-    derp.sDir = id + "/";
-    derp.profile.LoadTypeFromDir(derp.sDir);
-    std::map<ProfileType, std::vector<DirAndProfile>>::iterator category =
-        categorized_profiles.find(derp.profile.m_Type);
-    if (category == categorized_profiles.end()) {
-      categorized_profiles[derp.profile.m_Type].push_back(derp);
-    } else {
-      bool inserted = false;
-      for (auto curr = g_vLocalProfile.begin(); curr != g_vLocalProfile.end();
-           ++curr) {
-        if (curr->profile.m_ListPriority > derp.profile.m_ListPriority) {
-          category->second.insert(curr, derp);
-          inserted = true;
-          break;
-        }
-      }
-      if (!inserted) {
-        category->second.push_back(derp);
-      }
-    }
-  }
-  add_category_to_global_list(categorized_profiles[ProfileType_Guest]);
-  add_category_to_global_list(categorized_profiles[ProfileType_Normal]);
-  add_category_to_global_list(categorized_profiles[ProfileType_Test]);
-  for (DirAndProfile& curr : g_vLocalProfile) {
-    curr.profile.LoadAllFromDir(curr.sDir, PREFSMAN->m_bSignProfileData);
-  }
+  LoadLocalProfiles([](const DirAndProfile& a, const DirAndProfile& b) {
+    return a.profile_.list_priority_ < b.profile_.list_priority_;
+  });
 }
 
 void ProfileManager::LoadLocalProfilesByName() {
-  std::vector<std::string> profile_ids;
-  GetDirListing(USER_PROFILES_DIR + "*", profile_ids, true, true);
-
-  // Create separate vectors for each profile type
-  std::vector<DirAndProfile> guestProfiles;
-  std::vector<DirAndProfile> normalProfiles;
-  std::vector<DirAndProfile> testProfiles;
-
-  for (const std::string& id : profile_ids) {
-    DirAndProfile derp;
-    derp.sDir = id + "/";
-    derp.profile.LoadEditableDataFromDir(derp.sDir);
-    derp.profile.LoadTypeFromDir(derp.sDir);
-    // insert profile into the appropriate vector based on profile type
-    switch (derp.profile.m_Type) {
-      case ProfileType_Guest:
-        guestProfiles.push_back(derp);
-        break;
-      case ProfileType_Normal:
-        normalProfiles.push_back(derp);
-        break;
-      case ProfileType_Test:
-        testProfiles.push_back(derp);
-        break;
-      default:
-        break;
-    }
-  }
-
-  // Sort each vector by display name
-  if (PREFSMAN->m_bProfileSortOrderAscending) {
-    auto displayNameAscending = [](const DirAndProfile& a,
-                                   const DirAndProfile& b) {
-      return CompareNoCase(a.profile.m_sDisplayName, b.profile.m_sDisplayName) <
-             0;
-    };
-    std::sort(guestProfiles.begin(), guestProfiles.end(), displayNameAscending);
-    std::sort(
-        normalProfiles.begin(), normalProfiles.end(), displayNameAscending);
-    std::sort(testProfiles.begin(), testProfiles.end(), displayNameAscending);
-  } else {
-    auto displayNameDescending = [](const DirAndProfile& a,
-                                    const DirAndProfile& b) {
-      return CompareNoCase(a.profile.m_sDisplayName, b.profile.m_sDisplayName) >
-             0;
-    };
-    std::sort(
-        guestProfiles.begin(), guestProfiles.end(), displayNameDescending);
-    std::sort(
-        normalProfiles.begin(), normalProfiles.end(), displayNameDescending);
-    std::sort(testProfiles.begin(), testProfiles.end(), displayNameDescending);
-  }
-
-  add_category_to_global_list(guestProfiles);
-  add_category_to_global_list(normalProfiles);
-  add_category_to_global_list(testProfiles);
-
-  for (DirAndProfile& curr : g_vLocalProfile) {
-    curr.profile.LoadAllFromDir(curr.sDir, PREFSMAN->m_bSignProfileData);
-  }
+  LoadLocalProfiles([](const DirAndProfile& a, const DirAndProfile& b) {
+    return CompareNoCase(a.profile_.display_name_, b.profile_.display_name_) <
+           0;
+  });
 }
 
 // This function is used within RefreshLocalProfilesFromDisk() to sort the
 // profiles by date.
 void ProfileManager::LoadLocalProfilesByRecent() {
-  std::vector<std::string> profile_ids;
-  GetDirListing(USER_PROFILES_DIR + "*", profile_ids, true, true);
+  LoadLocalProfiles([](const DirAndProfile& a, const DirAndProfile& b) {
+    return a.profile_.last_played_date_ > b.profile_.last_played_date_;
+  });
+}
 
-  // Create separate vectors for each profile type
-  std::vector<DirAndProfile> guestProfiles;
-  std::vector<DirAndProfile> normalProfiles;
-  std::vector<DirAndProfile> testProfiles;
-
-  // The type data for a profile is in its own file so that loading isn't
-  // slowed down by copying temporary profiles around to make sure the list
-  // is sorted.	The profiles are loaded at the end. -Kyz
-  for (const std::string& id : profile_ids) {
-    DirAndProfile derp;
-    derp.sDir = id + "/";
-    derp.profile.LoadTypeFromDir(derp.sDir);
-    // insert profile into the appropriate vector based on profile type
-    switch (derp.profile.m_Type) {
-      case ProfileType_Guest:
-        guestProfiles.push_back(derp);
-        break;
-      case ProfileType_Normal:
-        normalProfiles.push_back(derp);
-        break;
-      case ProfileType_Test:
-        testProfiles.push_back(derp);
-        break;
-      default:
-        break;
-    }
-  }
-
-  // Sort each vector by date
-  if (PREFSMAN->m_bProfileSortOrderAscending) {
-    auto lastPlayedAscending = [](const DirAndProfile& a,
-                                  const DirAndProfile& b) {
-      return a.profile.m_LastPlayedDate > b.profile.m_LastPlayedDate;
-    };
-    std::sort(guestProfiles.begin(), guestProfiles.end(), lastPlayedAscending);
-    std::sort(
-        normalProfiles.begin(), normalProfiles.end(), lastPlayedAscending);
-    std::sort(testProfiles.begin(), testProfiles.end(), lastPlayedAscending);
-  } else {
-    auto lastPlayedDescending = [](const DirAndProfile& a,
-                                   const DirAndProfile& b) {
-      return a.profile.m_LastPlayedDate < b.profile.m_LastPlayedDate;
-    };
-    std::sort(guestProfiles.begin(), guestProfiles.end(), lastPlayedDescending);
-    std::sort(
-        normalProfiles.begin(), normalProfiles.end(), lastPlayedDescending);
-    std::sort(testProfiles.begin(), testProfiles.end(), lastPlayedDescending);
-  }
-
-  add_category_to_global_list(guestProfiles);
-  add_category_to_global_list(normalProfiles);
-  add_category_to_global_list(testProfiles);
-
-  for (DirAndProfile& curr : g_vLocalProfile) {
-    curr.profile.LoadAllFromDir(curr.sDir, PREFSMAN->m_bSignProfileData);
-  }
+// This function is used within RefreshLocalProfilesFromDisk() to sort the
+// profiles by creation time.
+void ProfileManager::LoadLocalProfilesByCreationTime() {
+  LoadLocalProfiles([](const DirAndProfile& a, const DirAndProfile& b) {
+    return a.profile_.creation_time_ > b.profile_.creation_time_;
+  });
 }
 
 const Profile* ProfileManager::GetLocalProfile(
-    const std::string& sProfileID) const {
-  std::string sDir = LocalProfileIDToDir(sProfileID);
+    const std::string& profile_id) const {
+  std::string dir = LocalProfileIDToDir(profile_id);
   for (const DirAndProfile& dap : g_vLocalProfile) {
-    const std::string& sOther = dap.sDir;
-    if (sOther == sDir) {
-      return &dap.profile;
+    const std::string& other = dap.dir_;
+    if (other == dir) {
+      return &dap.profile_;
     }
   }
 
@@ -628,42 +593,56 @@ const Profile* ProfileManager::GetLocalProfile(
 }
 
 bool ProfileManager::CreateLocalProfile(
-    std::string sName, std::string& sProfileIDOut) {
-  ASSERT(!sName.empty());
+    std::string name, std::string& profile_id_out) {
+  ASSERT(!name.empty());
 
-  // Find a directory directory name that's a number greater than all
-  // existing numbers.  This preserves the "order by create date".
-  // Profile IDs are actually the directory names, so they can be any string,
-  // and we have to handle the case where the user renames one.
-  // Since the user can rename them, they might have any number, wrapping our
-  // counter or setting it to a ridiculous value.  That case must also be
-  // handled. -Kyz
-  int max_profile_number = -1;
-  int first_free_number = 0;
   std::vector<std::string> profile_ids;
   GetLocalProfileIDs(profile_ids);
+
+  std::string base = SanitizeForDirName(name);
+  if (base.empty()) {
+    base = "Profile";
+  }
+
+  std::string profile_id = base;
+  bool base_exists = false;
   for (std::vector<std::string>::const_iterator id = profile_ids.begin();
        id != profile_ids.end(); ++id) {
-    int tmp = 0;
-    if ((*id) >> tmp) {
-      // The profile ids are already in order, so we don't have to handle the
-      // case where 5 is encountered before 3.
-      if (tmp == first_free_number) {
-        ++first_free_number;
-      }
-      max_profile_number = std::max(tmp, max_profile_number);
+    if (CompareNoCase(*id, base) == 0) {
+      base_exists = true;
+      break;
     }
   }
 
-  int profile_number = max_profile_number + 1;
-  // Prevent profiles from going over the 8 digit limit.
-  if (profile_number > MAX_ID || profile_number < 0) {
-    profile_number = first_free_number;
+  // If a profile with the same name already exists..
+  // attempt to append an incrementing number until we find a name that doesn't
+  // exist.
+  if (base_exists) {
+    int16_t suffix = 1;
+    while (true) {
+      std::string candidate = ssprintf("%s_%d", base.c_str(), suffix);
+      bool candidate_exists = false;
+      for (std::vector<std::string>::const_iterator id = profile_ids.begin();
+           id != profile_ids.end(); ++id) {
+        if (CompareNoCase(*id, candidate) == 0) {
+          candidate_exists = true;
+          break;
+        }
+      }
+
+      if (!candidate_exists) {
+        profile_id = candidate;
+        break;
+      }
+
+      // Bail before overflow
+      if (suffix < 0 || suffix == std::numeric_limits<int16_t>::max()) {
+        profile_id_out = "";
+        return false;
+      }
+      ++suffix;
+    }
   }
-  ASSERT_M(
-      profile_number >= 0 && profile_number <= MAX_ID,
-      "Too many profiles, cannot assign ID to new profile.");
-  std::string profile_id = ssprintf("%0" ID_DIGITS_STR "d", profile_number);
 
   // make sure this id doesn't already exist
   ASSERT_M(
@@ -673,57 +652,58 @@ bool ProfileManager::CreateLocalProfile(
           profile_id.c_str()));
 
   // Create the new profile.
-  Profile* pProfile = new Profile;
-  pProfile->m_sDisplayName = sName;
-  pProfile->m_sCharacterID = CHARMAN->GetRandomCharacter()->m_sCharacterID;
+  Profile* profile = new Profile;
+  profile->display_name_ = name;
+  profile->character_id_ = CHARMAN->GetRandomCharacter()->character_id_;
+  profile->creation_time_ = DateTime::GetNowDateTime();
 
   // Save it to disk.
-  std::string sProfileDir = LocalProfileIDToDir(profile_id);
-  if (!pProfile->SaveAllToDir(sProfileDir, PREFSMAN->m_bSignProfileData)) {
-    delete pProfile;
-    sProfileIDOut = "";
+  std::string profile_dir = LocalProfileIDToDir(profile_id);
+  if (!profile->SaveAllToDir(profile_dir, PREFSMAN->sign_profile_data_)) {
+    delete profile;
+    profile_id_out = "";
     return false;
   }
 
-  AddLocalProfileByID(pProfile, profile_id);
+  AddLocalProfileByID(profile, profile_id);
 
-  sProfileIDOut = profile_id;
+  profile_id_out = profile_id;
   return true;
 }
 
 static void InsertProfileIntoList(DirAndProfile& derp) {
   bool inserted = false;
-  derp.profile.m_ListPriority = 0;
+  derp.profile_.list_priority_ = 0;
   int index = -1;
   for (auto curr = g_vLocalProfile.begin(); curr != g_vLocalProfile.end();
        ++curr) {
     ++index;
-    if (curr->profile.m_Type > derp.profile.m_Type) {
-      derp.profile.SaveTypeToDir(derp.sDir);
+    if (curr->profile_.type_ > derp.profile_.type_) {
+      derp.profile_.SaveTypeToDir(derp.dir_);
       g_vLocalProfile.insert(curr, derp);
       inserted = true;
       break;
-    } else if (curr->profile.m_Type == derp.profile.m_Type) {
-      ++derp.profile.m_ListPriority;
+    } else if (curr->profile_.type_ == derp.profile_.type_) {
+      ++derp.profile_.list_priority_;
     }
   }
 
   if (!inserted) {
-    derp.profile.SaveTypeToDir(derp.sDir);
+    derp.profile_.SaveTypeToDir(derp.dir_);
     g_vLocalProfile.push_back(derp);
   }
 
   // The above should run regardless of profile sort in case the user decides to
   // change back to priority sorting. If we're using Recent sorting, move the
   // new profile to the top, if we're using alphabetical find where it belongs.
-  switch (PREFSMAN->m_ProfileSortOrder) {
+  switch (PREFSMAN->profile_sort_order_) {
     case ProfileSortOrder_Recent:
       PROFILEMAN->MoveProfileTopBottom(
-          index, PREFSMAN->m_bProfileSortOrderAscending);
+          index, PREFSMAN->profile_sort_order_ascending_);
       break;
     case ProfileSortOrder_Alphabetical:
       PROFILEMAN->MoveProfileSorted(
-          index, PREFSMAN->m_bProfileSortOrderAscending);
+          index, PREFSMAN->profile_sort_order_ascending_);
       break;
     default:
       break;
@@ -731,49 +711,49 @@ static void InsertProfileIntoList(DirAndProfile& derp) {
 }
 
 void ProfileManager::AddLocalProfileByID(
-    Profile* pProfile, std::string sProfileID) {
+    Profile* profile, std::string profile_id) {
   // make sure this id doesn't already exist
   ASSERT_M(
-      GetLocalProfile(sProfileID) == nullptr,
+      GetLocalProfile(profile_id) == nullptr,
       ssprintf(
           "creating \"%s\" \"%s\" that already exists",
-          pProfile->m_sDisplayName.c_str(), sProfileID.c_str()));
+          profile->display_name_.c_str(), profile_id.c_str()));
 
   DirAndProfile derp;
-  derp.sDir = LocalProfileIDToDir(sProfileID);
-  derp.profile = *pProfile;
+  derp.dir_ = LocalProfileIDToDir(profile_id);
+  derp.profile_ = *profile;
   InsertProfileIntoList(derp);
 }
 
 bool ProfileManager::RenameLocalProfile(
-    std::string sProfileID, std::string sNewName) {
-  ASSERT(!sProfileID.empty());
+    std::string profile_id, std::string new_name) {
+  ASSERT(!profile_id.empty());
 
-  Profile* pProfile = ProfileManager::GetLocalProfile(sProfileID);
-  ASSERT(pProfile != nullptr);
-  pProfile->m_sDisplayName = sNewName;
+  Profile* profile = ProfileManager::GetLocalProfile(profile_id);
+  ASSERT(profile != nullptr);
+  profile->display_name_ = new_name;
 
-  std::string sProfileDir = LocalProfileIDToDir(sProfileID);
-  return pProfile->SaveAllToDir(sProfileDir, PREFSMAN->m_bSignProfileData);
+  std::string profile_dir = LocalProfileIDToDir(profile_id);
+  return profile->SaveAllToDir(profile_dir, PREFSMAN->sign_profile_data_);
 }
 
-bool ProfileManager::DeleteLocalProfile(std::string sProfileID) {
-  Profile* pProfile = ProfileManager::GetLocalProfile(sProfileID);
-  ASSERT(pProfile != nullptr);
-  std::string sProfileDir = LocalProfileIDToDir(sProfileID);
+bool ProfileManager::DeleteLocalProfile(std::string profile_id) {
+  Profile* profile = ProfileManager::GetLocalProfile(profile_id);
+  ASSERT(profile != nullptr);
+  std::string profile_dir = LocalProfileIDToDir(profile_id);
 
   // flush directory cache in an attempt to get this working
-  FILEMAN->FlushDirCache(sProfileDir);
+  FILEMAN->FlushDirCache(profile_dir);
 
   for (std::vector<DirAndProfile>::iterator i = g_vLocalProfile.begin();
        i != g_vLocalProfile.end(); ++i) {
-    if (i->sDir == sProfileDir) {
-      if (DeleteRecursive(sProfileDir)) {
+    if (i->dir_ == profile_dir) {
+      if (DeleteRecursive(profile_dir)) {
         g_vLocalProfile.erase(i);
 
         // Delete all references to this profileID
-        for (Preference<std::string>* j : m_sDefaultLocalProfileID.m_v) {
-          if (j->Get() == sProfileID) {
+        for (Preference<std::string>* j : default_local_profile_id_.v_) {
+          if (j->Get() == profile_id) {
             j->Set("");
           }
         }
@@ -781,14 +761,14 @@ bool ProfileManager::DeleteLocalProfile(std::string sProfileID) {
       } else {
         LOG->Warn(
             "[ProfileManager::DeleteLocalProfile] DeleteRecursive(%s) failed",
-            sProfileID.c_str());
+            profile_id.c_str());
         return false;
       }
     }
   }
 
   LOG->Warn(
-      "DeleteLocalProfile: ProfileID '%s' doesn't exist", sProfileID.c_str());
+      "DeleteLocalProfile: ProfileID '%s' doesn't exist", profile_id.c_str());
   return false;
 }
 
@@ -796,24 +776,24 @@ void ProfileManager::SaveMachineProfile() const {
   // If the machine name has changed, make sure we use the new name.
   // It's important that this name be applied before the Player profiles
   // are saved, so that the Player's profiles show the right machine name.
-  const_cast<ProfileManager*>(this)->m_pMachineProfile->m_sDisplayName =
-      PREFSMAN->m_sMachineName;
+  const_cast<ProfileManager*>(this)->machine_profile_->display_name_ =
+      PREFSMAN->machine_name_;
 
-  m_pMachineProfile->SaveAllToDir(
+  machine_profile_->SaveAllToDir(
       MACHINE_PROFILE_DIR, false); /* don't sign machine profiles */
 }
 
 void ProfileManager::LoadMachineProfile() {
   ProfileLoadResult lr =
-      m_pMachineProfile->LoadAllFromDir(MACHINE_PROFILE_DIR, false);
+      machine_profile_->LoadAllFromDir(MACHINE_PROFILE_DIR, false);
   if (lr == ProfileLoadResult_FailedNoProfile) {
-    m_pMachineProfile->InitAll();
-    m_pMachineProfile->SaveAllToDir(
+    machine_profile_->InitAll();
+    machine_profile_->SaveAllToDir(
         MACHINE_PROFILE_DIR, false); /* don't sign machine profiles */
   }
 
   // If the machine name has changed, make sure we use the new name
-  m_pMachineProfile->m_sDisplayName = PREFSMAN->m_sMachineName;
+  machine_profile_->display_name_ = PREFSMAN->machine_name_;
 
   LoadMachineProfileEdits();
 }
@@ -827,40 +807,28 @@ void ProfileManager::LoadMachineProfileEdits() {
 }
 
 bool ProfileManager::ProfileWasLoadedFromMemoryCard(PlayerNumber pn) const {
-  return !m_sProfileDir[pn].empty() && m_bWasLoadedFromMemoryCard[pn];
+  return !profile_dir_[pn].empty() && was_loaded_from_memory_card_[pn];
 }
 
 bool ProfileManager::ProfileFromMemoryCardIsNew(PlayerNumber pn) const {
-  return GetProfile(pn) && m_bWasLoadedFromMemoryCard[pn] && m_bNewProfile[pn];
+  return GetProfile(pn) && was_loaded_from_memory_card_[pn] && new_profile_[pn];
 }
 
 bool ProfileManager::LastLoadWasTamperedOrCorrupt(PlayerNumber pn) const {
-  return !m_sProfileDir[pn].empty() && m_bLastLoadWasTamperedOrCorrupt[pn];
+  return !profile_dir_[pn].empty() && last_load_was_tampered_or_corrupt_[pn];
 }
 
 bool ProfileManager::LastLoadWasFromLastGood(PlayerNumber pn) const {
-  return !m_sProfileDir[pn].empty() && m_bLastLoadWasFromLastGood[pn];
+  return !profile_dir_[pn].empty() && last_load_was_from_last_good_[pn];
 }
 
 const std::string& ProfileManager::GetProfileDir(ProfileSlot slot) const {
   switch (slot) {
     case ProfileSlot_Player1:
     case ProfileSlot_Player2:
-      return m_sProfileDir[slot];
+      return profile_dir_[slot];
     case ProfileSlot_Machine:
       return MACHINE_PROFILE_DIR;
-    default:
-      FAIL_M("Invalid profile slot chosen: unable to get the directory!");
-  }
-}
-
-std::string ProfileManager::GetProfileDirImportedFrom(ProfileSlot slot) const {
-  switch (slot) {
-    case ProfileSlot_Player1:
-    case ProfileSlot_Player2:
-      return m_sProfileDirImportedFrom[slot];
-    case ProfileSlot_Machine:
-      return std::string();
     default:
       FAIL_M("Invalid profile slot chosen: unable to get the directory!");
   }
@@ -872,7 +840,7 @@ const Profile* ProfileManager::GetProfile(ProfileSlot slot) const {
     case ProfileSlot_Player2:
       return GetProfile((PlayerNumber)slot);
     case ProfileSlot_Machine:
-      return m_pMachineProfile;
+      return machine_profile_;
     default:
       FAIL_M("Invalid profile slot chosen: unable to get the profile!");
   }
@@ -903,12 +871,12 @@ void ProfileManager::ChangeProfileType(int index, ProfileType new_type) {
   if (index < 0 || static_cast<size_t>(index) >= g_vLocalProfile.size()) {
     return;
   }
-  if (new_type == g_vLocalProfile[index].profile.m_Type) {
+  if (new_type == g_vLocalProfile[index].profile_.type_) {
     return;
   }
   DirAndProfile derp = g_vLocalProfile[index];
   g_vLocalProfile.erase(g_vLocalProfile.begin() + index);
-  derp.profile.m_Type = new_type;
+  derp.profile_.type_ = new_type;
   InsertProfileIntoList(derp);
 }
 
@@ -922,7 +890,7 @@ void ProfileManager::MoveProfileTopBottom(int index, bool top) {
   // them if moving to the top. If we're moving the profile to the bottom we
   // should stop once we find the first test profile.
   for (size_t i = 0; i < g_vLocalProfile.size(); ++i) {
-    ProfileType type = g_vLocalProfile[i].profile.m_Type;
+    ProfileType type = g_vLocalProfile[i].profile_.type_;
     if (!top) {
       if (type == ProfileType_Test) {
         break;
@@ -946,7 +914,7 @@ void ProfileManager::MoveProfileTopBottom(int index, bool top) {
   g_vLocalProfile.insert(g_vLocalProfile.begin() + swindex, profile);
 }
 
-void ProfileManager::MoveProfileSorted(int index, bool bAscending) {
+void ProfileManager::MoveProfileSorted(int index, bool ascending) {
   if (index < 0 || static_cast<size_t>(index) >= g_vLocalProfile.size()) {
     return;
   }
@@ -955,7 +923,7 @@ void ProfileManager::MoveProfileSorted(int index, bool bAscending) {
   // There may be guest profiles at the top of the list, so we need to skip over
   // them.
   for (size_t i = 0; i < g_vLocalProfile.size(); ++i) {
-    ProfileType type = g_vLocalProfile[i].profile.m_Type;
+    ProfileType type = g_vLocalProfile[i].profile_.type_;
     if (type != ProfileType_Guest) {
       break;
     }
@@ -975,11 +943,11 @@ void ProfileManager::MoveProfileSorted(int index, bool bAscending) {
   // Find the correct location to insert the profile
   auto it = std::lower_bound(
       g_vLocalProfile.begin() + swindex, g_vLocalProfile.end(), temp,
-      [bAscending](const DirAndProfile& a, const DirAndProfile& b) {
-        if (bAscending) {
-          return a.profile.m_sDisplayName < b.profile.m_sDisplayName;
+      [ascending](const DirAndProfile& a, const DirAndProfile& b) {
+        if (ascending) {
+          return a.profile_.display_name_ < b.profile_.display_name_;
         } else {
-          return a.profile.m_sDisplayName > b.profile.m_sDisplayName;
+          return a.profile_.display_name_ > b.profile_.display_name_;
         }
       });
   g_vLocalProfile.insert(it, temp);
@@ -994,27 +962,27 @@ void ProfileManager::MoveProfilePriority(int index, bool up) {
   // to all the profiles of the same type.
   // bools are numbers, true evaluatues to 1.
   int swindex = index + ((up * -2) + 1);
-  ProfileType type = g_vLocalProfile[index].profile.m_Type;
+  ProfileType type = g_vLocalProfile[index].profile_.type_;
   int priority = 0;
   for (size_t i = 0; i < g_vLocalProfile.size(); ++i) {
     DirAndProfile* curr = &g_vLocalProfile[i];
-    if (curr->profile.m_Type == type) {
-      if (curr->profile.m_ListPriority != priority) {
-        curr->profile.m_ListPriority = priority;
+    if (curr->profile_.type_ == type) {
+      if (curr->profile_.list_priority_ != priority) {
+        curr->profile_.list_priority_ = priority;
         if (i != static_cast<size_t>(index) &&
             i != static_cast<size_t>(swindex)) {
-          curr->profile.SaveTypeToDir(curr->sDir);
+          curr->profile_.SaveTypeToDir(curr->dir_);
         }
       }
       ++priority;
-    } else if (curr->profile.m_Type > type) {
+    } else if (curr->profile_.type_ > type) {
       break;
     }
   }
   // Only swap if both indices are valid and the types match.
   if (swindex >= 0 && static_cast<size_t>(swindex) < g_vLocalProfile.size() &&
-      g_vLocalProfile[swindex].profile.m_Type ==
-          g_vLocalProfile[index].profile.m_Type) {
+      g_vLocalProfile[swindex].profile_.type_ ==
+          g_vLocalProfile[index].profile_.type_) {
     g_vLocalProfile[index].swap(g_vLocalProfile[swindex]);
   }
 }
@@ -1024,49 +992,52 @@ void ProfileManager::MoveProfilePriority(int index, bool up) {
 //
 void ProfileManager::IncrementToastiesCount(PlayerNumber pn) {
   if (IsPersistentProfile(pn)) {
-    ++GetProfile(pn)->m_iNumToasties;
+    ++GetProfile(pn)->num_toasties_;
   }
-  ++GetMachineProfile()->m_iNumToasties;
+  ++GetMachineProfile()->num_toasties_;
 }
 
 void ProfileManager::AddStepTotals(
-    PlayerNumber pn, int iNumTapsAndHolds, int iNumJumps, int iNumHolds,
-    int iNumRolls, int iNumMines, int iNumHands, int iNumLifts,
-    float fCaloriesBurned) {
+    PlayerNumber pn, int num_taps_and_holds, int num_jumps, int num_holds,
+    int num_rolls, int num_mines, int num_hands, int num_lifts,
+    float calories_burned) {
   if (IsPersistentProfile(pn)) {
     GetProfile(pn)->AddStepTotals(
-        iNumTapsAndHolds, iNumJumps, iNumHolds, iNumRolls, iNumMines, iNumHands,
-        iNumLifts, fCaloriesBurned);
+        num_taps_and_holds, num_jumps, num_holds, num_rolls, num_mines,
+        num_hands, num_lifts, calories_burned);
   }
   GetMachineProfile()->AddStepTotals(
-      iNumTapsAndHolds, iNumJumps, iNumHolds, iNumRolls, iNumMines, iNumHands,
-      iNumLifts, fCaloriesBurned);
+      num_taps_and_holds, num_jumps, num_holds, num_rolls, num_mines, num_hands,
+      num_lifts, calories_burned);
 }
 
 //
 // Song stats
 //
 int ProfileManager::GetSongNumTimesPlayed(
-    const Song* pSong, ProfileSlot slot) const {
-  return GetProfile(slot)->GetSongNumTimesPlayed(pSong);
+    const Song* song, ProfileSlot slot) const {
+  return GetProfile(slot)->GetSongNumTimesPlayed(song);
 }
 
 void ProfileManager::AddStepsScore(
-    const Song* pSong, const Steps* pSteps, PlayerNumber pn,
-    const HighScore& hs_, int& iPersonalIndexOut, int& iMachineIndexOut) {
-  HighScore hs = hs_;
+    const Song* song, const Steps* steps, PlayerNumber pn,
+    const HighScore& in_hs, int& personal_index_out, int& machine_index_out) {
+  HighScore hs = in_hs;
   hs.SetPercentDP(
       std::max(0.0f, hs.GetPercentDP()));  // bump up negative scores
 
-  iPersonalIndexOut = -1;
-  iMachineIndexOut = -1;
+  personal_index_out = -1;
+  machine_index_out = -1;
 
   // In event mode, set the score's name immediately to the Profile's last
   // used name.  If no profile last used name exists, use "EVNT".
-  if (GAMESTATE->IsEventMode()) {
-    Profile* pProfile = GetProfile(pn);
-    if (pProfile && !pProfile->m_sLastUsedHighScoreName.empty()) {
-      hs.SetName(pProfile->m_sLastUsedHighScoreName);
+  // Exception: routine/couples scores are entered by the master player on
+  // behalf of the team after the song, so keep the per-player marker here
+  // and let GameState::StoreRankingName replace it with the typed name.
+  if (GAMESTATE->IsEventMode() && !hs.IsRoutine()) {
+    Profile* profile = GetProfile(pn);
+    if (profile && !profile->last_used_high_score_name_.empty()) {
+      hs.SetName(profile->last_used_high_score_name_);
     } else {
       hs.SetName("EVNT");
     }
@@ -1078,16 +1049,17 @@ void ProfileManager::AddStepsScore(
   // save high score
   //
   if (IsPersistentProfile(pn)) {
-    GetProfile(pn)->AddStepsHighScore(pSong, pSteps, hs, iPersonalIndexOut);
+    GetProfile(pn)->AddStepsHighScore(song, steps, hs, personal_index_out);
   }
 
   // don't save machine scores for a failed song
-  if (hs.GetPercentDP() >= PREFSMAN->m_fMinPercentageForMachineSongHighScore &&
+  if (hs.GetPercentDP() >=
+          PREFSMAN->min_percentage_for_machine_song_high_score_ &&
       hs.GetGrade() != Grade_Failed) {
     // don't leave machine high scores for edits loaded from the player's card
-    if (!pSteps->IsAPlayerEdit()) {
+    if (!steps->IsAPlayerEdit()) {
       GetMachineProfile()->AddStepsHighScore(
-          pSong, pSteps, hs, iMachineIndexOut);
+          song, steps, hs, machine_index_out);
     }
   }
 
@@ -1100,30 +1072,30 @@ void ProfileManager::AddStepsScore(
 }
 
 void ProfileManager::IncrementStepsPlayCount(
-    const Song* pSong, const Steps* pSteps, PlayerNumber pn) {
+    const Song* song, const Steps* steps, PlayerNumber pn) {
   if (IsPersistentProfile(pn)) {
-    GetProfile(pn)->IncrementStepsPlayCount(pSong, pSteps);
+    GetProfile(pn)->IncrementStepsPlayCount(song, steps);
   }
-  GetMachineProfile()->IncrementStepsPlayCount(pSong, pSteps);
+  GetMachineProfile()->IncrementStepsPlayCount(song, steps);
 }
 
 // Course stats
 void ProfileManager::AddCourseScore(
-    const Course* pCourse, const Trail* pTrail, PlayerNumber pn,
-    const HighScore& hs_, int& iPersonalIndexOut, int& iMachineIndexOut) {
-  HighScore hs = hs_;
+    const Course* course, const Trail* trail, PlayerNumber pn,
+    const HighScore& in_hs, int& personal_index_out, int& machine_index_out) {
+  HighScore hs = in_hs;
   hs.SetPercentDP(
       std::max(0.0f, hs.GetPercentDP()));  // bump up negative scores
 
-  iPersonalIndexOut = -1;
-  iMachineIndexOut = -1;
+  personal_index_out = -1;
+  machine_index_out = -1;
 
   // In event mode, set the score's name immediately to the Profile's last
   // used name. If no profile last used name exists, use "EVNT".
   if (GAMESTATE->IsEventMode()) {
-    Profile* pProfile = GetProfile(pn);
-    if (pProfile && !pProfile->m_sLastUsedHighScoreName.empty()) {
-      hs.SetName(pProfile->m_sLastUsedHighScoreName);
+    Profile* profile = GetProfile(pn);
+    if (profile && !profile->last_used_high_score_name_.empty()) {
+      hs.SetName(profile->last_used_high_score_name_);
     } else {
       hs.SetName("EVNT");
     }
@@ -1133,12 +1105,12 @@ void ProfileManager::AddCourseScore(
 
   // save high score
   if (IsPersistentProfile(pn)) {
-    GetProfile(pn)->AddCourseHighScore(pCourse, pTrail, hs, iPersonalIndexOut);
+    GetProfile(pn)->AddCourseHighScore(course, trail, hs, personal_index_out);
   }
   if (hs.GetPercentDP() >=
-      PREFSMAN->m_fMinPercentageForMachineCourseHighScore) {
+      PREFSMAN->min_percentage_for_machine_course_high_score_) {
     GetMachineProfile()->AddCourseHighScore(
-        pCourse, pTrail, hs, iMachineIndexOut);
+        course, trail, hs, machine_index_out);
   }
 
   /*
@@ -1150,24 +1122,25 @@ void ProfileManager::AddCourseScore(
 }
 
 void ProfileManager::IncrementCoursePlayCount(
-    const Course* pCourse, const Trail* pTrail, PlayerNumber pn) {
+    const Course* course, const Trail* trail, PlayerNumber pn) {
   if (IsPersistentProfile(pn)) {
-    GetProfile(pn)->IncrementCoursePlayCount(pCourse, pTrail);
+    GetProfile(pn)->IncrementCoursePlayCount(course, trail);
   }
-  GetMachineProfile()->IncrementCoursePlayCount(pCourse, pTrail);
+  GetMachineProfile()->IncrementCoursePlayCount(course, trail);
 }
 
 // Category stats
 void ProfileManager::AddCategoryScore(
-    StepsType st, RankingCategory rc, PlayerNumber pn, const HighScore& hs_,
-    int& iPersonalIndexOut, int& iMachineIndexOut) {
-  HighScore hs = hs_;
+    StepsType st, RankingCategory rc, PlayerNumber pn, const HighScore& in_hs,
+    int& personal_index_out, int& machine_index_out) {
+  HighScore hs = in_hs;
   hs.SetName(RANKING_TO_FILL_IN_MARKER[pn]);
   if (IsPersistentProfile(pn)) {
-    GetProfile(pn)->AddCategoryHighScore(st, rc, hs, iPersonalIndexOut);
+    GetProfile(pn)->AddCategoryHighScore(st, rc, hs, personal_index_out);
   }
-  if (hs.GetPercentDP() > PREFSMAN->m_fMinPercentageForMachineSongHighScore) {
-    GetMachineProfile()->AddCategoryHighScore(st, rc, hs, iMachineIndexOut);
+  if (hs.GetPercentDP() >
+      PREFSMAN->min_percentage_for_machine_song_high_score_) {
+    GetMachineProfile()->AddCategoryHighScore(st, rc, hs, machine_index_out);
   }
 }
 
@@ -1184,7 +1157,7 @@ bool ProfileManager::IsPersistentProfile(ProfileSlot slot) const {
     case ProfileSlot_Player1:
     case ProfileSlot_Player2:
       return GAMESTATE->IsHumanPlayer((PlayerNumber)slot) &&
-             !m_sProfileDir[slot].empty();
+             !profile_dir_[slot].empty();
     case ProfileSlot_Machine:
       return true;
     default:
@@ -1193,27 +1166,27 @@ bool ProfileManager::IsPersistentProfile(ProfileSlot slot) const {
 }
 
 void ProfileManager::GetLocalProfileIDs(
-    std::vector<std::string>& vsProfileIDsOut) const {
-  vsProfileIDsOut.clear();
+    std::vector<std::string>& profile_ids_out) const {
+  profile_ids_out.clear();
   for (const DirAndProfile& i : g_vLocalProfile) {
-    std::string sID = LocalProfileDirToID(i.sDir);
-    vsProfileIDsOut.push_back(sID);
+    std::string id = LocalProfileDirToID(i.dir_);
+    profile_ids_out.push_back(id);
   }
 }
 
 void ProfileManager::GetLocalProfileDisplayNames(
-    std::vector<std::string>& vsProfileDisplayNamesOut) const {
-  vsProfileDisplayNamesOut.clear();
+    std::vector<std::string>& profile_display_names_out) const {
+  profile_display_names_out.clear();
   for (const DirAndProfile& i : g_vLocalProfile) {
-    vsProfileDisplayNamesOut.push_back(i.profile.m_sDisplayName);
+    profile_display_names_out.push_back(i.profile_.display_name_);
   }
 }
 
-int ProfileManager::GetLocalProfileIndexFromID(std::string sProfileID) const {
-  std::string sDir = LocalProfileIDToDir(sProfileID);
+int ProfileManager::GetLocalProfileIndexFromID(std::string profile_id) const {
+  std::string dir = LocalProfileIDToDir(profile_id);
   int j = 0;
   for (const DirAndProfile& i : g_vLocalProfile) {
-    if (i.sDir == sDir) {
+    if (i.dir_ == dir) {
       return j;
     }
     ++j;
@@ -1221,13 +1194,13 @@ int ProfileManager::GetLocalProfileIndexFromID(std::string sProfileID) const {
   return -1;
 }
 
-std::string ProfileManager::GetLocalProfileIDFromIndex(int iIndex) {
-  std::string sID = LocalProfileDirToID(g_vLocalProfile[iIndex].sDir);
-  return sID;
+std::string ProfileManager::GetLocalProfileIDFromIndex(int index) {
+  std::string id = LocalProfileDirToID(g_vLocalProfile[index].dir_);
+  return id;
 }
 
-Profile* ProfileManager::GetLocalProfileFromIndex(int iIndex) {
-  return &g_vLocalProfile[iIndex].profile;
+Profile* ProfileManager::GetLocalProfileFromIndex(int index) {
+  return &g_vLocalProfile[index].profile_;
 }
 
 int ProfileManager::GetNumLocalProfiles() const {
@@ -1235,20 +1208,29 @@ int ProfileManager::GetNumLocalProfiles() const {
 }
 
 void ProfileManager::SetStatsPrefix(const std::string& prefix) {
-  m_stats_prefix = prefix;
+  stats_prefix_ = prefix;
   for (size_t i = 0; i < g_vLocalProfile.size(); ++i) {
-    g_vLocalProfile[i].profile.HandleStatsPrefixChange(
-        g_vLocalProfile[i].sDir, PREFSMAN->m_bSignProfileData);
+    g_vLocalProfile[i].profile_.HandleStatsPrefixChange(
+        g_vLocalProfile[i].dir_, PREFSMAN->sign_profile_data_);
   }
   FOREACH_PlayerNumber(pn) {
     if (ProfileWasLoadedFromMemoryCard(pn)) {
-      // This probably runs into a problem if the memory card has been removed.
-      // -Kyz
-      GetProfile(pn)->HandleStatsPrefixChange(
-          m_sProfileDir[pn], PREFSMAN->m_bSignProfileData);
+      const bool was_mounted = MEMCARDMAN->IsMounted(pn);
+      if (!was_mounted && !MEMCARDMAN->MountCard(pn)) {
+        stats_prefix_change_failed_[pn] = true;
+        continue;
+      }
+
+      stats_prefix_change_failed_[pn] =
+          !GetProfile(pn)->HandleStatsPrefixChange(
+              profile_dir_[pn], PREFSMAN->sign_profile_data_);
+
+      if (!was_mounted) {
+        MEMCARDMAN->UnmountCard(pn);
+      }
     }
   }
-  m_pMachineProfile->HandleStatsPrefixChange(MACHINE_PROFILE_DIR, false);
+  machine_profile_->HandleStatsPrefixChange(MACHINE_PROFILE_DIR, false);
 }
 
 // lua start
@@ -1272,9 +1254,9 @@ class LunaProfileManager : public Luna<ProfileManager> {
   }
   static int GetProfile(T* p, lua_State* L) {
     PlayerNumber pn = Enum::Check<PlayerNumber>(L, 1);
-    Profile* pP = p->GetProfile(pn);
-    ASSERT(pP != nullptr);
-    pP->PushSelf(L);
+    Profile* p_p = p->GetProfile(pn);
+    ASSERT(p_p != nullptr);
+    p_p->PushSelf(L);
     return 1;
   }
   static int GetMachineProfile(T* p, lua_State* L) {
@@ -1286,9 +1268,9 @@ class LunaProfileManager : public Luna<ProfileManager> {
     return 0;
   }
   static int GetLocalProfile(T* p, lua_State* L) {
-    Profile* pProfile = p->GetLocalProfile(SArg(1));
-    if (pProfile) {
-      pProfile->PushSelf(L);
+    Profile* profile = p->GetLocalProfile(SArg(1));
+    if (profile) {
+      profile->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
@@ -1299,11 +1281,11 @@ class LunaProfileManager : public Luna<ProfileManager> {
     if (index >= p->GetNumLocalProfiles()) {
       luaL_error(L, "Profile index %d out of range.", index);
     }
-    Profile* pProfile = p->GetLocalProfileFromIndex(index);
-    if (pProfile == nullptr) {
+    Profile* profile = p->GetLocalProfileFromIndex(index);
+    if (profile == nullptr) {
       luaL_error(L, "No profile at index %d.", index);
     }
-    pProfile->PushSelf(L);
+    profile->PushSelf(L);
     return 1;
   }
   static int GetLocalProfileIDFromIndex(T* p, lua_State* L) {
@@ -1345,6 +1327,15 @@ class LunaProfileManager : public Luna<ProfileManager> {
     lua_pushstring(L, p->GetPlayerName(pn).c_str());
     return 1;
   }
+  static int GetProfileFromGuid(T* p, lua_State* L) {
+    Profile* profile = p->GetProfileByGuid(SArg(1));
+    if (profile == nullptr) {
+      lua_pushnil(L);
+      return 1;
+    }
+    profile->PushSelf(L);
+    return 1;
+  }
 
   static int LocalProfileIDToDir(T*, lua_State* L) {
     std::string dir = USER_PROFILES_DIR + SArg(1) + "/";
@@ -1371,15 +1362,15 @@ class LunaProfileManager : public Luna<ProfileManager> {
     return 1;
   }
   static int GetLocalProfileIDs(T* p, lua_State* L) {
-    std::vector<std::string> vsProfileIDs;
-    p->GetLocalProfileIDs(vsProfileIDs);
-    LuaHelpers::CreateTableFromArray<std::string>(vsProfileIDs, L);
+    std::vector<std::string> profile_ids;
+    p->GetLocalProfileIDs(profile_ids);
+    LuaHelpers::CreateTableFromArray<std::string>(profile_ids, L);
     return 1;
   }
   static int GetLocalProfileDisplayNames(T* p, lua_State* L) {
-    std::vector<std::string> vsProfileNames;
-    p->GetLocalProfileDisplayNames(vsProfileNames);
-    LuaHelpers::CreateTableFromArray<std::string>(vsProfileNames, L);
+    std::vector<std::string> profile_names;
+    p->GetLocalProfileDisplayNames(profile_names);
+    LuaHelpers::CreateTableFromArray<std::string>(profile_names, L);
     return 1;
   }
 
@@ -1400,6 +1391,7 @@ class LunaProfileManager : public Luna<ProfileManager> {
     ADD_METHOD(ProfileWasLoadedFromMemoryCard);
     ADD_METHOD(LastLoadWasTamperedOrCorrupt);
     ADD_METHOD(GetPlayerName);
+    ADD_METHOD(GetProfileFromGuid);
     //
     ADD_METHOD(SaveProfile);
     ADD_METHOD(SaveLocalProfile);

@@ -10,8 +10,8 @@ class PlayerStageStats;
 class ScoreDisplay : public ActorFrame {
  public:
   virtual void Init(
-      const PlayerState* pPlayerState,
-      const PlayerStageStats* pPlayerStageStats);
+      const PlayerState* player_state,
+      const PlayerStageStats* player_stage_stats);
 
   virtual void SetScore(int) {}
   virtual void OnLoadSong() {};
@@ -23,8 +23,8 @@ class ScoreDisplay : public ActorFrame {
   virtual void OnJudgment(HoldNoteScore, TapNoteScore){};
 
  protected:
-  const PlayerState* m_pPlayerState;            // needed to look up stats
-  const PlayerStageStats* m_pPlayerStageStats;  // needed to look up stats
+  const PlayerState* player_state_;             // needed to look up stats
+  const PlayerStageStats* player_stage_stats_;  // needed to look up stats
 };
 
 #endif

@@ -13,74 +13,74 @@
 
 REGISTER_ACTOR_CLASS(TextBanner);
 
-void TextBanner::LoadFromNode(const XNode* pNode) {
-  m_bInitted = true;
+void TextBanner::LoadFromNode(const XNode* node) {
+  initted_ = true;
 
-  ActorFrame::LoadFromNode(pNode);
+  ActorFrame::LoadFromNode(node);
 }
 
-void TextBanner::Load(std::string sMetricsGroup) {
-  m_bInitted = true;
+void TextBanner::Load(std::string metrics_group) {
+  initted_ = true;
 
-  m_textTitle.SetName("Title");
-  m_textTitle.LoadFromFont(THEME->GetPathF(sMetricsGroup, "text"));
-  this->AddChild(&m_textTitle);
+  text_title_.SetName("Title");
+  text_title_.LoadFromFont(THEME->GetPathF(metrics_group, "text"));
+  this->AddChild(&text_title_);
 
-  m_textSubTitle.SetName("Subtitle");
-  m_textSubTitle.LoadFromFont(THEME->GetPathF(sMetricsGroup, "text"));
-  this->AddChild(&m_textSubTitle);
+  text_sub_title_.SetName("Subtitle");
+  text_sub_title_.LoadFromFont(THEME->GetPathF(metrics_group, "text"));
+  this->AddChild(&text_sub_title_);
 
-  m_textArtist.SetName("Artist");
-  m_textArtist.LoadFromFont(THEME->GetPathF(sMetricsGroup, "text"));
-  this->AddChild(&m_textArtist);
+  text_artist_.SetName("Artist");
+  text_artist_.LoadFromFont(THEME->GetPathF(metrics_group, "text"));
+  this->AddChild(&text_artist_);
 
-  AddCommand("AfterSet", THEME->GetMetricA(sMetricsGroup, "AfterSetCommand"));
-  m_sArtistPrependString =
-      THEME->GetMetric(sMetricsGroup, "ArtistPrependString");
+  AddCommand("AfterSet", THEME->GetMetricA(metrics_group, "AfterSetCommand"));
+  artist_prepend_string_ =
+      THEME->GetMetric(metrics_group, "ArtistPrependString");
 
-  ActorUtil::LoadAllCommandsAndOnCommand(m_textTitle, sMetricsGroup);
-  ActorUtil::LoadAllCommandsAndOnCommand(m_textSubTitle, sMetricsGroup);
-  ActorUtil::LoadAllCommandsAndOnCommand(m_textArtist, sMetricsGroup);
+  ActorUtil::LoadAllCommandsAndOnCommand(text_title_, metrics_group);
+  ActorUtil::LoadAllCommandsAndOnCommand(text_sub_title_, metrics_group);
+  ActorUtil::LoadAllCommandsAndOnCommand(text_artist_, metrics_group);
 }
 
-TextBanner::TextBanner() { m_bInitted = false; }
+TextBanner::TextBanner() { initted_ = false; }
 
 TextBanner::TextBanner(const TextBanner& cpy)
     : ActorFrame(cpy),
-      m_bInitted(cpy.m_bInitted),
-      m_textTitle(cpy.m_textTitle),
-      m_textSubTitle(cpy.m_textSubTitle),
-      m_textArtist(cpy.m_textArtist),
-      m_sArtistPrependString(cpy.m_sArtistPrependString) {
-  this->AddChild(&m_textTitle);
-  this->AddChild(&m_textSubTitle);
-  this->AddChild(&m_textArtist);
+      initted_(cpy.initted_),
+      text_title_(cpy.text_title_),
+      text_sub_title_(cpy.text_sub_title_),
+      text_artist_(cpy.text_artist_),
+      artist_prepend_string_(cpy.artist_prepend_string_) {
+  this->AddChild(&text_title_);
+  this->AddChild(&text_sub_title_);
+  this->AddChild(&text_artist_);
 }
 
 void TextBanner::SetFromString(
-    const std::string& sDisplayTitle, const std::string& sTranslitTitle,
-    const std::string& sDisplaySubTitle, const std::string& sTranslitSubTitle,
-    const std::string& sDisplayArtist, const std::string& sTranslitArtist) {
-  ASSERT(m_bInitted);
+    const std::string& display_title, const std::string& translit_title,
+    const std::string& display_sub_title, const std::string& translit_sub_title,
+    const std::string& display_artist, const std::string& translit_artist) {
+  ASSERT(initted_);
 
-  m_textTitle.SetText(sDisplayTitle, sTranslitTitle);
-  m_textSubTitle.SetText(sDisplaySubTitle, sTranslitSubTitle);
-  m_textArtist.SetText(sDisplayArtist, sTranslitArtist);
+  text_title_.SetText(display_title, translit_title);
+  text_sub_title_.SetText(display_sub_title, translit_sub_title);
+  text_artist_.SetText(display_artist, translit_artist);
 
   Message msg("AfterSet");
   this->PlayCommandNoRecurse(msg);
 }
 
-void TextBanner::SetFromSong(const Song* pSong) {
-  if (pSong == nullptr) {
+void TextBanner::SetFromSong(const Song* song) {
+  if (song == nullptr) {
     SetFromString("", "", "", "", "", "");
     return;
   }
   SetFromString(
-      pSong->GetDisplayMainTitle(), pSong->GetTranslitMainTitle(),
-      pSong->GetDisplaySubTitle(), pSong->GetTranslitSubTitle(),
-      m_sArtistPrependString + pSong->GetDisplayArtist(),
-      m_sArtistPrependString + pSong->GetTranslitArtist());
+      song->GetDisplayMainTitle(), song->GetTranslitMainTitle(),
+      song->GetDisplaySubTitle(), song->GetTranslitSubTitle(),
+      artist_prepend_string_ + song->GetDisplayArtist(),
+      artist_prepend_string_ + song->GetTranslitArtist());
 }
 
 // lua start
@@ -94,20 +94,20 @@ class LunaTextBanner : public Luna<TextBanner> {
     COMMON_RETURN_SELF;
   }
   static int SetFromSong(T* p, lua_State* L) {
-    Song* pSong = Luna<Song>::check(L, 1);
-    p->SetFromSong(pSong);
+    Song* song = Luna<Song>::check(L, 1);
+    p->SetFromSong(song);
     COMMON_RETURN_SELF;
   }
   static int SetFromString(T* p, lua_State* L) {
-    std::string sDisplayTitle = SArg(1);
-    std::string sTranslitTitle = SArg(2);
-    std::string sDisplaySubTitle = SArg(3);
-    std::string sTranslitSubTitle = SArg(4);
-    std::string sDisplayArtist = SArg(5);
-    std::string sTranslitArtist = SArg(6);
+    std::string display_title = SArg(1);
+    std::string translit_title = SArg(2);
+    std::string display_sub_title = SArg(3);
+    std::string translit_sub_title = SArg(4);
+    std::string display_artist = SArg(5);
+    std::string translit_artist = SArg(6);
     p->SetFromString(
-        sDisplayTitle, sTranslitTitle, sDisplaySubTitle, sTranslitSubTitle,
-        sDisplayArtist, sTranslitArtist);
+        display_title, translit_title, display_sub_title, translit_sub_title,
+        display_artist, translit_artist);
     COMMON_RETURN_SELF;
   }
 

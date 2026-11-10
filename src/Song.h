@@ -21,8 +21,8 @@ class StepsID;
 struct lua_State;
 struct BackgroundChange;
 
-void FixupPath(std::string& path, const std::string& sSongPath);
-std::string GetSongAssetPath(std::string sPath, const std::string& sSongPath);
+void FixupPath(std::string& path, const std::string& song_path);
+std::string GetSongAssetPath(std::string path, const std::string& song_path);
 
 /** @brief The version of the .ssc file format. */
 const static float STEPFILE_VERSION_NUMBER = 0.83f;
@@ -46,40 +46,29 @@ enum BackgroundLayer {
 /** @brief A custom foreach loop for the different background layers. */
 #define FOREACH_BackgroundLayer(bl) FOREACH_ENUM(BackgroundLayer, bl)
 
-/** @brief Different instrument tracks for band type games. */
-enum InstrumentTrack {
-  InstrumentTrack_Guitar,
-  InstrumentTrack_Rhythm,
-  InstrumentTrack_Bass,
-  NUM_InstrumentTrack,
-  InstrumentTrack_Invalid
-};
-const std::string& InstrumentTrackToString(InstrumentTrack it);
-InstrumentTrack StringToInstrumentTrack(const std::string& s);
-
 /** @brief The collection of lyrics for the Song. */
 struct LyricSegment {
-  float m_fStartTime;   /** @brief When does the lyric show up? */
-  std::string m_sLyric; /** @brief The lyrics themselves. */
-  RageColor m_Color;    /** @brief The color of the lyrics. */
+  float start_time_;  /** @brief When does the lyric show up? */
+  std::string lyric_; /** @brief The lyrics themselves. */
+  RageColor color_;   /** @brief The color of the lyrics. */
 };
 
 /** @brief Holds all music metadata and steps for one song. */
 class Song {
-  std::string m_sSongDir;
-  std::string m_pre_customify_song_dir;
+  std::string song_dir_;
+  std::string pre_customify_song_dir_;
 
  public:
-  void SetSongDir(const std::string sDir) { m_sSongDir = sDir; }
-  std::string GetSongDir() { return m_sSongDir; }
-  std::string GetPreCustomifyDir() { return m_pre_customify_song_dir; }
+  void SetSongDir(const std::string dir) { song_dir_ = dir; }
+  std::string GetSongDir() { return song_dir_; }
+  std::string GetPreCustomifyDir() { return pre_customify_song_dir_; }
 
   /** @brief When should this song be displayed in the music wheel? */
   enum SelectionDisplay {
     SHOW_ALWAYS, /**< always show on the wheel. */
     SHOW_NEVER /**< never show on the wheel (unless song hiding is turned off).
                 */
-  } m_SelectionDisplay;
+  } selection_display_;
 
   Song();
   ~Song();
@@ -90,12 +79,15 @@ class Song {
    * @brief Load a song from the chosen directory.
    *
    * This assumes that there is no song present right now.
-   * @param sDir the song directory from which to load. */
+   * @param sDir the song directory from which to load.
+   *
+   * TODO: make this a static factory method.
+   */
   bool LoadFromSongDir(
-      std::string sDir, bool load_autosave = false,
+      std::string dir, bool load_autosave = false,
       ProfileSlot from_profile = ProfileSlot_Invalid);
   // This one takes the effort to reuse Steps pointers as best as it can
-  bool ReloadFromSongDir(std::string sDir);
+  bool ReloadFromSongDir(std::string dir);
   bool ReloadFromSongDir() { return ReloadFromSongDir(GetSongDir()); }
   void LoadEditsFromSongDir(std::string dir);
 
@@ -104,17 +96,20 @@ class Song {
 
   /**
    * @brief Call this after loading a song to clean up invalid data.
-   * @param fromCache was this data loaded from the cache file?
-   * @param duringCache was this data loaded during the cache process? */
-  void TidyUpData(bool fromCache = false, bool duringCache = false);
+   * @param fromCache was this data loaded from the cache file? */
+  void TidyUpData(bool from_cache = false);
+
+  /**
+   * @brief Normalize background changes parsed from an SM/SSC simfile.
+   */
+  void FixupBackgroundChanges();
 
   /**
    * @brief Get the new step stats, and determine the last second at the same
    * time. This is called by TidyUpData, after saving the Song.
-   * @param fromCache was this data loaded from the cache file?
-   * @param duringCache was this data loaded during the cache process? */
-  void ReCalculateStepStatsAndLastSecond(
-      bool fromCache = false, bool duringCache = false);
+   * @param wipeNoteData release each chart's decompressed NoteData after
+   * computing its stats. */
+  void ReCalculateStepStatsAndLastSecond(bool wipe_note_data);
   /**
    * @brief Translate any titles that aren't in english.
    * This is called by TidyUpData. */
@@ -123,16 +118,11 @@ class Song {
   /**
    * @brief Save to the new SSC file format.
    * @param sPath the path where we're saving the file.
-   * @param bSavingCache a flag to determine if we're saving cache data.
+   * @param autosave a flag to determine if we're saving an autosave file.
    */
-  bool SaveToSSCFile(
-      std::string sPath, bool bSavingCache, bool autosave = false);
+  bool SaveToSSCFile(std::string path, bool autosave = false);
   /** @brief Save to the SSC and SM files no matter what. */
   void Save(bool autosave = false);
-  /**
-   * @brief Save the current Song to a JSON file.
-   * @return its success or failure. */
-  bool SaveToJsonFile(std::string sPath);
   /**
    * @brief Save the current Song to a cache file using the preferred format.
    * @return its success or failure. */
@@ -141,13 +131,9 @@ class Song {
    * @brief Save the current Song to a SM file.
    * @return its success or failure. */
   bool SaveToSMFile();
-  /**
-   * @brief Save the current Song to a DWI file if possible.
-   * @return its success or failure. */
-  bool SaveToDWIFile();
 
   void RemoveAutosave();
-  bool WasLoadedFromAutosave() const { return m_loaded_from_autosave; }
+  bool WasLoadedFromAutosave() const { return loaded_from_autosave_; }
 
   const std::string& GetSongFilePath() const;
   std::string GetCacheFilePath() const;
@@ -158,45 +144,43 @@ class Song {
    * @param ntTo the StepsType we're making.
    * @param ntFrom the StepsType we're generating from.
    */
-  void AutoGen(StepsType ntTo, StepsType ntFrom);
+  void AutoGen(StepsType to, StepsType from);
   void RemoveAutoGenNotes();
 
   // Directory this song data came from:
-  const std::string& GetSongDir() const { return m_sSongDir; }
+  const std::string& GetSongDir() const { return song_dir_; }
 
   /**
    * @brief Filename associated with this file.
    * This will always have a .SSC extension. If we loaded a .SSC, this will
    * point to it, but if we loaded any other type, this will point to
    * a generated .SSC filename. */
-  std::string m_sSongFileName;
+  std::string song_file_name_;
 
   /** @brief The group this Song is in. */
-  std::string m_sGroupName;
+  std::string group_name_;
 
   /** @brief The base directory name that this Song is in. */
-  std::string m_sSongName;
+  std::string song_name_;
 
   /**
    * @brief the Profile this came from.
    * This is ProfileSlot_Invalid if it wasn't loaded from a profile. */
-  ProfileSlot m_LoadedFromProfile;
-  /** @brief Is the song file itself a symlink to another file? */
-  bool m_bIsSymLink;
-  bool m_bEnabled;
+  ProfileSlot loaded_from_profile_;
+  bool enabled_;
 
   /** @brief The title of the Song. */
-  std::string m_sMainTitle;
+  std::string main_title_;
   /** @brief The subtitle of the Song, if it exists. */
-  std::string m_sSubTitle;
+  std::string sub_title_;
   /** @brief The artist of the Song, if it exists. */
-  std::string m_sArtist;
+  std::string artist_;
   /** @brief The transliterated title of the Song, if it exists. */
-  std::string m_sMainTitleTranslit;
+  std::string main_title_translit_;
   /** @brief The transliterated subtitle of the Song, if it exists. */
-  std::string m_sSubTitleTranslit;
+  std::string sub_title_translit_;
   /** @brief The transliterated artist of the Song, if it exists. */
-  std::string m_sArtistTranslit;
+  std::string artist_translit_;
 
   /* If PREFSMAN->m_bShowNative is off, these are the same as GetTranslit*
    * below. Otherwise, they return the main titles. */
@@ -210,21 +194,21 @@ class Song {
    * translit.
    * @return the proper title. */
   std::string GetTranslitMainTitle() const {
-    return m_sMainTitleTranslit.size() ? m_sMainTitleTranslit : m_sMainTitle;
+    return main_title_translit_.size() ? main_title_translit_ : main_title_;
   }
   /**
    * @brief Retrieve the transliterated subtitle, or the main subtitle if there
    * is no translit.
    * @return the proper subtitle. */
   std::string GetTranslitSubTitle() const {
-    return m_sSubTitleTranslit.size() ? m_sSubTitleTranslit : m_sSubTitle;
+    return sub_title_translit_.size() ? sub_title_translit_ : sub_title_;
   }
   /**
    * @brief Retrieve the transliterated artist, or the main artist if there is
    * no translit.
    * @return the proper artist. */
   std::string GetTranslitArtist() const {
-    return m_sArtistTranslit.size() ? m_sArtistTranslit : m_sArtist;
+    return artist_translit_.size() ? artist_translit_ : artist_;
   }
 
   // "title subtitle"
@@ -232,47 +216,44 @@ class Song {
   std::string GetTranslitFullTitle() const;
 
   /** @brief The version of the song/file. */
-  float m_fVersion;
+  float version_;
   /** @brief The genre of the song/file. */
-  std::string m_sGenre;
+  std::string genre_;
 
   /**
    * @brief The person who worked with the song file who should be credited.
    * This is read and saved, but never actually used. */
-  std::string m_sCredit;
+  std::string credit_;
 
-  std::string m_sOrigin;  // song origin (for .ssc format)
+  std::string origin_;  // song origin (for .ssc format)
 
-  std::string m_sMusicFile;
-  std::string m_PreviewFile;
-  std::string m_sInstrumentTrackFile[NUM_InstrumentTrack];
+  std::string music_file_;
+  std::string preview_file_;
 
   /** @brief The length of the music file. */
-  float m_fMusicLengthSeconds;
-  float m_fMusicSampleStartSeconds;
-  float m_fMusicSampleLengthSeconds;
-  DisplayBPM m_DisplayBPMType;
-  float m_fSpecifiedBPMMin;
-  float m_fSpecifiedBPMMax;  // if a range, then Min != Max
+  float music_length_seconds_;
+  float music_sample_start_seconds_;
+  float music_sample_length_seconds_;
+  DisplayBPM display_bpm_type_;
+  float specified_bpm_min_;
+  float specified_bpm_max_;  // if a range, then Min != Max
 
-  std::string m_sBannerFile;  // typically a 16:5 ratio graphic (e.g. 256x80)
-  std::string m_sJacketFile;  // typically square (e.g. 192x192, 256x256)
-  std::string m_sCDFile;      // square (e.g. 128x128 [DDR 1st-3rd])
-  std::string m_sDiscFile;  // rectangular (e.g. 256x192 [Pump], 200x150 [MGD3])
+  std::string banner_file_;  // typically a 16:5 ratio graphic (e.g. 256x80)
+  std::string jacket_file_;  // typically square (e.g. 192x192, 256x256)
+  std::string cd_file_;      // square (e.g. 128x128 [DDR 1st-3rd])
+  std::string disc_file_;  // rectangular (e.g. 256x192 [Pump], 200x150 [MGD3])
   /** @brief The location of the lyrics file, if it exists. */
-  std::string m_sLyricsFile;
-  std::string m_sBackgroundFile;
-  std::string m_sCDTitleFile;
-  std::string m_sPreviewVidFile;
-  std::vector<std::string> ImageDir;
+  std::string lyrics_file_;
+  std::string background_file_;
+  std::string cd_title_file_;
+  std::string preview_vid_file_;
 
-  AttackArray m_Attacks;
-  std::vector<std::string> m_sAttackString;
+  AttackArray attacks_;
+  std::vector<std::string> attack_string_;
 
   static std::string GetSongAssetPath(
-      std::string sPath, const std::string& sSongPath);
+      std::string path, const std::string& song_path);
   std::string GetMusicPath() const;
-  std::string GetInstrumentTrackPath(InstrumentTrack it) const;
   std::string GetBannerPath() const;
   std::string GetJacketPath() const;
   std::string GetCDImagePath() const;
@@ -284,13 +265,12 @@ class Song {
   std::string GetPreviewMusicPath() const;
   float GetPreviewStartSeconds() const;
 
-  std::string GetCacheFile(std::string sPath);
+  std::string GetCacheFile(std::string path);
 
   // For loading only:
-  bool m_bHasMusic, m_bHasBanner, m_bHasBackground;
+  bool has_music_, has_banner_, has_background_;
 
   bool HasMusic() const;
-  bool HasInstrumentTrack(InstrumentTrack it) const;
   /**
    * @brief Does this song have a banner?
    * @return true if it does, false otherwise. */
@@ -309,51 +289,55 @@ class Song {
   bool HasAttacks() const;
   bool HasPreviewVid() const;
 
-  bool Matches(std::string sGroup, std::string sSong) const;
+  bool Matches(std::string group, std::string song) const;
 
   /** @brief The Song's TimingData. */
-  TimingData m_SongTiming;
+  TimingData song_timing_;
 
   float GetFirstBeat() const;
+  float GetFirstSecondNoOffset() const;
   float GetFirstSecond() const;
   float GetLastBeat() const;
+  float GetLastSecondNoOffset() const;
   float GetLastSecond() const;
   float GetSpecifiedLastBeat() const;
+
   float GetSpecifiedLastSecond() const;
 
-  void SetFirstSecond(const float f);
-  void SetLastSecond(const float f);
+  void SetFirstSecondNoOffset(const float f);
+  void SetLastSecondNoOffset(const float f);
   void SetSpecifiedLastSecond(const float f);
 
   typedef std::vector<BackgroundChange> VBackgroundChange;
 
  private:
   /** @brief The first second that a note is hit. */
-  float firstSecond;
+  float first_second_;
   /** @brief The last second that a note is hit. */
-  float lastSecond;
+  float last_second_;
   /** @brief The last second of the song for playing purposes. */
-  float specifiedLastSecond;
+  float specified_last_second_;
   /**
    * @brief The background changes (sorted by layer) that are for this Song.
    * This uses an AutoPtr instead of a raw pointer so that the
    * auto gen'd copy constructor works correctly.
    * This must be sorted before gameplay. */
   AutoPtrCopyOnWrite<VBackgroundChange>
-      m_BackgroundChanges[NUM_BackgroundLayer];
+      background_changes_[NUM_BackgroundLayer];
   /**
    * @brief The foreground changes that are for this Song.
    * This uses an AutoPtr instead of a raw pointer so that the
    * auto gen'd copy constructor works correctly.
    * This must be sorted before gameplay. */
-  AutoPtrCopyOnWrite<VBackgroundChange> m_ForegroundChanges;
-
-  std::vector<std::string> GetChangesToVectorString(
-      const std::vector<BackgroundChange>& changes) const;
+  AutoPtrCopyOnWrite<VBackgroundChange> foreground_changes_;
 
   void TidyUpData(
-      bool fromCache, bool duringCache,
-      const std::set<std::string>& blacklistedImages);
+      bool from_cache, const std::set<std::string>& blacklisted_images);
+
+  /**
+   * @brief Derive the song directory, name, group, and source profile from a
+   * directory. sDir must end in a slash. */
+  void SetSongDirAndGroup(const std::string& dir, ProfileSlot from_profile);
 
  public:
   const std::vector<BackgroundChange>& GetBackgroundChanges(
@@ -362,16 +346,10 @@ class Song {
   const std::vector<BackgroundChange>& GetForegroundChanges() const;
   std::vector<BackgroundChange>& GetForegroundChanges();
 
-  std::vector<std::string> GetBGChanges1ToVectorString() const;
-  std::vector<std::string> GetBGChanges2ToVectorString() const;
-  std::vector<std::string> GetFGChanges1ToVectorString() const;
-
-  std::vector<std::string> GetInstrumentTracksToVectorString() const;
-
   /**
    * @brief The list of LyricSegments.
    * This must be sorted before gameplay. */
-  std::vector<LyricSegment> m_LyricSegments;
+  std::vector<LyricSegment> lyric_segments_;
 
   /* [splittiming]
           void AddBPMSegment( const BPMSegment &seg ) { m_Timing.AddBPMSegment(
@@ -379,14 +357,11 @@ class Song {
      m_Timing.AddStopSegment( seg ); } void AddWarpSegment( const WarpSegment
      &seg ) { m_Timing.AddWarpSegment( seg ); }
   */
-  void AddBackgroundChange(BackgroundLayer blLayer, BackgroundChange seg);
+  void AddBackgroundChange(BackgroundLayer layer, BackgroundChange seg);
   void AddForegroundChange(BackgroundChange seg);
   void AddLyricSegment(LyricSegment seg);
 
-  void GetDisplayBpms(DisplayBpms& AddTo) const;
-  const BackgroundChange& GetBackgroundAtBeat(
-      BackgroundLayer iLayer, float fBeat) const;
-
+  void GetDisplayBpms(DisplayBpms& add_to) const;
   /* [splittiming]
           float GetBPMAtBeat( float fBeat ) const { return
      m_Timing.GetBPMAtBeat( fBeat ); } void SetBPMAtBeat( float fBeat, float
@@ -396,7 +371,7 @@ class Song {
   */
 
   Steps* CreateSteps();
-  void InitSteps(Steps* pSteps);
+  void InitSteps(Steps* steps);
 
   /* [splittiming]
   float SongGetBeatFromElapsedTime( float fElapsedTime ) const
@@ -433,20 +408,22 @@ class Song {
   bool IsLong() const;
   bool IsMarathon() const;
 
-  bool SongCompleteForStyle(const Style* st) const;
   bool HasStepsType(StepsType st) const;
   bool HasStepsTypeAndDifficulty(StepsType st, Difficulty dc) const;
   // TODO: Allow for a non const version.
-  const std::vector<Steps*>& GetAllSteps() const { return m_vpSteps; }
+  const std::vector<Steps*>& GetAllSteps() const { return steps_; }
+  const std::vector<Steps*>& GetUnknownStyleSteps() const {
+    return unknown_style_steps_;
+  }
   const std::vector<Steps*>& GetStepsByStepsType(StepsType st) const {
-    return m_vpStepsByType[st];
+    return steps_by_type_[st];
   }
   bool IsEasy(StepsType st) const;
   bool IsTutorial() const;
   bool HasEdits(StepsType st) const;
 
-  void SetEnabled(bool b) { m_bEnabled = b; }
-  bool GetEnabled() const { return m_bEnabled; }
+  void SetEnabled(bool b) { enabled_ = b; }
+  bool GetEnabled() const { return enabled_; }
   /**
    * @brief Determine if the song should be shown on the MusicWheel normally.
    * Songs that are not displayed normally may still be available during
@@ -459,21 +436,21 @@ class Song {
    * @brief Add the chosen Steps to the Song.
    * We are responsible for deleting the memory pointed to by pSteps!
    * @param pSteps the new steps. */
-  void AddSteps(Steps* pSteps);
-  void DeleteSteps(const Steps* pSteps, bool bReAutoGen = true);
+  void AddSteps(Steps* steps);
+  void DeleteSteps(const Steps* steps, bool re_auto_gen = true);
 
   void FreeAllLoadedFromProfile(
       ProfileSlot slot = ProfileSlot_Invalid,
-      const std::set<Steps*>* setInUse = nullptr);
+      const std::set<Steps*>* set_in_use = nullptr);
   bool WasLoadedFromProfile() const {
-    return m_LoadedFromProfile != ProfileSlot_Invalid;
+    return loaded_from_profile_ != ProfileSlot_Invalid;
   }
   void GetStepsLoadedFromProfile(
-      ProfileSlot slot, std::vector<Steps*>& vpStepsOut) const;
+      ProfileSlot slot, std::vector<Steps*>& steps_out) const;
   int GetNumStepsLoadedFromProfile(ProfileSlot slot) const;
-  bool IsEditAlreadyLoaded(Steps* pSteps) const;
+  bool IsEditAlreadyLoaded(Steps* steps) const;
 
-  bool IsStepsUsingDifferentTiming(Steps* pSteps) const;
+  bool IsStepsUsingDifferentTiming(Steps* steps) const;
   bool AnyChartUsesSplitTiming() const;
 
   /**
@@ -482,23 +459,23 @@ class Song {
    * If you  change the index in here, you must change all NoteData too.
    * Any note that doesn't have a value in the range of this array
    * means "this note doesn't have a keysound". */
-  std::vector<std::string> m_vsKeysoundFile;
+  std::vector<std::string> keysound_file_;
 
   std::string GetAttackString() const {
-    return join(":", this->m_sAttackString);
+    return join(":", this->attack_string_);
   }
 
   // Lua
   void PushSelf(lua_State* L);
 
  private:
-  bool m_loaded_from_autosave;
+  bool loaded_from_autosave_;
   /** @brief the Steps that belong to this Song. */
-  std::vector<Steps*> m_vpSteps;
+  std::vector<Steps*> steps_;
   /** @brief the Steps of a particular StepsType that belong to this Song. */
-  std::array<std::vector<Steps*>, NUM_StepsType> m_vpStepsByType;
+  std::array<std::vector<Steps*>, NUM_StepsType> steps_by_type_;
   /** @brief the Steps that are of unrecognized Styles. */
-  std::vector<Steps*> m_UnknownStyleSteps;
+  std::vector<Steps*> unknown_style_steps_;
 };
 
 #endif

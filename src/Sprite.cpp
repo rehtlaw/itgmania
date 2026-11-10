@@ -1,7 +1,6 @@
 #include "Sprite.h"
 
 #include <algorithm>
-#include <cassert>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -30,22 +29,22 @@ REGISTER_ACTOR_CLASS(Sprite);
 const float min_state_delay = 0.0001f;
 
 Sprite::Sprite() {
-  m_pTexture = nullptr;
-  m_iCurState = 0;
-  m_fSecsIntoState = 0.0f;
-  m_animation_length_seconds = 0.0f;
-  m_bUsingCustomTexCoords = false;
-  m_bUsingCustomPosCoords = false;
-  m_bSkipNextUpdate = true;
-  m_DecodeMovie = false;
-  m_EffectMode = EffectMode_Normal;
+  texture_ = nullptr;
+  cur_state_ = 0;
+  secs_into_state_ = 0.0f;
+  animation_length_seconds_ = 0.0f;
+  using_custom_tex_coords_ = false;
+  using_custom_pos_coords_ = false;
+  skip_next_update_ = true;
+  decode_movie_ = false;
+  effect_mode_ = EffectMode_Normal;
 
-  m_fRememberedClipWidth = -1;
-  m_fRememberedClipHeight = -1;
+  remembered_clip_width_ = -1;
+  remembered_clip_height_ = -1;
 
-  m_fTexCoordVelocityX = 0;
-  m_fTexCoordVelocityY = 0;
-  m_use_effect_clock_for_texcoords = false;
+  tex_coord_velocity_x_ = 0;
+  tex_coord_velocity_y_ = 0;
+  use_effect_clock_for_texcoords_ = false;
 }
 
 // NoteSkinManager needs a sprite with a texture set to return in cases where
@@ -63,132 +62,109 @@ Sprite::~Sprite() { UnloadTexture(); }
 
 Sprite::Sprite(const Sprite& cpy) : Actor(cpy) {
 #define CPY(a) a = cpy.a
-  CPY(m_States);
-  CPY(m_animation_length_seconds);
-  CPY(m_iCurState);
-  CPY(m_fSecsIntoState);
-  CPY(m_bUsingCustomTexCoords);
-  CPY(m_bUsingCustomPosCoords);
-  CPY(m_bSkipNextUpdate);
-  CPY(m_DecodeMovie);
-  CPY(m_EffectMode);
-  memcpy(m_CustomTexCoords, cpy.m_CustomTexCoords, sizeof(m_CustomTexCoords));
-  memcpy(m_CustomPosCoords, cpy.m_CustomPosCoords, sizeof(m_CustomPosCoords));
-  CPY(m_fRememberedClipWidth);
-  CPY(m_fRememberedClipHeight);
-  CPY(m_fTexCoordVelocityX);
-  CPY(m_fTexCoordVelocityY);
-  CPY(m_use_effect_clock_for_texcoords);
+  CPY(states_);
+  CPY(animation_length_seconds_);
+  CPY(cur_state_);
+  CPY(secs_into_state_);
+  CPY(using_custom_tex_coords_);
+  CPY(using_custom_pos_coords_);
+  CPY(skip_next_update_);
+  CPY(decode_movie_);
+  CPY(effect_mode_);
+  memcpy(
+      custom_tex_coords_, cpy.custom_tex_coords_, sizeof(custom_tex_coords_));
+  memcpy(
+      custom_pos_coords_, cpy.custom_pos_coords_, sizeof(custom_pos_coords_));
+  CPY(remembered_clip_width_);
+  CPY(remembered_clip_height_);
+  CPY(tex_coord_velocity_x_);
+  CPY(tex_coord_velocity_y_);
+  CPY(use_effect_clock_for_texcoords_);
 #undef CPY
 
-  if (cpy.m_pTexture != nullptr) {
-    m_pTexture = TEXTUREMAN->CopyTexture(cpy.m_pTexture);
+  if (cpy.texture_ != nullptr) {
+    texture_ = TEXTUREMAN->CopyTexture(cpy.texture_);
   } else {
-    m_pTexture = nullptr;
+    texture_ = nullptr;
   }
-}
-
-Sprite& Sprite::operator=(Sprite other) {
-  using std::swap;
-#define SWAP(a) swap(a, other.a)
-  SWAP(m_States);
-  SWAP(m_animation_length_seconds);
-  SWAP(m_iCurState);
-  SWAP(m_fSecsIntoState);
-  SWAP(m_bUsingCustomTexCoords);
-  SWAP(m_bUsingCustomPosCoords);
-  SWAP(m_bSkipNextUpdate);
-  SWAP(m_DecodeMovie);
-  SWAP(m_EffectMode);
-  memcpy(m_CustomTexCoords, other.m_CustomTexCoords, sizeof(m_CustomTexCoords));
-  memcpy(m_CustomPosCoords, other.m_CustomPosCoords, sizeof(m_CustomPosCoords));
-  SWAP(m_fRememberedClipWidth);
-  SWAP(m_fRememberedClipHeight);
-  SWAP(m_fTexCoordVelocityX);
-  SWAP(m_fTexCoordVelocityY);
-  SWAP(m_use_effect_clock_for_texcoords);
-  SWAP(m_pTexture);
-#undef SWAP
-  return *this;
 }
 
 void Sprite::InitState() {
   Actor::InitState();
-  m_iCurState = 0;
-  m_fSecsIntoState = 0.0f;
-  m_bSkipNextUpdate = true;
+  cur_state_ = 0;
+  secs_into_state_ = 0.0f;
+  skip_next_update_ = true;
 }
 
-void Sprite::SetAllStateDelays(float fDelay) {
-  for (unsigned int i = 0; i < m_States.size(); i++) {
-    m_States[i].fDelay = fDelay;
+void Sprite::SetAllStateDelays(float delay) {
+  for (unsigned int i = 0; i < states_.size(); i++) {
+    states_[i].delay_ = delay;
   }
   RecalcAnimationLengthSeconds();
 }
 
-RageTextureID Sprite::SongBGTexture(RageTextureID ID) {
-  ID.bMipMaps = true;
+RageTextureID Sprite::SongBGTexture(RageTextureID id) {
+  id.mip_maps_ = true;
 
   /* Song backgrounds are, by definition, in the background, so there's no need
    * to keep alpha. */
-  ID.iAlphaBits = 0;
+  id.alpha_bits_ = 0;
 
   /* By default, song graphics are volatile: they're removed after one use. This
    * is because some screens iteratively load and display lots of them (eg.
    * ScreenSelectMusic,, ScreenEditMenu) one at a time, and we don't want to
    * have hundreds of banners loaded at once. */
-  ID.Policy = RageTextureID::TEX_VOLATILE;
+  id.policy_ = RageTextureID::TEX_VOLATILE;
 
-  ID.bDither = true;
+  id.dither_ = true;
 
-  return ID;
+  return id;
 }
 
-RageTextureID Sprite::SongBannerTexture(RageTextureID ID) {
+RageTextureID Sprite::SongBannerTexture(RageTextureID id) {
   // Older song banners often have HOT PINK color keys.
   /* Use color keying only if the graphic is a diagonal banner.
    * The color key convention is causing small holes in moderm banners that
    * use magenta, and it's not good to require graphic makers to know about
    * archaic color key conventions. -Chris */
   // I disabled this anyways, it's extremely annoying -Colby
-  ID.bHotPinkColorKey = false;
+  id.hot_pink_color_key_ = false;
 
   /* Ignore the texture color depth preference and always use 32-bit textures
    * if possible. Banners are loaded while moving the wheel, so we want it to
    * be as fast as possible. */
-  ID.iColorDepth = 32;
+  id.color_depth_ = 32;
 
   /* If we don't support RGBA8 (and will probably fall back on RGBA4), we're
    * probably on something very old and slow, so let's opt for banding
    * instead of slowing things down further by dithering. */
   // ID.bDither = true;
 
-  ID.Policy = RageTextureID::TEX_VOLATILE;
+  id.policy_ = RageTextureID::TEX_VOLATILE;
 
-  return ID;
+  return id;
 }
 
-void Sprite::Load(RageTextureID ID) {
-  if (!ID.filename.empty()) {
-    LoadFromTexture(ID);
+void Sprite::Load(RageTextureID id) {
+  if (!id.filename_.empty()) {
+    LoadFromTexture(id);
   }
 
   LoadStatesFromTexture();
 };
 
-void Sprite::LoadFromNode(const XNode* pNode) {
+void Sprite::LoadFromNode(const XNode* node) {
   /* Texture may refer to the ID of a render target; if it's already
    * registered, use it without trying to resolve it. */
-  std::string sPath;
-  pNode->GetAttrValue("Texture", sPath);
-  if (!sPath.empty() &&
-      !TEXTUREMAN->IsTextureRegistered(RageTextureID(sPath))) {
-    ActorUtil::GetAttrPath(pNode, "Texture", sPath);
+  std::string path;
+  node->GetAttrValue("Texture", path);
+  if (!path.empty() && !TEXTUREMAN->IsTextureRegistered(RageTextureID(path))) {
+    ActorUtil::GetAttrPath(node, "Texture", path);
   }
 
-  if (!sPath.empty()) {
+  if (!path.empty()) {
     // Load the texture
-    LoadFromTexture(sPath);
+    LoadFromTexture(path);
 
     LoadStatesFromTexture();
 
@@ -196,103 +172,102 @@ void Sprite::LoadFromNode(const XNode* pNode) {
     // overwriting the states that LoadFromTexture created.
     // If the .sprite file doesn't define any states, leave
     // frames and delays created during LoadFromTexture().
-    std::vector<State> aStates;
+    std::vector<State> states;
 
-    const XNode* pFrames = pNode->GetChild("Frames");
-    if (pFrames != nullptr) {
+    const XNode* frames = node->GetChild("Frames");
+    if (frames != nullptr) {
       /* All attributes are optional.  If Frame is omitted, use the previous
        * state's frame (or 0 if the first). Frames = { { Delay=1.0f; Frame=0; {
        * x=0, y=0 }, { x=1, y=1 } };
        * }
        */
-      int iFrameIndex = 0;
+      int frame_index = 0;
       for (int i = 0; true; i++) {
-        const XNode* pFrame =
-            pFrames->GetChild(ssprintf("%i", i + 1));  // +1 for Lua's arrays
-        if (pFrame == nullptr) {
+        const XNode* frame =
+            frames->GetChild(ssprintf("%i", i + 1));  // +1 for Lua's arrays
+        if (frame == nullptr) {
           break;
         }
 
-        State newState;
-        if (!pFrame->GetAttrValue("Delay", newState.fDelay)) {
-          newState.fDelay = 0.1f;
+        State new_state;
+        if (!frame->GetAttrValue("Delay", new_state.delay_)) {
+          new_state.delay_ = 0.1f;
         }
 
-        pFrame->GetAttrValue("Frame", iFrameIndex);
-        if (iFrameIndex >= m_pTexture->GetNumFrames()) {
+        frame->GetAttrValue("Frame", frame_index);
+        if (frame_index >= texture_->GetNumFrames()) {
           LuaHelpers::ReportScriptErrorFmt(
               "%s: State #%i is frame %d, but the texture \"%s\" only has %d "
               "frames",
-              ActorUtil::GetWhere(pNode).c_str(), i + 1, iFrameIndex,
-              sPath.c_str(), m_pTexture->GetNumFrames());
+              ActorUtil::GetWhere(node).c_str(), i + 1, frame_index,
+              path.c_str(), texture_->GetNumFrames());
         }
-        newState.rect = *m_pTexture->GetTextureCoordRect(iFrameIndex);
+        new_state.rect_ = *texture_->GetTextureCoordRect(frame_index);
 
-        const XNode* pPoints[2] = {
-            pFrame->GetChild("1"), pFrame->GetChild("2")};
-        if (pPoints[0] != nullptr && pPoints[1] != nullptr) {
-          RectF r = newState.rect;
+        const XNode* points[2] = {frame->GetChild("1"), frame->GetChild("2")};
+        if (points[0] != nullptr && points[1] != nullptr) {
+          RectF r = new_state.rect_;
 
-          float fX = 1.0f, fY = 1.0f;
-          pPoints[0]->GetAttrValue("x", fX);
-          pPoints[0]->GetAttrValue("y", fY);
-          newState.rect.left = SCALE(fX, 0.0f, 1.0f, r.left, r.right);
-          newState.rect.top = SCALE(fY, 0.0f, 1.0f, r.top, r.bottom);
+          float x = 1.0f, y = 1.0f;
+          points[0]->GetAttrValue("x", x);
+          points[0]->GetAttrValue("y", y);
+          new_state.rect_.left_ = SCALE(x, 0.0f, 1.0f, r.left_, r.right_);
+          new_state.rect_.top_ = SCALE(y, 0.0f, 1.0f, r.top_, r.bottom_);
 
-          pPoints[1]->GetAttrValue("x", fX);
-          pPoints[1]->GetAttrValue("y", fY);
-          newState.rect.right = SCALE(fX, 0.0f, 1.0f, r.left, r.right);
-          newState.rect.bottom = SCALE(fY, 0.0f, 1.0f, r.top, r.bottom);
+          points[1]->GetAttrValue("x", x);
+          points[1]->GetAttrValue("y", y);
+          new_state.rect_.right_ = SCALE(x, 0.0f, 1.0f, r.left_, r.right_);
+          new_state.rect_.bottom_ = SCALE(y, 0.0f, 1.0f, r.top_, r.bottom_);
         }
 
-        aStates.push_back(newState);
+        states.push_back(new_state);
       }
     } else {
       for (int i = 0; true; i++) {
         // deprecated
-        std::string sFrameKey = ssprintf("Frame%04d", i);
-        std::string sDelayKey = ssprintf("Delay%04d", i);
-        State newState;
+        std::string frame_key = ssprintf("Frame%04d", i);
+        std::string delay_key = ssprintf("Delay%04d", i);
+        State new_state;
 
-        int iFrameIndex;
-        if (!pNode->GetAttrValue(sFrameKey, iFrameIndex)) {
+        int frame_index;
+        if (!node->GetAttrValue(frame_key, frame_index)) {
           break;
         }
-        if (iFrameIndex >= m_pTexture->GetNumFrames()) {
+        if (frame_index >= texture_->GetNumFrames()) {
           LuaHelpers::ReportScriptErrorFmt(
               "%s: %s is %d, but the texture \"%s\" only has %d frames",
-              ActorUtil::GetWhere(pNode).c_str(), sFrameKey.c_str(),
-              iFrameIndex, sPath.c_str(), m_pTexture->GetNumFrames());
+              ActorUtil::GetWhere(node).c_str(), frame_key.c_str(), frame_index,
+              path.c_str(), texture_->GetNumFrames());
         }
 
-        newState.rect = *m_pTexture->GetTextureCoordRect(iFrameIndex);
+        new_state.rect_ = *texture_->GetTextureCoordRect(frame_index);
 
-        if (!pNode->GetAttrValue(sDelayKey, newState.fDelay)) {
+        if (!node->GetAttrValue(delay_key, new_state.delay_)) {
           break;
         }
 
-        aStates.push_back(newState);
+        states.push_back(new_state);
       }
     }
 
-    if (!aStates.empty()) {
-      m_States = aStates;
-      Sprite::m_size.x =
-          aStates[0].rect.GetWidth() / m_pTexture->GetSourceToTexCoordsRatioX();
-      Sprite::m_size.y = aStates[0].rect.GetHeight() /
-                         m_pTexture->GetSourceToTexCoordsRatioY();
+    if (!states.empty()) {
+      states_ = states;
+      Sprite::size_.x_ =
+          states[0].rect_.GetWidth() / texture_->GetSourceToTexCoordsRatioX();
+      Sprite::size_.y_ =
+          states[0].rect_.GetHeight() / texture_->GetSourceToTexCoordsRatioY();
     }
   }
 
-  Actor::LoadFromNode(pNode);
+  Actor::LoadFromNode(node);
   RecalcAnimationLengthSeconds();
 }
 
 void Sprite::UnloadTexture() {
-  if (m_pTexture != nullptr)  // If there was a previous bitmap...
+  if (texture_ != nullptr)  // If there was a previous bitmap...
   {
-    TEXTUREMAN->UnloadTexture(m_pTexture);  // Unload it.
-    m_pTexture = nullptr;
+    TEXTUREMAN->UnloadTexture(texture_);  // Unload it.
+    texture_ = nullptr;
 
     /* Make sure we're reset to frame 0, so if we're reused, we aren't left
      * on a frame number that may be greater than the number of frames in
@@ -301,11 +276,11 @@ void Sprite::UnloadTexture() {
   }
 }
 
-void Sprite::EnableAnimation(bool bEnable) {
-  bool bWasEnabled = m_bIsAnimating;
-  Actor::EnableAnimation(bEnable);
+void Sprite::EnableAnimation(bool enable) {
+  bool was_enabled = is_animating_;
+  Actor::EnableAnimation(enable);
 
-  if (bEnable && !bWasEnabled) {
+  if (enable && !was_enabled) {
     /* When we start animating a movie, we need to discard the first update;
      * send 0 instead of the passed time. This is for two reasons:
      *
@@ -323,91 +298,91 @@ void Sprite::EnableAnimation(bool bEnable) {
      * (detail: the timestamps here are actually coming from
      * GetEffectDeltaTime())
      */
-    m_bSkipNextUpdate = true;
+    skip_next_update_ = true;
   }
 }
 
-void Sprite::SetTexture(RageTexture* pTexture) {
-  ASSERT(pTexture != nullptr);
+void Sprite::SetTexture(RageTexture* texture) {
+  ASSERT(texture != nullptr);
 
-  if (m_pTexture != pTexture) {
+  if (texture_ != texture) {
     UnloadTexture();
-    m_pTexture = pTexture;
+    texture_ = texture;
   }
 
-  ASSERT(m_pTexture->GetTextureWidth() >= 0);
-  ASSERT(m_pTexture->GetTextureHeight() >= 0);
+  ASSERT(texture_->GetTextureWidth() >= 0);
+  ASSERT(texture_->GetTextureHeight() >= 0);
 
   // the size of the sprite is the size of the image before it was scaled
-  Sprite::m_size.x = (float)m_pTexture->GetSourceFrameWidth();
-  Sprite::m_size.y = (float)m_pTexture->GetSourceFrameHeight();
+  Sprite::size_.x_ = (float)texture_->GetSourceFrameWidth();
+  Sprite::size_.y_ = (float)texture_->GetSourceFrameHeight();
 
   // apply clipping (if any)
-  if (m_fRememberedClipWidth != -1 && m_fRememberedClipHeight != -1) {
-    ScaleToClipped(m_fRememberedClipWidth, m_fRememberedClipHeight);
+  if (remembered_clip_width_ != -1 && remembered_clip_height_ != -1) {
+    ScaleToClipped(remembered_clip_width_, remembered_clip_height_);
   }
 
   // Load default states if we haven't before.
-  if (m_States.empty()) {
+  if (states_.empty()) {
     LoadStatesFromTexture();
   }
 }
 
-void Sprite::LoadFromTexture(RageTextureID ID) {
+void Sprite::LoadFromTexture(RageTextureID id) {
   // LOG->Trace( "Sprite::LoadFromTexture( %s )", ID.filename.c_str() );
 
-  RageTexture* pTexture = nullptr;
-  if (m_pTexture && m_pTexture->GetID() == ID) {
-    pTexture = m_pTexture;
+  RageTexture* texture = nullptr;
+  if (texture_ && texture_->GetID() == id) {
+    texture = texture_;
   } else {
-    pTexture = TEXTUREMAN->LoadTexture(ID);
+    texture = TEXTUREMAN->LoadTexture(id);
   }
 
-  if (ActorUtil::GetFileType(ID.filename) == FT_Movie) {
-    m_DecodeMovie = true;
+  if (ActorUtil::GetFileType(id.filename_) == FT_Movie) {
+    decode_movie_ = true;
   }
 
-  SetTexture(pTexture);
+  SetTexture(texture);
 }
 
-void Sprite::LoadFromCached(const std::string& sDir, const std::string& sPath) {
-  if (sPath.empty()) {
-    Load(THEME->GetPathG("Common", "fallback %s", sDir.c_str()));
+void Sprite::LoadFromCached(const std::string& dir, const std::string& path) {
+  if (path.empty()) {
+    Load(THEME->GetPathG("Common", "fallback %s", dir.c_str()));
     return;
   }
 
-  RageTextureID ID;
+  RageTextureID id;
 
   // Try to load the low quality version.
-  ID = IMAGECACHE->LoadCachedImage(sDir, sPath);
+  id = IMAGECACHE->LoadCachedImage(dir, path);
 
-  if (TEXTUREMAN->IsTextureRegistered(ID)) {
-    Load(ID);
-  } else if (IsAFile(sPath)) {
-    Load(sPath);
+  if (TEXTUREMAN->IsTextureRegistered(id)) {
+    Load(id);
+  } else if (IsAFile(path)) {
+    Load(path);
   } else {
-    Load(THEME->GetPathG("Common", "fallback %s", sDir.c_str()));
+    Load(THEME->GetPathG("Common", "fallback %s", dir.c_str()));
   }
 }
 
 void Sprite::LoadStatesFromTexture() {
   // Assume the frames of this animation play in sequential order with 0.1
   // second delay.
-  m_States.clear();
+  states_.clear();
 
-  if (m_pTexture == nullptr) {
-    State newState;
-    newState.fDelay = 0.1f;
-    newState.rect = RectF(0, 0, 1, 1);
-    m_States.push_back(newState);
+  if (texture_ == nullptr) {
+    State new_state;
+    new_state.delay_ = 0.1f;
+    new_state.rect_ = RectF(0, 0, 1, 1);
+    states_.push_back(new_state);
     return;
   }
 
-  for (int i = 0; i < m_pTexture->GetNumFrames(); ++i) {
-    State newState;
-    newState.fDelay = 0.1f;
-    newState.rect = *m_pTexture->GetTextureCoordRect(i);
-    m_States.push_back(newState);
+  for (int i = 0; i < texture_->GetNumFrames(); ++i) {
+    State new_state;
+    new_state.delay_ = 0.1f;
+    new_state.rect_ = *texture_->GetTextureCoordRect(i);
+    states_.push_back(new_state);
   }
   RecalcAnimationLengthSeconds();
 }
@@ -415,20 +390,20 @@ void Sprite::LoadStatesFromTexture() {
 void Sprite::UpdateAnimationState() {
   // Don't bother with state switching logic if there's only one state.
   // We already know what's going to show.
-  if (m_States.size() > 1) {
+  if (states_.size() > 1) {
     // UpdateAnimationState changed to not loop forever on negative state
     // delay.  This allows a state to last forever when it is reached, so
     // the animation has a built-in ending point. -Kyz
-    while (m_States[m_iCurState].fDelay > min_state_delay &&
-           m_fSecsIntoState + min_state_delay > m_States[m_iCurState].fDelay)
+    while (states_[cur_state_].delay_ > min_state_delay &&
+           secs_into_state_ + min_state_delay > states_[cur_state_].delay_)
     // it's time to switch frames
     {
       // increment frame and reset the counter
-      m_fSecsIntoState -=
-          m_States[m_iCurState]
-              .fDelay;  // leave the left over time for the next frame
-      m_iCurState = (m_iCurState + 1) % m_States.size();
-      if (m_iCurState == 0) {
+      secs_into_state_ -=
+          states_[cur_state_]
+              .delay_;  // leave the left over time for the next frame
+      cur_state_ = (cur_state_ + 1) % states_.size();
+      if (cur_state_ == 0) {
         PlayCommand("AnimationFinished");
       }
     }
@@ -450,154 +425,153 @@ void Sprite::UpdateAnimationState() {
  * (I'd like to handle sprite and movie animation as consistently as possible;
  * the above is just documentation of current practice.) -glenn */
 // todo: see if "current" practice is just that. -aj
-void Sprite::Update(float fDelta) {
-  Actor::Update(fDelta);  // do tweening
+void Sprite::Update(float delta) {
+  Actor::Update(delta);  // do tweening
 
-  const bool bSkipThisMovieUpdate = m_bSkipNextUpdate;
-  m_bSkipNextUpdate = false;
+  const bool skip_this_movie_update = skip_next_update_;
+  skip_next_update_ = false;
 
-  if (!m_bIsAnimating) {
+  if (!is_animating_) {
     return;
   }
 
-  if (!m_pTexture) {  // no texture, nothing to animate
+  if (!texture_) {  // no texture, nothing to animate
     return;
   }
 
-  float fTimePassed = GetEffectDeltaTime();
-  m_fSecsIntoState += fTimePassed;
+  float time_passed = GetEffectDeltaTime();
+  secs_into_state_ += time_passed;
 
-  if (m_fSecsIntoState < 0) {
-    wrap(m_fSecsIntoState, GetAnimationLengthSeconds());
+  if (secs_into_state_ < 0) {
+    wrap(secs_into_state_, GetAnimationLengthSeconds());
   }
 
   UpdateAnimationState();
 
   // If the texture is a movie, decode frames.
-  if (!bSkipThisMovieUpdate && m_DecodeMovie) {
-    m_pTexture->UpdateMovie(std::max(0.0f, fTimePassed));
+  if (!skip_this_movie_update && decode_movie_) {
+    texture_->UpdateMovie(std::max(0.0f, time_passed));
   }
 
   // update scrolling
-  if (m_fTexCoordVelocityX != 0 || m_fTexCoordVelocityY != 0) {
-    float coord_delta = fDelta;
-    if (m_use_effect_clock_for_texcoords) {
-      coord_delta = fTimePassed;
+  if (tex_coord_velocity_x_ != 0 || tex_coord_velocity_y_ != 0) {
+    float coord_delta = delta;
+    if (use_effect_clock_for_texcoords_) {
+      coord_delta = time_passed;
     }
-    float fTexCoords[8];
-    Sprite::GetActiveTextureCoords(fTexCoords);
+    float tex_coords[8];
+    Sprite::GetActiveTextureCoords(tex_coords);
 
     // top left, bottom left, bottom right, top right
-    fTexCoords[0] += coord_delta * m_fTexCoordVelocityX;
-    fTexCoords[1] += coord_delta * m_fTexCoordVelocityY;
-    fTexCoords[2] += coord_delta * m_fTexCoordVelocityX;
-    fTexCoords[3] += coord_delta * m_fTexCoordVelocityY;
-    fTexCoords[4] += coord_delta * m_fTexCoordVelocityX;
-    fTexCoords[5] += coord_delta * m_fTexCoordVelocityY;
-    fTexCoords[6] += coord_delta * m_fTexCoordVelocityX;
-    fTexCoords[7] += coord_delta * m_fTexCoordVelocityY;
+    tex_coords[0] += coord_delta * tex_coord_velocity_x_;
+    tex_coords[1] += coord_delta * tex_coord_velocity_y_;
+    tex_coords[2] += coord_delta * tex_coord_velocity_x_;
+    tex_coords[3] += coord_delta * tex_coord_velocity_y_;
+    tex_coords[4] += coord_delta * tex_coord_velocity_x_;
+    tex_coords[5] += coord_delta * tex_coord_velocity_y_;
+    tex_coords[6] += coord_delta * tex_coord_velocity_x_;
+    tex_coords[7] += coord_delta * tex_coord_velocity_y_;
 
     /* When wrapping, avoid gradual loss of precision and sending
      * unreasonably large texture coordinates to the renderer by pushing
      * texture coordinates back to 0. As long as we adjust all four
      * coordinates by the same amount, this won't be visible. */
-    if (m_bTextureWrapping) {
-      const float fXAdjust = std::floor(fTexCoords[0]);
-      const float fYAdjust = std::floor(fTexCoords[1]);
-      fTexCoords[0] -= fXAdjust;
-      fTexCoords[2] -= fXAdjust;
-      fTexCoords[4] -= fXAdjust;
-      fTexCoords[6] -= fXAdjust;
-      fTexCoords[1] -= fYAdjust;
-      fTexCoords[3] -= fYAdjust;
-      fTexCoords[5] -= fYAdjust;
-      fTexCoords[7] -= fYAdjust;
+    if (texture_wrapping_) {
+      const float x_adjust = std::floor(tex_coords[0]);
+      const float y_adjust = std::floor(tex_coords[1]);
+      tex_coords[0] -= x_adjust;
+      tex_coords[2] -= x_adjust;
+      tex_coords[4] -= x_adjust;
+      tex_coords[6] -= x_adjust;
+      tex_coords[1] -= y_adjust;
+      tex_coords[3] -= y_adjust;
+      tex_coords[5] -= y_adjust;
+      tex_coords[7] -= y_adjust;
     }
 
-    Sprite::SetCustomTextureCoords(fTexCoords);
+    Sprite::SetCustomTextureCoords(tex_coords);
   }
 }
 
-void TexCoordArrayFromRect(float fImageCoords[8], const RectF& rect) {
-  fImageCoords[0] = rect.left;
-  fImageCoords[1] = rect.top;  // top left
-  fImageCoords[2] = rect.left;
-  fImageCoords[3] = rect.bottom;  // bottom left
-  fImageCoords[4] = rect.right;
-  fImageCoords[5] = rect.bottom;  // bottom right
-  fImageCoords[6] = rect.right;
-  fImageCoords[7] = rect.top;  // top right
+void TexCoordArrayFromRect(float image_coords[8], const RectF& rect) {
+  image_coords[0] = rect.left_;
+  image_coords[1] = rect.top_;  // top left
+  image_coords[2] = rect.left_;
+  image_coords[3] = rect.bottom_;  // bottom left
+  image_coords[4] = rect.right_;
+  image_coords[5] = rect.bottom_;  // bottom right
+  image_coords[6] = rect.right_;
+  image_coords[7] = rect.top_;  // top right
 }
 
 void Sprite::DrawTexture(const TweenState* state) {
   Actor::SetGlobalRenderStates();  // set Actor-specified render states
 
-  RectF crop = state->crop;
+  RectF crop = state->crop_;
   // bail if cropped all the way
-  if (crop.left + crop.right >= 1 || crop.top + crop.bottom >= 1) {
+  if (crop.left_ + crop.right_ >= 1 || crop.top_ + crop.bottom_ >= 1) {
     return;
   }
 
   // use m_temp_* variables to draw the object
-  RectF quadVerticies;
-  quadVerticies.left = -m_size.x / 2.0f;
-  quadVerticies.right = +m_size.x / 2.0f;
-  quadVerticies.top = -m_size.y / 2.0f;
-  quadVerticies.bottom = +m_size.y / 2.0f;
+  RectF quad_verticies;
+  quad_verticies.left_ = -size_.x_ / 2.0f;
+  quad_verticies.right_ = +size_.x_ / 2.0f;
+  quad_verticies.top_ = -size_.y_ / 2.0f;
+  quad_verticies.bottom_ = +size_.y_ / 2.0f;
 
   /* Don't draw anything outside of the texture's image area.  Texels outside
    * of the image area aren't guaranteed to be initialized. */
   /* HACK: Clamp the crop values. It would be more accurate to clip the
    * vertices so that the diffuse value is adjusted. */
-  rage_clamp(crop.left, 0, 1);
-  rage_clamp(crop.right, 0, 1);
-  rage_clamp(crop.top, 0, 1);
-  rage_clamp(crop.bottom, 0, 1);
+  rage_clamp(crop.left_, 0, 1);
+  rage_clamp(crop.right_, 0, 1);
+  rage_clamp(crop.top_, 0, 1);
+  rage_clamp(crop.bottom_, 0, 1);
 
-  RectF croppedQuadVerticies = quadVerticies;
+  RectF croppedQuadVerticies = quad_verticies;
 #define IF_CROP_POS(side, opp_side) \
-  if (state->crop.side != 0)        \
+  if (state->crop_.side != 0)       \
   croppedQuadVerticies.side =       \
-      SCALE(crop.side, 0.f, 1.f, quadVerticies.side, quadVerticies.opp_side)
-  IF_CROP_POS(left, right);
-  IF_CROP_POS(top, bottom);
-  IF_CROP_POS(right, left);
-  IF_CROP_POS(bottom, top);
+      SCALE(crop.side, 0.f, 1.f, quad_verticies.side, quad_verticies.opp_side)
+  IF_CROP_POS(left_, right_);
+  IF_CROP_POS(top_, bottom_);
+  IF_CROP_POS(right_, left_);
+  IF_CROP_POS(bottom_, top_);
 
   static RageSpriteVertex v[4];
-  v[0].p = RageVector3(
-      croppedQuadVerticies.left, croppedQuadVerticies.top, 0);  // top left
-  v[1].p = RageVector3(
-      croppedQuadVerticies.left, croppedQuadVerticies.bottom,
+  v[0].p_ = RageVector3(
+      croppedQuadVerticies.left_, croppedQuadVerticies.top_, 0);  // top left
+  v[1].p_ = RageVector3(
+      croppedQuadVerticies.left_, croppedQuadVerticies.bottom_,
       0);  // bottom left
-  v[2].p = RageVector3(
-      croppedQuadVerticies.right, croppedQuadVerticies.bottom,
+  v[2].p_ = RageVector3(
+      croppedQuadVerticies.right_, croppedQuadVerticies.bottom_,
       0);  // bottom right
-  v[3].p = RageVector3(
-      croppedQuadVerticies.right, croppedQuadVerticies.top, 0);  // top right
-  if (m_bUsingCustomPosCoords) {
+  v[3].p_ = RageVector3(
+      croppedQuadVerticies.right_, croppedQuadVerticies.top_, 0);  // top right
+  if (using_custom_pos_coords_) {
     for (int i = 0; i < 4; ++i) {
-      v[i].p.x += m_CustomPosCoords[i * 2];
-      v[i].p.y += m_CustomPosCoords[(i * 2) + 1];
+      v[i].p_.x_ += custom_pos_coords_[i * 2];
+      v[i].p_.y_ += custom_pos_coords_[(i * 2) + 1];
     }
   }
 
   DISPLAY->ClearAllTextures();
-  DISPLAY->SetTexture(
-      TextureUnit_1, m_pTexture ? m_pTexture->GetTexHandle() : 0);
+  DISPLAY->SetTexture(TextureUnit_1, texture_ ? texture_->GetTexHandle() : 0);
 
   // Must call this after setting the texture or else texture
   // parameters have no effect.
   Actor::SetTextureRenderStates();  // set Actor-specified render states
-  DISPLAY->SetEffectMode(m_EffectMode);
+  DISPLAY->SetEffectMode(effect_mode_);
 
-  if (m_pTexture) {
+  if (texture_) {
     float f[8];
     GetActiveTextureCoords(f);
 
-    if (state->crop.left || state->crop.right || state->crop.top ||
-        state->crop.bottom) {
-      RageVector2 texCoords[4] = {
+    if (state->crop_.left_ || state->crop_.right_ || state->crop_.top_ ||
+        state->crop_.bottom_) {
+      RageVector2 tex_coords[4] = {
           RageVector2(f[0], f[1]),  // top left
           RageVector2(f[2], f[3]),  // bottom left
           RageVector2(f[4], f[5]),  // bottom right
@@ -605,202 +579,208 @@ void Sprite::DrawTexture(const TweenState* state) {
       };
 
       for (int i = 0; i < 4; ++i) {
-        RageSpriteVertex* pVert = &v[i];
+        RageSpriteVertex* vert = &v[i];
 
-        float fTopX = SCALE(
-            pVert->p.x, quadVerticies.left, quadVerticies.right, texCoords[0].x,
-            texCoords[3].x);
-        float fBottomX = SCALE(
-            pVert->p.x, quadVerticies.left, quadVerticies.right, texCoords[1].x,
-            texCoords[2].x);
-        pVert->t.x = SCALE(
-            pVert->p.y, quadVerticies.top, quadVerticies.bottom, fTopX,
-            fBottomX);
+        float top_x = SCALE(
+            vert->p_.x_, quad_verticies.left_, quad_verticies.right_,
+            tex_coords[0].x_, tex_coords[3].x_);
+        float bottom_x = SCALE(
+            vert->p_.x_, quad_verticies.left_, quad_verticies.right_,
+            tex_coords[1].x_, tex_coords[2].x_);
+        vert->t_.x_ = SCALE(
+            vert->p_.y_, quad_verticies.top_, quad_verticies.bottom_, top_x,
+            bottom_x);
 
-        float fLeftY = SCALE(
-            pVert->p.y, quadVerticies.top, quadVerticies.bottom, texCoords[0].y,
-            texCoords[1].y);
-        float fRightY = SCALE(
-            pVert->p.y, quadVerticies.top, quadVerticies.bottom, texCoords[3].y,
-            texCoords[2].y);
-        pVert->t.y = SCALE(
-            pVert->p.x, quadVerticies.left, quadVerticies.right, fLeftY,
-            fRightY);
+        float left_y = SCALE(
+            vert->p_.y_, quad_verticies.top_, quad_verticies.bottom_,
+            tex_coords[0].y_, tex_coords[1].y_);
+        float right_y = SCALE(
+            vert->p_.y_, quad_verticies.top_, quad_verticies.bottom_,
+            tex_coords[3].y_, tex_coords[2].y_);
+        vert->t_.y_ = SCALE(
+            vert->p_.x_, quad_verticies.left_, quad_verticies.right_, left_y,
+            right_y);
       }
     } else {
-      v[0].t = RageVector2(f[0], f[1]);  // top left
-      v[1].t = RageVector2(f[2], f[3]);  // bottom left
-      v[2].t = RageVector2(f[4], f[5]);  // bottom right
-      v[3].t = RageVector2(f[6], f[7]);  // top right
+      v[0].t_ = RageVector2(f[0], f[1]);  // top left
+      v[1].t_ = RageVector2(f[2], f[3]);  // bottom left
+      v[2].t_ = RageVector2(f[4], f[5]);  // bottom right
+      v[3].t_ = RageVector2(f[6], f[7]);  // top right
     }
   } else {
     // Just make sure we don't throw NaN/INF at the renderer:
     for (unsigned i = 0; i < 4; ++i) {
-      v[i].t.x = v[i].t.y = 0;
+      v[i].t_.x_ = v[i].t_.y_ = 0;
     }
   }
 
   // Draw if we're not fully transparent
-  if (state->diffuse[0].a > 0 || state->diffuse[1].a > 0 ||
-      state->diffuse[2].a > 0 || state->diffuse[3].a > 0) {
+  if (state->diffuse_[0].a_ > 0 || state->diffuse_[1].a_ > 0 ||
+      state->diffuse_[2].a_ > 0 || state->diffuse_[3].a_ > 0) {
     DISPLAY->SetTextureMode(TextureUnit_1, TextureMode_Modulate);
 
     // render the shadow
-    if (m_fShadowLengthX != 0 || m_fShadowLengthY != 0) {
+    if (shadow_length_x_ != 0 || shadow_length_y_ != 0) {
       DISPLAY->PushMatrix();
       DISPLAY->TranslateWorld(
-          m_fShadowLengthX, m_fShadowLengthY, 0);  // shift by 5 units
-      RageColor c = m_ShadowColor;
-      c.a *= state->diffuse[0].a;
-      v[0].c = v[1].c = v[2].c = v[3].c = c;  // semi-transparent black
+          shadow_length_x_, shadow_length_y_, 0);  // shift by 5 units
+      RageColor c = shadow_color_;
+      c.a_ *= state->diffuse_[0].a_;
+      v[0].c_ = v[1].c_ = v[2].c_ = v[3].c_ = c;  // semi-transparent black
       DISPLAY->DrawQuad(v);
       DISPLAY->PopMatrix();
     }
 
     // render the diffuse pass
-    v[0].c = state->diffuse[0];  // top left
-    v[1].c = state->diffuse[2];  // bottom left
-    v[2].c = state->diffuse[3];  // bottom right
-    v[3].c = state->diffuse[1];  // top right
+    v[0].c_ = state->diffuse_[0];  // top left
+    v[1].c_ = state->diffuse_[2];  // bottom left
+    v[2].c_ = state->diffuse_[3];  // bottom right
+    v[3].c_ = state->diffuse_[1];  // top right
     DISPLAY->DrawQuad(v);
   }
 
   // render the glow pass
-  if (state->glow.a > 0.0001f) {
+  if (state->glow_.a_ > 0.0001f) {
     DISPLAY->SetTextureMode(TextureUnit_1, TextureMode_Glow);
-    v[0].c = v[1].c = v[2].c = v[3].c = state->glow;
+    v[0].c_ = v[1].c_ = v[2].c_ = v[3].c_ = state->glow_;
     DISPLAY->DrawQuad(v);
   }
   DISPLAY->SetEffectMode(EffectMode_Normal);
 }
 
-bool Sprite::EarlyAbortDraw() const { return m_pTexture == nullptr; }
+bool Sprite::EarlyAbortDraw() const { return texture_ == nullptr; }
 
 void Sprite::DrawPrimitives() {
-  if (m_pTempState->fade.top > 0 || m_pTempState->fade.bottom > 0 ||
-      m_pTempState->fade.left > 0 || m_pTempState->fade.right > 0) {
+  if (temp_state_->fade_.top_ > 0 || temp_state_->fade_.bottom_ > 0 ||
+      temp_state_->fade_.left_ > 0 || temp_state_->fade_.right_ > 0) {
     // We're fading the edges.
-    const RectF& FadeDist = m_pTempState->fade;
+    const RectF& fade_dist = temp_state_->fade_;
 
     // Actual size of the fade on each side:
-    RectF FadeSize = FadeDist;
+    RectF fade_size = fade_dist;
 
     // If the cropped size is less than the fade distance in either dimension,
     // clamp.
-    const float HorizRemaining =
-        1.0f - (m_pTempState->crop.left + m_pTempState->crop.right);
-    if (FadeDist.left + FadeDist.right > 0 &&
-        HorizRemaining < FadeDist.left + FadeDist.right) {
-      const float LeftPercent =
-          FadeDist.left / (FadeDist.left + FadeDist.right);
-      FadeSize.left = LeftPercent * HorizRemaining;
-      FadeSize.right = (1.0f - LeftPercent) * HorizRemaining;
+    const float horiz_remaining =
+        1.0f - (temp_state_->crop_.left_ + temp_state_->crop_.right_);
+    if (fade_dist.left_ + fade_dist.right_ > 0 &&
+        horiz_remaining < fade_dist.left_ + fade_dist.right_) {
+      const float left_percent =
+          fade_dist.left_ / (fade_dist.left_ + fade_dist.right_);
+      fade_size.left_ = left_percent * horiz_remaining;
+      fade_size.right_ = (1.0f - left_percent) * horiz_remaining;
     }
 
-    const float VertRemaining =
-        1.0f - (m_pTempState->crop.top + m_pTempState->crop.bottom);
-    if (FadeDist.top + FadeDist.bottom > 0 &&
-        VertRemaining < FadeDist.top + FadeDist.bottom) {
-      const float TopPercent = FadeDist.top / (FadeDist.top + FadeDist.bottom);
-      FadeSize.top = TopPercent * VertRemaining;
-      FadeSize.bottom = (1.0f - TopPercent) * VertRemaining;
+    const float vert_remaining =
+        1.0f - (temp_state_->crop_.top_ + temp_state_->crop_.bottom_);
+    if (fade_dist.top_ + fade_dist.bottom_ > 0 &&
+        vert_remaining < fade_dist.top_ + fade_dist.bottom_) {
+      const float top_percent =
+          fade_dist.top_ / (fade_dist.top_ + fade_dist.bottom_);
+      fade_size.top_ = top_percent * vert_remaining;
+      fade_size.bottom_ = (1.0f - top_percent) * vert_remaining;
     }
 
     // Alpha value of the un-faded side of each fade rect:
-    const float RightAlpha = SCALE(FadeSize.right, FadeDist.right, 0, 1, 0);
-    const float LeftAlpha = SCALE(FadeSize.left, FadeDist.left, 0, 1, 0);
-    const float TopAlpha = SCALE(FadeSize.top, FadeDist.top, 0, 1, 0);
-    const float BottomAlpha = SCALE(FadeSize.bottom, FadeDist.bottom, 0, 1, 0);
+    const float right_alpha =
+        SCALE(fade_size.right_, fade_dist.right_, 0, 1, 0);
+    const float left_alpha = SCALE(fade_size.left_, fade_dist.left_, 0, 1, 0);
+    const float top_alpha = SCALE(fade_size.top_, fade_dist.top_, 0, 1, 0);
+    const float bottom_alpha =
+        SCALE(fade_size.bottom_, fade_dist.bottom_, 0, 1, 0);
 
     // Draw the inside:
-    TweenState ts = *m_pTempState;
-    ts.crop.left += FadeDist.left;
-    ts.crop.right += FadeDist.right;
-    ts.crop.top += FadeDist.top;
-    ts.crop.bottom += FadeDist.bottom;
+    TweenState ts = *temp_state_;
+    ts.crop_.left_ += fade_dist.left_;
+    ts.crop_.right_ += fade_dist.right_;
+    ts.crop_.top_ += fade_dist.top_;
+    ts.crop_.bottom_ += fade_dist.bottom_;
     DrawTexture(&ts);
 
-    if (FadeSize.left > 0.001f) {
+    if (fade_size.left_ > 0.001f) {
       // Draw the left:
-      ts.crop = m_pTempState->crop;  // restore
-      ts.crop.right = 1 - (ts.crop.left + FadeSize.left);
-      ts.crop.top += FadeDist.top;  // lop off the corner if fading both x and y
-      ts.crop.bottom += FadeDist.bottom;
+      ts.crop_ = temp_state_->crop_;  // restore
+      ts.crop_.right_ = 1 - (ts.crop_.left_ + fade_size.left_);
+      ts.crop_.top_ +=
+          fade_dist.top_;  // lop off the corner if fading both x and y
+      ts.crop_.bottom_ += fade_dist.bottom_;
 
-      ts.diffuse[0] = m_pTempState->diffuse[0];  // top left -> top left
-      ts.diffuse[2] = m_pTempState->diffuse[2];  // bottom left -> bottom left
-      ts.diffuse[3] = m_pTempState->diffuse[2];  // bottom left -> bottom right
-      ts.diffuse[1] = m_pTempState->diffuse[0];  // top left -> top right
-      ts.diffuse[0].a = 0;                       // top left
-      ts.diffuse[2].a = 0;                       // bottom left
-      ts.diffuse[3].a *= LeftAlpha;              // bottom right
-      ts.diffuse[1].a *= LeftAlpha;              // top right
+      ts.diffuse_[0] = temp_state_->diffuse_[0];  // top left -> top left
+      ts.diffuse_[2] = temp_state_->diffuse_[2];  // bottom left -> bottom left
+      ts.diffuse_[3] = temp_state_->diffuse_[2];  // bottom left -> bottom right
+      ts.diffuse_[1] = temp_state_->diffuse_[0];  // top left -> top right
+      ts.diffuse_[0].a_ = 0;                      // top left
+      ts.diffuse_[2].a_ = 0;                      // bottom left
+      ts.diffuse_[3].a_ *= left_alpha;            // bottom right
+      ts.diffuse_[1].a_ *= left_alpha;            // top right
       DrawTexture(&ts);
     }
 
-    if (FadeSize.right > 0.001f) {
+    if (fade_size.right_ > 0.001f) {
       // Draw the right:
-      ts.crop = m_pTempState->crop;  // restore
-      ts.crop.left = 1 - (ts.crop.right + FadeSize.right);
-      ts.crop.top += FadeDist.top;
-      ts.crop.bottom += FadeDist.bottom;
+      ts.crop_ = temp_state_->crop_;  // restore
+      ts.crop_.left_ = 1 - (ts.crop_.right_ + fade_size.right_);
+      ts.crop_.top_ += fade_dist.top_;
+      ts.crop_.bottom_ += fade_dist.bottom_;
 
-      ts.diffuse[0] = m_pTempState->diffuse[1];  // top right -> top left
-      ts.diffuse[2] = m_pTempState->diffuse[3];  // bottom right -> bottom left
-      ts.diffuse[3] = m_pTempState->diffuse[3];  // bottom right -> bottom right
-      ts.diffuse[1] = m_pTempState->diffuse[1];  // top right -> top right
-      ts.diffuse[0].a *= RightAlpha;             // top left
-      ts.diffuse[2].a *= RightAlpha;             // bottom left
-      ts.diffuse[3].a = 0;                       // bottom right
-      ts.diffuse[1].a = 0;                       // top right
+      ts.diffuse_[0] = temp_state_->diffuse_[1];  // top right -> top left
+      ts.diffuse_[2] = temp_state_->diffuse_[3];  // bottom right -> bottom left
+      ts.diffuse_[3] =
+          temp_state_->diffuse_[3];  // bottom right -> bottom right
+      ts.diffuse_[1] = temp_state_->diffuse_[1];  // top right -> top right
+      ts.diffuse_[0].a_ *= right_alpha;           // top left
+      ts.diffuse_[2].a_ *= right_alpha;           // bottom left
+      ts.diffuse_[3].a_ = 0;                      // bottom right
+      ts.diffuse_[1].a_ = 0;                      // top right
 
       DrawTexture(&ts);
     }
 
-    if (FadeSize.top > 0.001f) {
+    if (fade_size.top_ > 0.001f) {
       // Draw the top:
-      ts.crop = m_pTempState->crop;  // restore
-      ts.crop.bottom = 1 - (ts.crop.top + FadeSize.top);
-      ts.crop.left += FadeDist.left;
-      ts.crop.right += FadeDist.right;
+      ts.crop_ = temp_state_->crop_;  // restore
+      ts.crop_.bottom_ = 1 - (ts.crop_.top_ + fade_size.top_);
+      ts.crop_.left_ += fade_dist.left_;
+      ts.crop_.right_ += fade_dist.right_;
 
-      ts.diffuse[0] = m_pTempState->diffuse[0];  // top left -> top left
-      ts.diffuse[2] = m_pTempState->diffuse[0];  // top left -> bottom left
-      ts.diffuse[3] = m_pTempState->diffuse[1];  // top right -> bottom right
-      ts.diffuse[1] = m_pTempState->diffuse[1];  // top right -> top right
-      ts.diffuse[0].a = 0;                       // top left
-      ts.diffuse[2].a *= TopAlpha;               // bottom left
-      ts.diffuse[3].a *= TopAlpha;               // bottom right
-      ts.diffuse[1].a = 0;                       // top right
+      ts.diffuse_[0] = temp_state_->diffuse_[0];  // top left -> top left
+      ts.diffuse_[2] = temp_state_->diffuse_[0];  // top left -> bottom left
+      ts.diffuse_[3] = temp_state_->diffuse_[1];  // top right -> bottom right
+      ts.diffuse_[1] = temp_state_->diffuse_[1];  // top right -> top right
+      ts.diffuse_[0].a_ = 0;                      // top left
+      ts.diffuse_[2].a_ *= top_alpha;             // bottom left
+      ts.diffuse_[3].a_ *= top_alpha;             // bottom right
+      ts.diffuse_[1].a_ = 0;                      // top right
 
       DrawTexture(&ts);
     }
 
-    if (FadeSize.bottom > 0.001f) {
+    if (fade_size.bottom_ > 0.001f) {
       // Draw the bottom:
-      ts.crop = m_pTempState->crop;  // restore
-      ts.crop.top = 1 - (ts.crop.bottom + FadeSize.bottom);
-      ts.crop.left += FadeDist.left;
-      ts.crop.right += FadeDist.right;
+      ts.crop_ = temp_state_->crop_;  // restore
+      ts.crop_.top_ = 1 - (ts.crop_.bottom_ + fade_size.bottom_);
+      ts.crop_.left_ += fade_dist.left_;
+      ts.crop_.right_ += fade_dist.right_;
 
-      ts.diffuse[0] = m_pTempState->diffuse[2];  // bottom left -> top left
-      ts.diffuse[2] = m_pTempState->diffuse[2];  // bottom left -> bottom left
-      ts.diffuse[3] = m_pTempState->diffuse[3];  // bottom right -> bottom right
-      ts.diffuse[1] = m_pTempState->diffuse[3];  // bottom right -> top right
-      ts.diffuse[0].a *= BottomAlpha;            // top left
-      ts.diffuse[2].a = 0;                       // bottom left
-      ts.diffuse[3].a = 0;                       // bottom right
-      ts.diffuse[1].a *= BottomAlpha;            // top right
+      ts.diffuse_[0] = temp_state_->diffuse_[2];  // bottom left -> top left
+      ts.diffuse_[2] = temp_state_->diffuse_[2];  // bottom left -> bottom left
+      ts.diffuse_[3] =
+          temp_state_->diffuse_[3];  // bottom right -> bottom right
+      ts.diffuse_[1] = temp_state_->diffuse_[3];  // bottom right -> top right
+      ts.diffuse_[0].a_ *= bottom_alpha;          // top left
+      ts.diffuse_[2].a_ = 0;                      // bottom left
+      ts.diffuse_[3].a_ = 0;                      // bottom right
+      ts.diffuse_[1].a_ *= bottom_alpha;          // top right
       DrawTexture(&ts);
     }
   } else {
-    DrawTexture(m_pTempState);
+    DrawTexture(temp_state_);
   }
 }
 
-int Sprite::GetNumStates() const { return m_States.size(); }
+int Sprite::GetNumStates() const { return states_.size(); }
 
-void Sprite::SetState(int iNewState) {
+void Sprite::SetState(int new_state) {
   /*
    * This assert will likely trigger if the "missing" theme element graphic
    * is loaded in place of a multi-frame sprite. We want to know about these
@@ -808,14 +788,14 @@ void Sprite::SetState(int iNewState) {
    */
 
   // Never warn about setting state 0.
-  if (iNewState != 0 && (iNewState < 0 || iNewState >= (int)m_States.size())) {
+  if (new_state != 0 && (new_state < 0 || new_state >= (int)states_.size())) {
     // Don't warn about number of states in "_blank" or "_missing".
-    if (!m_pTexture ||
-        (m_pTexture->GetID().filename.find("_blank") == std::string::npos &&
-         m_pTexture->GetID().filename.find("_missing") == std::string::npos)) {
-      std::string sError;
-      if (m_pTexture) {
-        sError = ssprintf(
+    if (!texture_ ||
+        (texture_->GetID().filename_.find("_blank") == std::string::npos &&
+         texture_->GetID().filename_.find("_missing") == std::string::npos)) {
+      std::string error;
+      if (texture_) {
+        error = ssprintf(
             "A Sprite '%s' (\"%s\") tried to set state to frame %d, but it has "
             "only %u frames.",
             /*
@@ -824,273 +804,262 @@ void Sprite::SetState(int iNewState) {
              * know that one is 0-indexed and the other is 1-indexed.
              * - Colby
              */
-            m_pTexture->GetID().filename.c_str(), this->m_sName.c_str(),
-            iNewState + 1, unsigned(m_States.size()));
+            texture_->GetID().filename_.c_str(), this->name_.c_str(),
+            new_state + 1, unsigned(states_.size()));
       } else {
-        sError = ssprintf(
+        error = ssprintf(
             "A Sprite (\"%s\") tried to set state index %d, but no texture is "
             "loaded.",
-            this->m_sName.c_str(), iNewState);
+            this->name_.c_str(), new_state);
       }
-      LuaHelpers::ReportScriptError(sError, "SPRITE_INVALID_FRAME");
+      LuaHelpers::ReportScriptError(error, "SPRITE_INVALID_FRAME");
     }
   }
 
-  rage_clamp(iNewState, 0, (int)m_States.size() - 1);
-  m_iCurState = iNewState;
-  m_fSecsIntoState = 0.0f;
+  rage_clamp(new_state, 0, (int)states_.size() - 1);
+  cur_state_ = new_state;
+  secs_into_state_ = 0.0f;
 }
 
 void Sprite::RecalcAnimationLengthSeconds() {
-  m_animation_length_seconds = 0;
-  for (const State& s : m_States) {
-    m_animation_length_seconds += s.fDelay;
+  animation_length_seconds_ = 0;
+  for (const State& s : states_) {
+    animation_length_seconds_ += s.delay_;
   }
 }
 
-void Sprite::SetSecondsIntoAnimation(float fSeconds) {
+void Sprite::SetSecondsIntoAnimation(float seconds) {
   SetState(0);  // rewind to the first state
-  if (m_pTexture) {
-    m_pTexture->SetPosition(fSeconds);
+  if (texture_) {
+    texture_->SetPosition(seconds);
   }
-  m_fSecsIntoState = fSeconds;
+  secs_into_state_ = seconds;
   UpdateAnimationState();
 }
 
 std::string Sprite::GetTexturePath() const {
-  if (m_pTexture == nullptr) {
+  if (texture_ == nullptr) {
     return std::string();
   }
 
-  return m_pTexture->GetID().filename;
+  return texture_->GetID().filename_;
 }
 
 void Sprite::SetCustomTextureRect(const RectF& new_texcoord_frect) {
-  m_bUsingCustomTexCoords = true;
-  m_bTextureWrapping = true;
-  TexCoordArrayFromRect(m_CustomTexCoords, new_texcoord_frect);
+  using_custom_tex_coords_ = true;
+  texture_wrapping_ = true;
+  TexCoordArrayFromRect(custom_tex_coords_, new_texcoord_frect);
 }
 
 void Sprite::SetCustomTextureCoords(
     float
-        fTexCoords[8])  // order: top left, bottom left, bottom right, top right
+        tex_coords[8])  // order: top left, bottom left, bottom right, top right
 {
-  m_bUsingCustomTexCoords = true;
-  m_bTextureWrapping = true;
+  using_custom_tex_coords_ = true;
+  texture_wrapping_ = true;
   for (int i = 0; i < 8; i++) {
-    m_CustomTexCoords[i] = fTexCoords[i];
+    custom_tex_coords_[i] = tex_coords[i];
   }
 }
 
-void Sprite::SetCustomImageRect(RectF rectImageCoords) {
+void Sprite::SetCustomImageRect(RectF rect_image_coords) {
   // Convert to a rectangle in texture coordinate space.
-  rectImageCoords.left *=
-      m_pTexture->GetImageWidth() / (float)m_pTexture->GetTextureWidth();
-  rectImageCoords.right *=
-      m_pTexture->GetImageWidth() / (float)m_pTexture->GetTextureWidth();
-  rectImageCoords.top *=
-      m_pTexture->GetImageHeight() / (float)m_pTexture->GetTextureHeight();
-  rectImageCoords.bottom *=
-      m_pTexture->GetImageHeight() / (float)m_pTexture->GetTextureHeight();
+  rect_image_coords.left_ *=
+      texture_->GetImageWidth() / (float)texture_->GetTextureWidth();
+  rect_image_coords.right_ *=
+      texture_->GetImageWidth() / (float)texture_->GetTextureWidth();
+  rect_image_coords.top_ *=
+      texture_->GetImageHeight() / (float)texture_->GetTextureHeight();
+  rect_image_coords.bottom_ *=
+      texture_->GetImageHeight() / (float)texture_->GetTextureHeight();
 
-  SetCustomTextureRect(rectImageCoords);
-}
-
-void Sprite::SetCustomImageCoords(
-    float fImageCoords[8])  // order: top left, bottom left, bottom right, top
-                            // right
-{
-  // convert image coords to texture coords in place
-  for (int i = 0; i < 8; i += 2) {
-    fImageCoords[i + 0] *=
-        m_pTexture->GetImageWidth() / (float)m_pTexture->GetTextureWidth();
-    fImageCoords[i + 1] *=
-        m_pTexture->GetImageHeight() / (float)m_pTexture->GetTextureHeight();
-  }
-
-  SetCustomTextureCoords(fImageCoords);
+  SetCustomTextureRect(rect_image_coords);
 }
 
 void Sprite::SetCustomPosCoords(
     float
-        fPosCoords[8])  // order: top left, bottom left, bottom right, top right
+        pos_coords[8])  // order: top left, bottom left, bottom right, top right
 {
-  m_bUsingCustomPosCoords = true;
+  using_custom_pos_coords_ = true;
   for (int i = 0; i < 8; ++i) {
-    m_CustomPosCoords[i] = fPosCoords[i];
+    custom_pos_coords_[i] = pos_coords[i];
   }
 }
 
 const RectF* Sprite::GetCurrentTextureCoordRect() const {
-  return GetTextureCoordRectForState(m_iCurState);
+  return GetTextureCoordRectForState(cur_state_);
 }
 
-const RectF* Sprite::GetTextureCoordRectForState(int iState) const {
+const RectF* Sprite::GetTextureCoordRectForState(int state) const {
   ASSERT_M(
-      iState < (int)m_States.size(),
-      ssprintf("%d, %d", int(iState), int(m_States.size())));
+      state < (int)states_.size(),
+      ssprintf("%d, %d", int(state), int(states_.size())));
 
-  return &m_States[iState].rect;
+  return &states_[state].rect_;
 }
 
 /* If we're using custom coordinates, return them; otherwise return the
  * coordinates for the current state. */
-void Sprite::GetActiveTextureCoords(float fTexCoordsOut[8]) const {
-  if (m_bUsingCustomTexCoords) {
+void Sprite::GetActiveTextureCoords(float tex_coords_out[8]) const {
+  if (using_custom_tex_coords_) {
     // GetCustomTextureCoords
     for (int i = 0; i < 8; i++) {
-      fTexCoordsOut[i] = m_CustomTexCoords[i];
+      tex_coords_out[i] = custom_tex_coords_[i];
     }
   } else {
     // GetCurrentTextureCoords
-    const RectF* pTexCoordRect = GetCurrentTextureCoordRect();
-    TexCoordArrayFromRect(fTexCoordsOut, *pTexCoordRect);
+    const RectF* tex_coord_rect = GetCurrentTextureCoordRect();
+    TexCoordArrayFromRect(tex_coords_out, *tex_coord_rect);
   }
 }
 
-void Sprite::StopUsingCustomCoords() { m_bUsingCustomTexCoords = false; }
+void Sprite::StopUsingCustomCoords() { using_custom_tex_coords_ = false; }
 
-void Sprite::StopUsingCustomPosCoords() { m_bUsingCustomPosCoords = false; }
+void Sprite::StopUsingCustomPosCoords() { using_custom_pos_coords_ = false; }
 
-void Sprite::SetTexCoordVelocity(float fVelX, float fVelY) {
-  m_fTexCoordVelocityX = fVelX;
-  m_fTexCoordVelocityY = fVelY;
+void Sprite::SetTexCoordVelocity(float vel_x, float vel_y) {
+  tex_coord_velocity_x_ = vel_x;
+  tex_coord_velocity_y_ = vel_y;
 }
 
-void Sprite::ScaleToClipped(float fWidth, float fHeight) {
-  m_fRememberedClipWidth = fWidth;
-  m_fRememberedClipHeight = fHeight;
+void Sprite::ScaleToClipped(float width, float height) {
+  remembered_clip_width_ = width;
+  remembered_clip_height_ = height;
 
-  if (!m_pTexture) {
+  if (!texture_) {
     return;
   }
 
-  float fScaleFudgePercent =
+  float scale_fudge_percent =
       0.15f;  // scale up to this amount in one dimension to avoid clipping.
 
   // save the original X and Y.  We're going to restore them later.
-  float fOriginalX = GetX();
-  float fOriginalY = GetY();
+  float original_x = GetX();
+  float original_y = GetY();
 
-  if (fWidth != -1 && fHeight != -1) {
+  if (width != -1 && height != -1) {
     // this is probably a background graphic or something not intended to be a
     // CroppedSprite
     Sprite::StopUsingCustomCoords();
 
     // first find the correct zoom
-    Sprite::ScaleToCover(RectF(0, 0, fWidth, fHeight));
+    Sprite::ScaleToCover(RectF(0, 0, width, height));
     // find which dimension is larger
-    bool bXDimNeedsToBeCropped = GetZoomedWidth() > fWidth + 0.01;
+    bool x_dim_needs_to_be_cropped = GetZoomedWidth() > width + 0.01;
 
-    if (bXDimNeedsToBeCropped)  // crop X
+    if (x_dim_needs_to_be_cropped)  // crop X
     {
-      float fPercentageToCutOff =
-          (this->GetZoomedWidth() - fWidth) / this->GetZoomedWidth();
-      fPercentageToCutOff =
-          std::max(fPercentageToCutOff - fScaleFudgePercent, 0.0f);
-      float fPercentageToCutOffEachSide = fPercentageToCutOff / 2;
+      float percentage_to_cut_off =
+          (this->GetZoomedWidth() - width) / this->GetZoomedWidth();
+      percentage_to_cut_off =
+          std::max(percentage_to_cut_off - scale_fudge_percent, 0.0f);
+      float percentage_to_cut_off_each_side = percentage_to_cut_off / 2;
 
       // generate a rectangle with new texture coordinates
-      RectF fCustomImageRect(
-          fPercentageToCutOffEachSide, 0, 1 - fPercentageToCutOffEachSide, 1);
-      SetCustomImageRect(fCustomImageRect);
+      RectF custom_image_rect(
+          percentage_to_cut_off_each_side, 0,
+          1 - percentage_to_cut_off_each_side, 1);
+      SetCustomImageRect(custom_image_rect);
     } else  // crop Y
     {
-      float fPercentageToCutOff =
-          (this->GetZoomedHeight() - fHeight) / this->GetZoomedHeight();
-      fPercentageToCutOff =
-          std::max(fPercentageToCutOff - fScaleFudgePercent, 0.0f);
-      float fPercentageToCutOffEachSide = fPercentageToCutOff / 2;
+      float percentage_to_cut_off =
+          (this->GetZoomedHeight() - height) / this->GetZoomedHeight();
+      percentage_to_cut_off =
+          std::max(percentage_to_cut_off - scale_fudge_percent, 0.0f);
+      float percentage_to_cut_off_each_side = percentage_to_cut_off / 2;
 
       // generate a rectangle with new texture coordinates
-      RectF fCustomImageRect(
-          0, fPercentageToCutOffEachSide, 1, 1 - fPercentageToCutOffEachSide);
-      SetCustomImageRect(fCustomImageRect);
+      RectF custom_image_rect(
+          0, percentage_to_cut_off_each_side, 1,
+          1 - percentage_to_cut_off_each_side);
+      SetCustomImageRect(custom_image_rect);
     }
-    m_size = RageVector2(fWidth, fHeight);
+    size_ = RageVector2(width, height);
     SetZoom(1);
   }
 
   // restore original XY
-  SetXY(fOriginalX, fOriginalY);
+  SetXY(original_x, original_y);
 }
 
 // magic hurr
 // This code should either be removed or refactored in the future -aj
-void Sprite::CropTo(float fWidth, float fHeight) {
-  m_fRememberedClipWidth = fWidth;
-  m_fRememberedClipHeight = fHeight;
+void Sprite::CropTo(float width, float height) {
+  remembered_clip_width_ = width;
+  remembered_clip_height_ = height;
 
-  if (!m_pTexture) {
+  if (!texture_) {
     return;
   }
 
   // save the original X&Y.  We're going to restore them later.
-  float fOriginalX = GetX();
-  float fOriginalY = GetY();
+  float original_x = GetX();
+  float original_y = GetY();
 
-  if (fWidth != -1 && fHeight != -1) {
+  if (width != -1 && height != -1) {
     // this is probably a background graphic or something not intended to be a
     // CroppedSprite
     Sprite::StopUsingCustomCoords();
 
     // first find the correct zoom
-    Sprite::ScaleToCover(RectF(0, 0, fWidth, fHeight));
+    Sprite::ScaleToCover(RectF(0, 0, width, height));
     // find which dimension is larger
-    bool bXDimNeedsToBeCropped = GetZoomedWidth() > fWidth + 0.01;
+    bool x_dim_needs_to_be_cropped = GetZoomedWidth() > width + 0.01;
 
-    if (bXDimNeedsToBeCropped)  // crop X
+    if (x_dim_needs_to_be_cropped)  // crop X
     {
-      float fPercentageToCutOff =
-          (this->GetZoomedWidth() - fWidth) / this->GetZoomedWidth();
-      float fPercentageToCutOffEachSide = fPercentageToCutOff / 2;
+      float percentage_to_cut_off =
+          (this->GetZoomedWidth() - width) / this->GetZoomedWidth();
+      float percentage_to_cut_off_each_side = percentage_to_cut_off / 2;
 
       // generate a rectangle with new texture coordinates
-      RectF fCustomImageRect(
-          fPercentageToCutOffEachSide, 0, 1 - fPercentageToCutOffEachSide, 1);
-      SetCustomImageRect(fCustomImageRect);
+      RectF custom_image_rect(
+          percentage_to_cut_off_each_side, 0,
+          1 - percentage_to_cut_off_each_side, 1);
+      SetCustomImageRect(custom_image_rect);
     } else  // crop Y
     {
-      float fPercentageToCutOff =
-          (this->GetZoomedHeight() - fHeight) / this->GetZoomedHeight();
-      float fPercentageToCutOffEachSide = fPercentageToCutOff / 2;
+      float percentage_to_cut_off =
+          (this->GetZoomedHeight() - height) / this->GetZoomedHeight();
+      float percentage_to_cut_off_each_side = percentage_to_cut_off / 2;
 
       // generate a rectangle with new texture coordinates
-      RectF fCustomImageRect(
-          0, fPercentageToCutOffEachSide, 1, 1 - fPercentageToCutOffEachSide);
-      SetCustomImageRect(fCustomImageRect);
+      RectF custom_image_rect(
+          0, percentage_to_cut_off_each_side, 1,
+          1 - percentage_to_cut_off_each_side);
+      SetCustomImageRect(custom_image_rect);
     }
-    m_size = RageVector2(fWidth, fHeight);
+    size_ = RageVector2(width, height);
     SetZoom(1);
   }
 
   // restore original XY
-  SetXY(fOriginalX, fOriginalY);
+  SetXY(original_x, original_y);
 }
 // end magic
 
-void Sprite::StretchTexCoords(float fX, float fY) {
-  float fTexCoords[8];
-  GetActiveTextureCoords(fTexCoords);
+void Sprite::StretchTexCoords(float x, float y) {
+  float tex_coords[8];
+  GetActiveTextureCoords(tex_coords);
 
   for (int j = 0; j < 8; j += 2) {
-    fTexCoords[j] += fX;
-    fTexCoords[j + 1] += fY;
+    tex_coords[j] += x;
+    tex_coords[j + 1] += y;
   }
 
-  SetCustomTextureCoords(fTexCoords);
+  SetCustomTextureCoords(tex_coords);
 }
 
-void Sprite::AddImageCoords(float fX, float fY) {
-  float fTexCoords[8];
-  GetActiveTextureCoords(fTexCoords);
+void Sprite::AddImageCoords(float x, float y) {
+  float tex_coords[8];
+  GetActiveTextureCoords(tex_coords);
 
   for (int j = 0; j < 8; j += 2) {
-    fTexCoords[j] += fX / (float)m_pTexture->GetTextureWidth();
-    fTexCoords[j + 1] += fY / (float)m_pTexture->GetTextureHeight();
+    tex_coords[j] += x / (float)texture_->GetTextureWidth();
+    tex_coords[j + 1] += y / (float)texture_->GetTextureHeight();
   }
 
-  SetCustomTextureCoords(fTexCoords);
+  SetCustomTextureCoords(tex_coords);
 }
 
 // lua start
@@ -1103,26 +1072,26 @@ class LunaSprite : public Luna<Sprite> {
     if (lua_isnil(L, 1)) {
       p->UnloadTexture();
     } else {
-      RageTextureID ID(SArg(1));
+      RageTextureID id(SArg(1));
       if (lua_isstring(L, 2)) {
         std::string additional_hints = SArg(2);
-        ID.AdditionalTextureHints = additional_hints;
+        id.additional_texture_hints_ = additional_hints;
       }
-      p->Load(ID);
+      p->Load(id);
     }
     COMMON_RETURN_SELF;
   }
   static int LoadBackground(T* p, lua_State* L) {
-    RageTextureID ID(SArg(1));
+    RageTextureID id(SArg(1));
     TEXTUREMAN->DisableOddDimensionWarning();
-    p->Load(Sprite::SongBGTexture(ID));
+    p->Load(Sprite::SongBGTexture(id));
     TEXTUREMAN->EnableOddDimensionWarning();
     return 1;
   }
   static int LoadBanner(T* p, lua_State* L) {
-    RageTextureID ID(SArg(1));
+    RageTextureID id(SArg(1));
     TEXTUREMAN->DisableOddDimensionWarning();
-    p->Load(Sprite::SongBannerTexture(ID));
+    p->Load(Sprite::SongBannerTexture(id));
     TEXTUREMAN->EnableOddDimensionWarning();
     return 1;
   }
@@ -1157,11 +1126,11 @@ class LunaSprite : public Luna<Sprite> {
     COMMON_RETURN_SELF;
   }
   static int get_use_effect_clock_for_texcoords(T* p, lua_State* L) {
-    lua_pushboolean(L, p->m_use_effect_clock_for_texcoords);
+    lua_pushboolean(L, p->use_effect_clock_for_texcoords_);
     return 1;
   }
   static int set_use_effect_clock_for_texcoords(T* p, lua_State* L) {
-    p->m_use_effect_clock_for_texcoords = BArg(1);
+    p->use_effect_clock_for_texcoords_ = BArg(1);
     COMMON_RETURN_SELF;
   }
   static int scaletoclipped(T* p, lua_State* L) {
@@ -1217,24 +1186,24 @@ class LunaSprite : public Luna<Sprite> {
               p->GetTexture()->GetNumFrames() - 1);
         }
       }
-      new_state.rect = *p->GetTexture()->GetTextureCoordRect(frame_index);
+      new_state.rect_ = *p->GetTexture()->GetTextureCoordRect(frame_index);
       lua_pop(L, 1);
       lua_getfield(L, -1, "Delay");
       if (lua_isnumber(L, -1)) {
-        new_state.fDelay = FArg(-1);
+        new_state.delay_ = FArg(-1);
       }
       lua_pop(L, 1);
-      RectF r = new_state.rect;
+      RectF r = new_state.rect_;
       lua_rawgeti(L, -1, 1);
       if (lua_istable(L, -1)) {
         lua_rawgeti(L, -1, 1);
         // I have no idea why the points are from 0 to 1 and make it use only
         // a portion of the state.  This is just copied from LoadFromNode.
         // -Kyz
-        new_state.rect.left = SCALE(FArg(-1), 0.0f, 1.0f, r.left, r.right);
+        new_state.rect_.left_ = SCALE(FArg(-1), 0.0f, 1.0f, r.left_, r.right_);
         lua_pop(L, 1);
         lua_rawgeti(L, -1, 2);
-        new_state.rect.top = SCALE(FArg(-1), 0.0f, 1.0f, r.top, r.bottom);
+        new_state.rect_.top_ = SCALE(FArg(-1), 0.0f, 1.0f, r.top_, r.bottom_);
         lua_pop(L, 1);
       }
       lua_pop(L, 1);
@@ -1244,10 +1213,11 @@ class LunaSprite : public Luna<Sprite> {
         // I have no idea why the points are from 0 to 1 and make it use only
         // a portion of the state.  This is just copied from LoadFromNode.
         // -Kyz
-        new_state.rect.right = SCALE(FArg(-1), 0.0f, 1.0f, r.left, r.right);
+        new_state.rect_.right_ = SCALE(FArg(-1), 0.0f, 1.0f, r.left_, r.right_);
         lua_pop(L, 1);
         lua_rawgeti(L, -1, 2);
-        new_state.rect.bottom = SCALE(FArg(-1), 0.0f, 1.0f, r.top, r.bottom);
+        new_state.rect_.bottom_ =
+            SCALE(FArg(-1), 0.0f, 1.0f, r.top_, r.bottom_);
         lua_pop(L, 1);
       }
       lua_pop(L, 1);
@@ -1266,15 +1236,15 @@ class LunaSprite : public Luna<Sprite> {
     COMMON_RETURN_SELF;
   }
   static int SetTexture(T* p, lua_State* L) {
-    RageTexture* pTexture = Luna<RageTexture>::check(L, 1);
-    pTexture = TEXTUREMAN->CopyTexture(pTexture);
-    p->SetTexture(pTexture);
+    RageTexture* texture = Luna<RageTexture>::check(L, 1);
+    texture = TEXTUREMAN->CopyTexture(texture);
+    p->SetTexture(texture);
     COMMON_RETURN_SELF;
   }
   static int GetTexture(T* p, lua_State* L) {
-    RageTexture* pTexture = p->GetTexture();
-    if (pTexture != nullptr) {
-      pTexture->PushSelf(L);
+    RageTexture* texture = p->GetTexture();
+    if (texture != nullptr) {
+      texture->PushSelf(L);
     } else {
       lua_pushnil(L);
     }
@@ -1293,9 +1263,9 @@ class LunaSprite : public Luna<Sprite> {
     p->SetAllStateDelays(FArg(-1));
     COMMON_RETURN_SELF;
   }
-  DEFINE_METHOD(GetDecodeMovie, m_DecodeMovie);
+  DEFINE_METHOD(GetDecodeMovie, decode_movie_);
   static int SetDecodeMovie(T* p, lua_State* L) {
-    p->m_DecodeMovie = BArg(1);
+    p->decode_movie_ = BArg(1);
     COMMON_RETURN_SELF;
   }
   static int LoadFromCached(T* p, lua_State* L) {

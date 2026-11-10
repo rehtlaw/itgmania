@@ -41,11 +41,11 @@ enum CourseOverviewRow {
 };
 
 static bool CurrentCourseIsSaved() {
-  Course* pCourse = GAMESTATE->m_pCurCourse;
-  if (pCourse == nullptr) {
+  Course* course = GAMESTATE->cur_course_;
+  if (course == nullptr) {
     return false;
   }
-  return !pCourse->m_sPath.empty();
+  return !course->path_.empty();
 }
 
 static const MenuRowDef g_MenuRows[] = {
@@ -84,58 +84,58 @@ AutoScreenMessage(SM_BackFromRename);
 AutoScreenMessage(SM_BackFromDelete);
 
 void ScreenOptionsCourseOverview::Init() {
-  if (PREFSMAN->m_iArcadeOptionsNavigation) {
+  if (PREFSMAN->arcade_options_navigation_) {
     SetNavigation(NAV_THREE_KEY_MENU);
   }
 
   ScreenOptions::Init();
 
-  m_soundSave.Load(THEME->GetPathS(m_sName, "Save"));
-  PLAY_SCREEN.Load(m_sName, "PlayScreen");
-  EDIT_SCREEN.Load(m_sName, "EditScreen");
+  sound_save_.Load(THEME->GetPathS(name_, "Save"));
+  PLAY_SCREEN.Load(name_, "PlayScreen");
+  EDIT_SCREEN.Load(name_, "EditScreen");
 }
 
 void ScreenOptionsCourseOverview::BeginScreen() {
-  std::vector<OptionRowHandler*> vHands;
-  FOREACH_ENUM(CourseOverviewRow, rowIndex) {
-    const MenuRowDef& mr = g_MenuRows[rowIndex];
-    OptionRowHandler* pHand = OptionRowHandlerUtil::MakeSimple(mr);
-    vHands.push_back(pHand);
+  std::vector<OptionRowHandler*> hands;
+  FOREACH_ENUM(CourseOverviewRow, row_index) {
+    const MenuRowDef& mr = g_MenuRows[row_index];
+    OptionRowHandler* hand = OptionRowHandlerUtil::MakeSimple(mr);
+    hands.push_back(hand);
   }
 
-  ScreenOptions::InitMenu(vHands);
+  ScreenOptions::InitMenu(hands);
 
   ScreenOptions::BeginScreen();
 
   // clear the current song in case it's set when we back out from gameplay
-  GAMESTATE->m_pCurSong.Set(nullptr);
+  GAMESTATE->cur_song_.Set(nullptr);
 }
 
 ScreenOptionsCourseOverview::~ScreenOptionsCourseOverview() {}
 
 void ScreenOptionsCourseOverview::ImportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {
+    int row, const std::vector<PlayerNumber>& vpns) {
   // OptionRow &row = *m_pRows[iRow];
 }
 
 void ScreenOptionsCourseOverview::ExportOptions(
-    int iRow, const std::vector<PlayerNumber>& vpns) {
-  OptionRow& row = *m_pRows[iRow];
-  int iIndex = row.GetOneSharedSelection(true);
-  std::string sValue;
-  if (iIndex >= 0) {
-    sValue = row.GetRowDef().m_vsChoices[iIndex];
+    int i_row, const std::vector<PlayerNumber>& vpns) {
+  OptionRow& row = *rows_[i_row];
+  int index = row.GetOneSharedSelection(true);
+  std::string value;
+  if (index >= 0) {
+    value = row.GetRowDef().choices_[index];
   }
 }
 
-void ScreenOptionsCourseOverview::HandleScreenMessage(const ScreenMessage SM) {
-  if (SM == SM_GoToPrevScreen) {
+void ScreenOptionsCourseOverview::HandleScreenMessage(const ScreenMessage sm) {
+  if (sm == SM_GoToPrevScreen) {
     // If we're pointing to an unsaved course, it will be inaccessible once
     // we're back on ScreenOptionsManageCourses.
-    GAMESTATE->m_pCurCourse.Set(nullptr);
-  } else if (SM == SM_GoToNextScreen) {
-    int iRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
-    switch (iRow) {
+    GAMESTATE->cur_course_.Set(nullptr);
+  } else if (sm == SM_GoToNextScreen) {
+    int row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
+    switch (row) {
       case CourseOverviewRow_Play:
         EditCourseUtil::PrepareForPlay();
         SCREENMAN->SetNewScreen(PLAY_SCREEN);
@@ -144,56 +144,56 @@ void ScreenOptionsCourseOverview::HandleScreenMessage(const ScreenMessage SM) {
         SCREENMAN->SetNewScreen(EDIT_SCREEN);
         return;  // handled
     }
-  } else if (SM == SM_BackFromEnterName) {
-    if (!ScreenTextEntry::s_bCancelledLast) {
+  } else if (sm == SM_BackFromEnterName) {
+    if (!ScreenTextEntry::cancelled_last_) {
       ASSERT(
-          ScreenTextEntry::s_sLastAnswer !=
+          ScreenTextEntry::last_answer_ !=
           "");  // validate should have assured this
 
       if (EditCourseUtil::RenameAndSave(
-              GAMESTATE->m_pCurCourse, ScreenTextEntry::s_sLastAnswer)) {
-        m_soundSave.Play(true);
+              GAMESTATE->cur_course_, ScreenTextEntry::last_answer_)) {
+        sound_save_.Play(true);
         SCREENMAN->SystemMessage(COURSE_SAVED);
       }
     }
-  } else if (SM == SM_BackFromRename) {
-    if (!ScreenTextEntry::s_bCancelledLast) {
+  } else if (sm == SM_BackFromRename) {
+    if (!ScreenTextEntry::cancelled_last_) {
       ASSERT(
-          ScreenTextEntry::s_sLastAnswer !=
+          ScreenTextEntry::last_answer_ !=
           "");  // validate should have assured this
 
       if (!EditCourseUtil::RenameAndSave(
-              GAMESTATE->m_pCurCourse, ScreenTextEntry::s_sLastAnswer)) {
+              GAMESTATE->cur_course_, ScreenTextEntry::last_answer_)) {
         ScreenPrompt::Prompt(SM_None, ERROR_RENAMING);
         return;
       }
 
-      SCREENMAN->SetNewScreen(this->m_sName);  // reload
+      SCREENMAN->SetNewScreen(this->name_);  // reload
     }
-  } else if (SM == SM_BackFromDelete) {
-    if (ScreenPrompt::s_LastAnswer == ANSWER_YES) {
-      if (!EditCourseUtil::RemoveAndDeleteFile(GAMESTATE->m_pCurCourse)) {
+  } else if (sm == SM_BackFromDelete) {
+    if (ScreenPrompt::last_answer_ == ANSWER_YES) {
+      if (!EditCourseUtil::RemoveAndDeleteFile(GAMESTATE->cur_course_)) {
         ScreenPrompt::Prompt(
             SM_None, ssprintf(
                          ERROR_DELETING_FILE.GetValue().c_str(),
-                         GAMESTATE->m_pCurCourse->m_sPath.c_str()));
+                         GAMESTATE->cur_course_->path_.c_str()));
         return;
       }
 
-      GAMESTATE->m_pCurCourse.Set(nullptr);
-      GAMESTATE->m_pCurTrail[PLAYER_1].Set(nullptr);
+      GAMESTATE->cur_course_.Set(nullptr);
+      GAMESTATE->cur_trail_[PLAYER_1].Set(nullptr);
 
       /* Our course is gone, so back out. */
       StartTransitioningScreen(SM_GoToPrevScreen);
     }
   }
 
-  ScreenOptions::HandleScreenMessage(SM);
+  ScreenOptions::HandleScreenMessage(sm);
 }
 
 void ScreenOptionsCourseOverview::AfterChangeValueInRow(
-    int iRow, PlayerNumber pn) {
-  ScreenOptions::AfterChangeValueInRow(iRow, pn);
+    int row, PlayerNumber pn) {
+  ScreenOptions::AfterChangeValueInRow(row, pn);
 }
 
 void ScreenOptionsCourseOverview::ProcessMenuStart(
@@ -202,21 +202,21 @@ void ScreenOptionsCourseOverview::ProcessMenuStart(
     return;
   }
 
-  int iRow = m_iCurrentRow[GAMESTATE->GetMasterPlayerNumber()];
-  switch (iRow) {
+  int row = current_row_[GAMESTATE->GetMasterPlayerNumber()];
+  switch (row) {
     case CourseOverviewRow_Play:
     case CourseOverviewRow_Edit:
       SCREENMAN->PlayStartSound();
       this->BeginFadingOut();
       return;  // handled
     case CourseOverviewRow_Shuffle: {
-      Course* pCourse = GAMESTATE->m_pCurCourse;
+      Course* course = GAMESTATE->cur_course_;
       std::shuffle(
-          pCourse->m_vEntries.begin(), pCourse->m_vEntries.end(),
+          course->entries_.begin(), course->entries_.end(),
           g_RandomNumberGenerator);
-      Trail* pTrail = pCourse->GetTrailForceRegenCache(
-          GAMESTATE->GetCurrentStyle(input.pn)->m_StepsType);
-      GAMESTATE->m_pCurTrail[PLAYER_1].Set(pTrail);
+      Trail* trail = course->GetTrailForceRegenCache(
+          GAMESTATE->GetCurrentStyle(input.pn_)->steps_type_);
+      GAMESTATE->cur_trail_[PLAYER_1].Set(trail);
       SCREENMAN->PlayStartSound();
       MESSAGEMAN->Broadcast("CurrentCourseChanged");
     }
@@ -224,7 +224,7 @@ void ScreenOptionsCourseOverview::ProcessMenuStart(
     case CourseOverviewRow_Rename:
       ScreenTextEntry::TextEntry(
           SM_BackFromRename, ENTER_COURSE_NAME,
-          GAMESTATE->m_pCurCourse->GetDisplayFullTitle(),
+          GAMESTATE->cur_course_->GetDisplayFullTitle(),
           EditCourseUtil::MAX_NAME_LENGTH,
           EditCourseUtil::ValidateEditCourseName);
       break;
@@ -236,16 +236,16 @@ void ScreenOptionsCourseOverview::ProcessMenuStart(
           PROMPT_YES_NO, ANSWER_NO);
       break;
     case CourseOverviewRow_Save: {
-      bool bPromptForName = EditCourseUtil::s_bNewCourseNeedsName;
-      if (bPromptForName) {
+      bool prompt_for_name = EditCourseUtil::s_bNewCourseNeedsName;
+      if (prompt_for_name) {
         ScreenTextEntry::TextEntry(
             SM_BackFromEnterName, ENTER_COURSE_NAME,
-            GAMESTATE->m_pCurCourse->GetDisplayFullTitle(),
+            GAMESTATE->cur_course_->GetDisplayFullTitle(),
             EditCourseUtil::MAX_NAME_LENGTH,
             EditCourseUtil::ValidateEditCourseName);
       } else {
-        if (EditCourseUtil::Save(GAMESTATE->m_pCurCourse)) {
-          m_soundSave.Play(true);
+        if (EditCourseUtil::Save(GAMESTATE->cur_course_)) {
+          sound_save_.Play(true);
           SCREENMAN->SystemMessage(COURSE_SAVED);
         } else {
           SCREENMAN->PlayInvalidSound();

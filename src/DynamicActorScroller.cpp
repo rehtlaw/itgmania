@@ -18,52 +18,52 @@ DynamicActorScroller* DynamicActorScroller::Copy() const {
   return new DynamicActorScroller(*this);
 }
 
-void DynamicActorScroller::LoadFromNode(const XNode* pNode) {
-  ActorScroller::LoadFromNode(pNode);
+void DynamicActorScroller::LoadFromNode(const XNode* node) {
+  ActorScroller::LoadFromNode(node);
 
   /* All of our children are identical, since they must be interchangeable.
    * The <children> node loads only one; we copy the rest.
    *
    * Make one extra copy if masking is enabled. */
-  if (m_SubActors.size() != 1) {
+  if (sub_actors_.size() != 1) {
     LuaHelpers::ReportScriptErrorFmt(
         "%s: DynamicActorScroller: loaded %i nodes; require exactly one",
-        ActorUtil::GetWhere(pNode).c_str(), (int)m_SubActors.size());
+        ActorUtil::GetWhere(node).c_str(), (int)sub_actors_.size());
     // Remove all but one.
-    for (size_t i = 1; i < m_SubActors.size(); i++) {
-      delete m_SubActors[i];
+    for (size_t i = 1; i < sub_actors_.size(); i++) {
+      delete sub_actors_[i];
     }
-    m_SubActors.resize(1);
+    sub_actors_.resize(1);
   }
 
-  int iNumCopies = (int)m_fNumItemsToDraw;
-  if (m_quadMask.GetVisible()) {
-    iNumCopies += 1;
+  int num_copies = (int)num_items_to_draw_;
+  if (quad_mask_.GetVisible()) {
+    num_copies += 1;
   }
-  for (int i = 1; i < iNumCopies; ++i) {
-    Actor* pCopy = m_SubActors[0]->Copy();
-    this->AddChild(pCopy);
+  for (int i = 1; i < num_copies; ++i) {
+    Actor* copy = sub_actors_[0]->Copy();
+    this->AddChild(copy);
   }
 
   {
     Lua* L = LUA->Get();
-    pNode->PushAttrValue(L, "LoadFunction");
-    m_LoadFunction.SetFromStack(L);
+    node->PushAttrValue(L, "LoadFunction");
+    load_function_.SetFromStack(L);
     LUA->Release(L);
   }
 
   // Call the expression with line = nil to find out the number of lines.
   {
     Lua* L = LUA->Get();
-    m_LoadFunction.PushSelf(L);
+    load_function_.PushSelf(L);
     ASSERT(!lua_isnil(L, -1));
     lua_pushnil(L);
     lua_pushnil(L);
 
-    std::string Error = "Error running LoadFunction: ";
-    LuaHelpers::RunScriptOnStack(L, Error, 2, 1, true);  // 2 args, 1 result
+    std::string error = "Error running LoadFunction: ";
+    LuaHelpers::RunScriptOnStack(L, error, 2, 1, true);  // 2 args, 1 result
 
-    m_iNumItems = (int)luaL_checknumber(L, -1);
+    num_items_ = (int)luaL_checknumber(L, -1);
     lua_pop(L, 1);
     LUA->Release(L);
   }
@@ -78,64 +78,63 @@ void DynamicActorScroller::LoadFromNode(const XNode* pNode) {
  * Important: under normal scrolling, with or without m_bLoop, at most one
  * object is created per update, and this normally only happens when an
  * object comes on screen.  Extra actor updates are avoided for efficiency. */
-void DynamicActorScroller::ShiftSubActors(int iDist) {
-  ActorScroller::ShiftSubActors(iDist);
+void DynamicActorScroller::ShiftSubActors(int dist) {
+  ActorScroller::ShiftSubActors(dist);
 
-  if (iDist == 0) {
+  if (dist == 0) {
     return;
   }
 
-  if (m_bLoop) {
+  if (loop_) {
     /* Optimization: in a loop of 10, when we loop around from 9 to 0,
      * iDist will be -9.  Moving -9 is equivalent to moving +1, and
      * reconfigures much fewer actors. */
-    int iWrapped = iDist;
-    wrap(iWrapped, m_iNumItems);
-    if (std::abs(iWrapped) < std::abs(iDist)) {
-      iDist = iWrapped;
+    int wrapped = dist;
+    wrap(wrapped, num_items_);
+    if (std::abs(wrapped) < std::abs(dist)) {
+      dist = wrapped;
     }
   }
 
-  int iFirstToReconfigure = 0;
-  int iLastToReconfigure = (int)m_SubActors.size();
-  if (iDist > 0 && iDist < (int)m_SubActors.size()) {
-    iFirstToReconfigure = m_SubActors.size() - iDist;
-  } else if (iDist < 0 && -iDist < (int)m_SubActors.size()) {
-    iLastToReconfigure = -iDist;
+  int first_to_reconfigure = 0;
+  int last_to_reconfigure = (int)sub_actors_.size();
+  if (dist > 0 && dist < (int)sub_actors_.size()) {
+    first_to_reconfigure = sub_actors_.size() - dist;
+  } else if (dist < 0 && -dist < (int)sub_actors_.size()) {
+    last_to_reconfigure = -dist;
   }
 
-  for (int i = iFirstToReconfigure; i < iLastToReconfigure; i++) {
-    int iIndex = i;  // index into m_SubActors
-    int iItem = i + m_iFirstSubActorIndex;
-    if (m_bLoop) {
-      wrap(iIndex, m_SubActors.size());
-      wrap(iItem, m_iNumItems);
+  for (int i = first_to_reconfigure; i < last_to_reconfigure; i++) {
+    int index = i;  // index into m_SubActors
+    int item = i + first_sub_actor_index_;
+    if (loop_) {
+      wrap(index, sub_actors_.size());
+      wrap(item, num_items_);
     } else if (
-        iIndex < 0 || iIndex >= m_iNumItems || iItem < 0 ||
-        iItem >= m_iNumItems) {
+        index < 0 || index >= num_items_ || item < 0 || item >= num_items_) {
       continue;
     }
 
     {
       Lua* L = LUA->Get();
       lua_pushnumber(L, i);
-      m_SubActors[iIndex]->m_pLuaInstance->Set(L, "ItemIndex");
+      sub_actors_[index]->lua_instance_->Set(L, "ItemIndex");
       LUA->Release(L);
     }
 
-    ConfigureActor(m_SubActors[iIndex], iItem);
+    ConfigureActor(sub_actors_[index], item);
   }
 }
 
-void DynamicActorScroller::ConfigureActor(Actor* pActor, int iItem) {
+void DynamicActorScroller::ConfigureActor(Actor* actor, int item) {
   Lua* L = LUA->Get();
-  m_LoadFunction.PushSelf(L);
+  load_function_.PushSelf(L);
   ASSERT(!lua_isnil(L, -1));
-  pActor->PushSelf(L);
-  LuaHelpers::Push(L, iItem);
+  actor->PushSelf(L);
+  LuaHelpers::Push(L, item);
 
-  std::string Error = "Error running LoadFunction: ";
-  LuaHelpers::RunScriptOnStack(L, Error, 2, 0, true);  // 2 args, 0 results
+  std::string error = "Error running LoadFunction: ";
+  LuaHelpers::RunScriptOnStack(L, error, 2, 0, true);  // 2 args, 0 results
 
   LUA->Release(L);
 }

@@ -5,7 +5,8 @@
 
 #include <string>
 
-#include "config.hpp"
+#include "Compiler.h"
+#include "Platform.h"
 
 class RageLog {
  public:
@@ -15,11 +16,9 @@ class RageLog {
   void Trace(const char* fmt, ...) PRINTF(2, 3);
   void Warn(const char* fmt, ...) PRINTF(2, 3);
   void Info(const char* fmt, ...) PRINTF(2, 3);
-  // Time is purely for writing profiling time data to the time log. -Kyz
-  void Time(const char* fmt, ...) PRINTF(2, 3);
   void UserLog(
-      const std::string& sType, const std::string& sElement, const char* fmt,
-      ...) PRINTF(4, 5);
+      const std::string& type, const std::string& element, const char* fmt, ...)
+      PRINTF(4, 5);
   void Flush();
 
   void MapLog(const std::string& key, const char* fmt, ...) PRINTF(3, 4);
@@ -37,11 +36,11 @@ class RageLog {
   void SetFlushing(bool b);       // enable or disable flushing
 
  private:
-  bool m_bLogToDisk;
-  bool m_bInfoToDisk;
-  bool m_bUserLogToDisk;
-  bool m_bFlush;
-  bool m_bShowLogOutput;
+  bool log_to_disk_;
+  bool info_to_disk_;
+  bool user_log_to_disk_;
+  bool flush_;
+  bool show_log_output_;
   void Write(int, const std::string& str);
   void UpdateMappedLog();
   void AddToInfo(const std::string& buf);

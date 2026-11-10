@@ -88,33 +88,33 @@
 
 void ShutdownGame();
 bool HandleGlobalInputs(const InputEventPlus& input);
-void HandleInputEvents(float fDeltaTime);
+void HandleInputEvents(float delta_time);
 
 static Preference<bool> g_bAllowMultipleInstances(
     "AllowMultipleInstances", false);
 
-void StepMania::GetPreferredVideoModeParams(VideoModeParams& paramsOut) {
+void StepMania::GetPreferredVideoModeParams(VideoModeParams& params_out) {
   // resolution handling code that probably needs fixing
-  int iWidth = PREFSMAN->m_iDisplayWidth;
-  if (PREFSMAN->m_bWindowed) {
+  int width = PREFSMAN->display_width_;
+  if (PREFSMAN->windowed_) {
     // float fRatio = PREFSMAN->m_iDisplayHeight;
     // iWidth = PREFSMAN->m_iDisplayHeight * fRatio;
-    iWidth =
-        std::ceil(PREFSMAN->m_iDisplayHeight * PREFSMAN->m_fDisplayAspectRatio);
+    width =
+        std::ceil(PREFSMAN->display_height_ * PREFSMAN->display_aspect_ratio_);
     // ceil causes the width to come out odd when it shouldn't.
     // 576 * 1.7778 = 1024.0128, which is rounded to 1025. -Kyz
-    iWidth -= iWidth % 2;
+    width -= width % 2;
   }
 
-  paramsOut = VideoModeParams(
-      PREFSMAN->m_bWindowed || PREFSMAN->m_bFullscreenIsBorderlessWindow,
-      PREFSMAN->m_sDisplayId, iWidth, PREFSMAN->m_iDisplayHeight,
-      PREFSMAN->m_iDisplayColorDepth, PREFSMAN->m_iRefreshRate,
-      PREFSMAN->m_bVsync, PREFSMAN->m_bInterlaced, PREFSMAN->m_bSmoothLines,
-      PREFSMAN->m_bTrilinearFiltering, PREFSMAN->m_bAnisotropicFiltering,
-      !PREFSMAN->m_bWindowed && PREFSMAN->m_bFullscreenIsBorderlessWindow,
+  params_out = VideoModeParams(
+      PREFSMAN->windowed_ || PREFSMAN->fullscreen_is_borderless_window_,
+      PREFSMAN->display_id_, width, PREFSMAN->display_height_,
+      PREFSMAN->display_color_depth_, PREFSMAN->refresh_rate_, PREFSMAN->vsync_,
+      PREFSMAN->interlaced_, PREFSMAN->smooth_lines_,
+      PREFSMAN->trilinear_filtering_, PREFSMAN->anisotropic_filtering_,
+      !PREFSMAN->windowed_ && PREFSMAN->fullscreen_is_borderless_window_,
       CommonMetrics::WINDOW_TITLE, THEME->GetPathG("Common", "window icon"),
-      PREFSMAN->m_bPAL, PREFSMAN->m_fDisplayAspectRatio);
+      PREFSMAN->pal_, PREFSMAN->display_aspect_ratio_);
 }
 
 static LocalizedString COLOR("StepMania", "color");
@@ -129,18 +129,18 @@ static LocalizedString NO_SMOOTH_LINES("StepMania", "NoSmoothLines");
 
 static std::string GetActualGraphicOptionsString() {
   const VideoModeParams& params = DISPLAY->GetActualVideoModeParams();
-  std::string sFormat = "%s %s %dx%d %d " + COLOR.GetValue() + " %d " +
-                        TEXTURE.GetValue() + " %dHz %s %s";
-  std::string sLog = ssprintf(
-      sFormat.c_str(), DISPLAY->GetApiDescription().c_str(),
-      (params.windowed ? WINDOWED : FULLSCREEN).GetValue().c_str(),
-      (int)params.width, (int)params.height, (int)params.bpp,
-      (int)PREFSMAN->m_iTextureColorDepth, (int)params.rate,
-      (params.vsync ? VSYNC : NO_VSYNC).GetValue().c_str(),
-      (PREFSMAN->m_bSmoothLines ? SMOOTH_LINES : NO_SMOOTH_LINES)
+  std::string format = "%s %s %dx%d %d " + COLOR.GetValue() + " %d " +
+                       TEXTURE.GetValue() + " %dHz %s %s";
+  std::string log = ssprintf(
+      format.c_str(), DISPLAY->GetApiDescription().c_str(),
+      (params.windowed_ ? WINDOWED : FULLSCREEN).GetValue().c_str(),
+      (int)params.width_, (int)params.height_, (int)params.bpp_,
+      (int)PREFSMAN->texture_color_depth_, (int)params.rate_,
+      (params.vsync_ ? VSYNC : NO_VSYNC).GetValue().c_str(),
+      (PREFSMAN->smooth_lines_ ? SMOOTH_LINES : NO_SMOOTH_LINES)
           .GetValue()
           .c_str());
-  return sLog;
+  return log;
 }
 
 static void StoreActualGraphicOptions() {
@@ -148,37 +148,37 @@ static void StoreActualGraphicOptions() {
    * we don't go through the process of auto-detecting a usable video mode
    * every time. */
   const VideoModeParams& params = DISPLAY->GetActualVideoModeParams();
-  PREFSMAN->m_bWindowed.Set(
-      params.windowed && !params.bWindowIsFullscreenBorderless);
-  if (!params.windowed && !params.bWindowIsFullscreenBorderless) {
+  PREFSMAN->windowed_.Set(
+      params.windowed_ && !params.window_is_fullscreen_borderless_);
+  if (!params.windowed_ && !params.window_is_fullscreen_borderless_) {
     // In all other cases, want to preserve the value of this preference,
     // but if DISPLAY decides to go fullscreen exclusive, we'll persist that
     // decision
-    PREFSMAN->m_bFullscreenIsBorderlessWindow.Set(false);
+    PREFSMAN->fullscreen_is_borderless_window_.Set(false);
   }
 
   /* If we're windowed, we may have tweaked the width based on the aspect ratio.
    * Don't save this new value over the preferred value. */
-  if (!PREFSMAN->m_bWindowed) {
-    PREFSMAN->m_iDisplayWidth.Set(params.width);
-    PREFSMAN->m_iDisplayHeight.Set(params.height);
+  if (!PREFSMAN->windowed_) {
+    PREFSMAN->display_width_.Set(params.width_);
+    PREFSMAN->display_height_.Set(params.height_);
   }
-  PREFSMAN->m_iDisplayColorDepth.Set(params.bpp);
-  if (PREFSMAN->m_iRefreshRate != REFRESH_DEFAULT) {
-    PREFSMAN->m_iRefreshRate.Set(params.rate);
+  PREFSMAN->display_color_depth_.Set(params.bpp_);
+  if (PREFSMAN->refresh_rate_ != REFRESH_DEFAULT) {
+    PREFSMAN->refresh_rate_.Set(params.rate_);
   }
-  PREFSMAN->m_bVsync.Set(params.vsync);
+  PREFSMAN->vsync_.Set(params.vsync_);
 
-  Dialog::SetWindowed(params.windowed);
+  Dialog::SetWindowed(params.windowed_);
 }
 
 static RageDisplay* CreateDisplay();
 
 bool StepMania::GetHighResolutionTextures() {
-  switch (PREFSMAN->m_HighResolutionTextures) {
+  switch (PREFSMAN->high_resolution_textures_) {
     default:
     case HighResolutionTextures_Auto: {
-      int height = PREFSMAN->m_iDisplayHeight;
+      int height = PREFSMAN->display_height_;
       return height > THEME->GetMetricI("Common", "ScreenHeight");
     }
     case HighResolutionTextures_ForceOn:
@@ -190,8 +190,8 @@ bool StepMania::GetHighResolutionTextures() {
 
 static void update_centering() {
   DISPLAY->ChangeCentering(
-      PREFSMAN->m_iCenterImageTranslateX, PREFSMAN->m_iCenterImageTranslateY,
-      PREFSMAN->m_fCenterImageAddWidth, PREFSMAN->m_fCenterImageAddHeight);
+      PREFSMAN->center_image_translate_x_, PREFSMAN->center_image_translate_y_,
+      PREFSMAN->center_image_add_width_, PREFSMAN->center_image_add_height_);
 }
 
 static void StartDisplay() {
@@ -205,35 +205,35 @@ static void StartDisplay() {
 
   TEXTUREMAN = new RageTextureManager;
   TEXTUREMAN->SetPrefs(RageTextureManagerPrefs(
-      PREFSMAN->m_iTextureColorDepth, PREFSMAN->m_iMovieColorDepth,
-      PREFSMAN->m_bDelayedTextureDelete, PREFSMAN->m_iMaxTextureResolution,
-      StepMania::GetHighResolutionTextures(), PREFSMAN->m_bForceMipMaps));
+      PREFSMAN->texture_color_depth_, PREFSMAN->movie_color_depth_,
+      PREFSMAN->delayed_texture_delete_, PREFSMAN->max_texture_resolution_,
+      StepMania::GetHighResolutionTextures(), PREFSMAN->force_mip_maps_));
 
   MODELMAN = new ModelManager;
-  MODELMAN->SetPrefs(ModelManagerPrefs(PREFSMAN->m_bDelayedModelDelete));
+  MODELMAN->SetPrefs(ModelManagerPrefs(PREFSMAN->delayed_model_delete_));
 }
 
 void StepMania::ApplyGraphicOptions() {
-  bool bNeedReload = false;
+  bool need_reload = false;
 
   VideoModeParams params;
   GetPreferredVideoModeParams(params);
-  std::string sError = DISPLAY->SetVideoMode(params, bNeedReload);
-  if (sError != "") {
-    RageException::Throw("%s", sError.c_str());
+  std::string error = DISPLAY->SetVideoMode(params, need_reload);
+  if (error != "") {
+    RageException::Throw("%s", error.c_str());
   }
 
   update_centering();
 
-  bNeedReload |= TEXTUREMAN->SetPrefs(RageTextureManagerPrefs(
-      PREFSMAN->m_iTextureColorDepth, PREFSMAN->m_iMovieColorDepth,
-      PREFSMAN->m_bDelayedTextureDelete, PREFSMAN->m_iMaxTextureResolution,
-      StepMania::GetHighResolutionTextures(), PREFSMAN->m_bForceMipMaps));
+  need_reload |= TEXTUREMAN->SetPrefs(RageTextureManagerPrefs(
+      PREFSMAN->texture_color_depth_, PREFSMAN->movie_color_depth_,
+      PREFSMAN->delayed_texture_delete_, PREFSMAN->max_texture_resolution_,
+      StepMania::GetHighResolutionTextures(), PREFSMAN->force_mip_maps_));
 
-  bNeedReload |=
-      MODELMAN->SetPrefs(ModelManagerPrefs(PREFSMAN->m_bDelayedModelDelete));
+  need_reload |=
+      MODELMAN->SetPrefs(ModelManagerPrefs(PREFSMAN->delayed_model_delete_));
 
-  if (bNeedReload) {
+  if (need_reload) {
     TEXTUREMAN->ReloadAll();
   }
 
@@ -315,7 +315,7 @@ void ShutdownGame() {
   RageUtil::SafeDelete(HOOKS);
 }
 
-static void HandleException(const std::string& sError) {
+static void HandleException(const std::string& error) {
   if (g_bAutoRestart) {
     HOOKS->RestartProgram();
   }
@@ -324,7 +324,7 @@ static void HandleException(const std::string& sError) {
   ShutdownGame();
 
   // Throw up a pretty error dialog.
-  Dialog::Error(sError);
+  Dialog::Error(error);
   Dialog::Shutdown();  // Shut it back down.
 }
 
@@ -332,12 +332,12 @@ void StepMania::ResetGame() {
   GAMESTATE->Reset();
 
   if (!THEME->DoesThemeExist(THEME->GetCurThemeName())) {
-    std::string sGameName = GAMESTATE->GetCurrentGame()->m_szName;
-    if (!THEME->DoesThemeExist(sGameName)) {
-      sGameName = PREFSMAN->m_sDefaultTheme;  // was previously "default" -aj
+    std::string game_name = GAMESTATE->GetCurrentGame()->name_;
+    if (!THEME->DoesThemeExist(game_name)) {
+      game_name = PREFSMAN->default_theme_;  // was previously "default" -aj
     }
     THEME->SwitchThemeAndLanguage(
-        sGameName, THEME->GetCurLanguage(), PREFSMAN->m_bPseudoLocalize);
+        game_name, THEME->GetCurLanguage(), PREFSMAN->pseudo_localize_);
     TEXTUREMAN->DoDelayedDelete();
   }
 
@@ -346,9 +346,9 @@ void StepMania::ResetGame() {
 
 ThemeMetric<std::string> INITIAL_SCREEN("Common", "InitialScreen");
 std::string StepMania::GetInitialScreen() {
-  if (PREFSMAN->m_sTestInitialScreen.Get() != "" &&
-      SCREENMAN->IsScreenNameValid(PREFSMAN->m_sTestInitialScreen)) {
-    return PREFSMAN->m_sTestInitialScreen;
+  if (PREFSMAN->test_initial_screen_.Get() != "" &&
+      SCREENMAN->IsScreenNameValid(PREFSMAN->test_initial_screen_)) {
+    return PREFSMAN->test_initial_screen_;
   }
   std::string screen_name = INITIAL_SCREEN.GetValue();
   if (!SCREENMAN->IsScreenNameValid(screen_name)) {
@@ -370,37 +370,33 @@ std::string StepMania::GetSelectMusicScreen() {
 #include "RageDisplay_OGL.h"
 #endif
 
-#if defined(SUPPORT_GLES2)
-#include "RageDisplay_GLES2.h"
-#endif
-
 #include "RageDisplay_Null.h"
 
 struct VideoCardDefaults {
-  std::string sDriverRegex;
-  std::string sVideoRenderers;
-  int iWidth;
-  int iHeight;
-  int iDisplayColor;
-  int iTextureColor;
-  int iMovieColor;
-  int iTextureSize;
-  bool bSmoothLines;
+  std::string driver_regex_;
+  std::string video_renderers_;
+  int width_;
+  int height_;
+  int display_color_;
+  int texture_color_;
+  int movie_color_;
+  int texture_size_;
+  bool smooth_lines_;
 
   VideoCardDefaults() {}
   VideoCardDefaults(
-      std::string sDriverRegex_, std::string sVideoRenderers_, int iWidth_,
-      int iHeight_, int iDisplayColor_, int iTextureColor_, int iMovieColor_,
-      int iTextureSize_, bool bSmoothLines_) {
-    sDriverRegex = sDriverRegex_;
-    sVideoRenderers = sVideoRenderers_;
-    iWidth = iWidth_;
-    iHeight = iHeight_;
-    iDisplayColor = iDisplayColor_;
-    iTextureColor = iTextureColor_;
-    iMovieColor = iMovieColor_;
-    iTextureSize = iTextureSize_;
-    bSmoothLines = bSmoothLines_;
+      std::string driver_regex, std::string video_renderers, int width,
+      int height, int display_color, int texture_color, int movie_color,
+      int texture_size, bool smooth_lines) {
+    driver_regex_ = driver_regex;
+    video_renderers_ = video_renderers;
+    width_ = width;
+    height_ = height;
+    display_color_ = display_color;
+    texture_color_ = texture_color;
+    movie_color_ = movie_color;
+    texture_size_ = texture_size;
+    smooth_lines_ = smooth_lines;
   }
 } const g_VideoCardDefaults[] = {
     // These lines correspond to the struct defined above.
@@ -436,11 +432,11 @@ static std::string GetVideoDriverName() {
 
 bool CheckVideoDefaultSettings() {
   // Video card changed since last run
-  std::string sVideoDriver = GetVideoDriverName();
+  std::string video_driver = GetVideoDriverName();
 
   LOG->Trace(
       "Last seen video driver: %s",
-      PREFSMAN->m_sLastSeenVideoDriver.Get().c_str());
+      PREFSMAN->last_seen_video_driver_.Get().c_str());
 
   VideoCardDefaults defaults;
 
@@ -448,12 +444,12 @@ bool CheckVideoDefaultSettings() {
   for (i = 0; i < ARRAYLEN(g_VideoCardDefaults); i++) {
     defaults = g_VideoCardDefaults[i];
 
-    std::string sDriverRegex = defaults.sDriverRegex;
-    Regex regex(sDriverRegex);
-    if (regex.Compare(sVideoDriver)) {
+    std::string driver_regex = defaults.driver_regex_;
+    Regex regex(driver_regex);
+    if (regex.Compare(video_driver)) {
       LOG->Trace(
           "Card matches '%s'.",
-          sDriverRegex.size() ? sDriverRegex.c_str() : "(unknown card)");
+          driver_regex.size() ? driver_regex.c_str() : "(unknown card)");
       break;
     }
   }
@@ -461,43 +457,43 @@ bool CheckVideoDefaultSettings() {
     FAIL_M("Failed to match video driver");
   }
 
-  bool bSetDefaultVideoParams = false;
-  if (PREFSMAN->m_sVideoRenderers.Get() == "") {
-    bSetDefaultVideoParams = true;
-    LOG->Trace("Applying defaults for %s.", sVideoDriver.c_str());
-  } else if (PREFSMAN->m_sLastSeenVideoDriver.Get() != sVideoDriver) {
-    bSetDefaultVideoParams = true;
+  bool set_default_video_params = false;
+  if (PREFSMAN->video_renderers_.Get() == "") {
+    set_default_video_params = true;
+    LOG->Trace("Applying defaults for %s.", video_driver.c_str());
+  } else if (PREFSMAN->last_seen_video_driver_.Get() != video_driver) {
+    set_default_video_params = true;
     LOG->Trace(
         "Video card has changed from %s to %s.  Applying new defaults.",
-        PREFSMAN->m_sLastSeenVideoDriver.Get().c_str(), sVideoDriver.c_str());
+        PREFSMAN->last_seen_video_driver_.Get().c_str(), video_driver.c_str());
   }
 
-  if (bSetDefaultVideoParams) {
-    PREFSMAN->m_sVideoRenderers.Set(defaults.sVideoRenderers);
-    PREFSMAN->m_iDisplayWidth.Set(defaults.iWidth);
-    PREFSMAN->m_iDisplayHeight.Set(defaults.iHeight);
-    PREFSMAN->m_iDisplayColorDepth.Set(defaults.iDisplayColor);
-    PREFSMAN->m_iTextureColorDepth.Set(defaults.iTextureColor);
-    PREFSMAN->m_iMovieColorDepth.Set(defaults.iMovieColor);
-    PREFSMAN->m_iMaxTextureResolution.Set(defaults.iTextureSize);
-    PREFSMAN->m_bSmoothLines.Set(defaults.bSmoothLines);
+  if (set_default_video_params) {
+    PREFSMAN->video_renderers_.Set(defaults.video_renderers_);
+    PREFSMAN->display_width_.Set(defaults.width_);
+    PREFSMAN->display_height_.Set(defaults.height_);
+    PREFSMAN->display_color_depth_.Set(defaults.display_color_);
+    PREFSMAN->texture_color_depth_.Set(defaults.texture_color_);
+    PREFSMAN->movie_color_depth_.Set(defaults.movie_color_);
+    PREFSMAN->max_texture_resolution_.Set(defaults.texture_size_);
+    PREFSMAN->smooth_lines_.Set(defaults.smooth_lines_);
     // this only worked when we started in fullscreen by default. -aj
     // PREFSMAN->m_fDisplayAspectRatio.Set( HOOKS->GetDisplayAspectRatio() );
     // now that we start in windowed mode, use the new default aspect ratio.
-    PREFSMAN->m_fDisplayAspectRatio.Set(PREFSMAN->m_fDisplayAspectRatio);
+    PREFSMAN->display_aspect_ratio_.Set(PREFSMAN->display_aspect_ratio_);
 
     // Update last seen video card
-    PREFSMAN->m_sLastSeenVideoDriver.Set(GetVideoDriverName());
+    PREFSMAN->last_seen_video_driver_.Set(GetVideoDriverName());
   } else if (CompareNoCase(
-                 PREFSMAN->m_sVideoRenderers.Get(), defaults.sVideoRenderers)) {
+                 PREFSMAN->video_renderers_.Get(), defaults.video_renderers_)) {
     LOG->Warn(
         "Video renderer list has been changed from '%s' to '%s'",
-        defaults.sVideoRenderers.c_str(),
-        PREFSMAN->m_sVideoRenderers.Get().c_str());
+        defaults.video_renderers_.c_str(),
+        PREFSMAN->video_renderers_.Get().c_str());
   }
 
-  LOG->Info("Video renderers: '%s'", PREFSMAN->m_sVideoRenderers.Get().c_str());
-  return bSetDefaultVideoParams;
+  LOG->Info("Video renderers: '%s'", PREFSMAN->video_renderers_.Get().c_str());
+  return set_default_video_params;
 }
 
 static LocalizedString ERROR_INITIALIZING_CARD(
@@ -552,48 +548,44 @@ RageDisplay* CreateDisplay() {
           ERROR_VIDEO_DRIVER.GetValue().c_str(), GetVideoDriverName().c_str()) +
       "\n\n";
 
-  std::vector<std::string> asRenderers;
-  split(PREFSMAN->m_sVideoRenderers, ",", asRenderers, true);
+  std::vector<std::string> renderers;
+  split(PREFSMAN->video_renderers_, ",", renderers, true);
 
-  if (asRenderers.empty()) {
+  if (renderers.empty()) {
     RageException::Throw("%s", ERROR_NO_VIDEO_RENDERERS.GetValue().c_str());
   }
 
-  RageDisplay* pRet = nullptr;
-  for (unsigned i = 0; i < asRenderers.size(); i++) {
-    std::string sRenderer = asRenderers[i];
+  RageDisplay* ret = nullptr;
+  for (unsigned i = 0; i < renderers.size(); i++) {
+    std::string renderer = renderers[i];
 
-    if (CompareNoCase(sRenderer, "opengl") == 0) {
+    if (CompareNoCase(renderer, "opengl") == 0) {
 #if defined(SUPPORT_OPENGL)
-      pRet = new RageDisplay_Legacy;
+      ret = new RageDisplay_Legacy;
 #endif
-    } else if (CompareNoCase(sRenderer, "gles2") == 0) {
-#if defined(SUPPORT_GLES2)
-      pRet = new RageDisplay_GLES2;
-#endif
-    } else if (CompareNoCase(sRenderer, "d3d") == 0) {
+    } else if (CompareNoCase(renderer, "d3d") == 0) {
 // TODO: ANGLE/RageDisplay_Modern
 #if defined(SUPPORT_D3D)
-      pRet = new RageDisplay_D3D;
+      ret = new RageDisplay_D3D;
 #endif
-    } else if (CompareNoCase(sRenderer, "null") == 0) {
+    } else if (CompareNoCase(renderer, "null") == 0) {
       return new RageDisplay_Null;
     } else {
       RageException::Throw(
-          ERROR_UNKNOWN_VIDEO_RENDERER.GetValue().c_str(), sRenderer.c_str());
+          ERROR_UNKNOWN_VIDEO_RENDERER.GetValue().c_str(), renderer.c_str());
     }
 
-    if (pRet == nullptr) {
+    if (ret == nullptr) {
       continue;
     }
 
-    std::string sError =
-        pRet->Init(params, PREFSMAN->m_bAllowUnacceleratedRenderer);
-    if (!sError.empty()) {
+    std::string s_error =
+        ret->Init(params, PREFSMAN->allow_unaccelerated_renderer_);
+    if (!s_error.empty()) {
       error +=
-          ssprintf(ERROR_INITIALIZING.GetValue().c_str(), sRenderer.c_str()) +
-          "\n" + sError;
-      RageUtil::SafeDelete(pRet);
+          ssprintf(ERROR_INITIALIZING.GetValue().c_str(), renderer.c_str()) +
+          "\n" + s_error;
+      RageUtil::SafeDelete(ret);
       error += "\n\n\n";
       continue;
     }
@@ -601,31 +593,31 @@ RageDisplay* CreateDisplay() {
     break;  // the display is ready to go
   }
 
-  if (pRet == nullptr) {
+  if (ret == nullptr) {
     RageException::Throw("%s", error.c_str());
   }
 
-  return pRet;
+  return ret;
 }
 
 static void SwitchToLastPlayedGame() {
-  const Game* pGame = GAMEMAN->StringToGame(PREFSMAN->GetCurrentGame());
+  const Game* game = GAMEMAN->StringToGame(PREFSMAN->GetCurrentGame());
 
   // If the active game type isn't actually available, revert to the default.
-  if (pGame == nullptr) {
-    pGame = GAMEMAN->GetDefaultGame();
+  if (game == nullptr) {
+    game = GAMEMAN->GetDefaultGame();
   }
 
-  if (!GAMEMAN->IsGameEnabled(pGame) && pGame != GAMEMAN->GetDefaultGame()) {
-    pGame = GAMEMAN->GetDefaultGame();
+  if (!GAMEMAN->IsGameEnabled(game) && game != GAMEMAN->GetDefaultGame()) {
+    game = GAMEMAN->GetDefaultGame();
     LOG->Warn(
-        "Default NoteSkin for \"%s\" missing, reverting to \"%s\"",
-        pGame->m_szName, GAMEMAN->GetDefaultGame()->m_szName);
+        "Default NoteSkin for \"%s\" missing, reverting to \"%s\"", game->name_,
+        GAMEMAN->GetDefaultGame()->name_);
   }
 
-  ASSERT(GAMEMAN->IsGameEnabled(pGame));
+  ASSERT(GAMEMAN->IsGameEnabled(game));
 
-  StepMania::InitializeCurrentGame(pGame);
+  StepMania::InitializeCurrentGame(game);
 }
 
 // This function is meant to only be called during start up.
@@ -637,21 +629,22 @@ void StepMania::InitializeCurrentGame(const Game* g) {
 
   GAMESTATE->SetCurGame(g);
 
-  std::string sAnnouncer = PREFSMAN->m_sAnnouncer;
-  std::string sTheme = PREFSMAN->m_sTheme;
-  std::string sGametype = GAMESTATE->GetCurrentGame()->m_szName;
-  std::string sLanguage = PREFSMAN->m_sLanguage;
+  std::string announcer = PREFSMAN->announcer_;
+  std::string theme = PREFSMAN->theme_;
+  std::string gametype = GAMESTATE->GetCurrentGame()->name_;
+  std::string language = PREFSMAN->language_;
 
-  if (sAnnouncer.empty()) {
-    sAnnouncer = GAMESTATE->GetCurrentGame()->m_szName;
+  if (announcer.empty()) {
+    announcer = GAMESTATE->GetCurrentGame()->name_;
   }
-  std::string argCurGame;
-  if (GetCommandlineArgument("game", &argCurGame) && argCurGame != sGametype) {
-    const Game* new_game = GAMEMAN->StringToGame(argCurGame);
+  std::string arg_cur_game;
+  if (GetCommandlineArgument("game", &arg_cur_game) &&
+      arg_cur_game != gametype) {
+    const Game* new_game = GAMEMAN->StringToGame(arg_cur_game);
     if (new_game == nullptr) {
-      LOG->Warn("%s is not a known game type, ignoring.", argCurGame.c_str());
+      LOG->Warn("%s is not a known game type, ignoring.", arg_cur_game.c_str());
     } else {
-      PREFSMAN->SetCurrentGame(sGametype);
+      PREFSMAN->SetCurrentGame(gametype);
       GAMESTATE->SetCurGame(new_game);
     }
   }
@@ -661,27 +654,27 @@ void StepMania::InitializeCurrentGame(const Game* g) {
 
   // process gametype, theme and language command line arguments;
   // these change the preferences in order for transparent loading -aj
-  std::string argTheme;
-  if (GetCommandlineArgument("theme", &argTheme) && argTheme != sTheme) {
-    sTheme = argTheme;
+  std::string arg_theme;
+  if (GetCommandlineArgument("theme", &arg_theme) && arg_theme != theme) {
+    theme = arg_theme;
     // set theme in preferences too for correct behavior  -aj
-    PREFSMAN->m_sTheme.Set(sTheme);
+    PREFSMAN->theme_.Set(theme);
   }
 
-  std::string argLanguage;
-  if (GetCommandlineArgument("language", &argLanguage)) {
-    sLanguage = argLanguage;
+  std::string arg_language;
+  if (GetCommandlineArgument("language", &arg_language)) {
+    language = arg_language;
     // set language in preferences too for correct behavior -aj
-    PREFSMAN->m_sLanguage.Set(sLanguage);
+    PREFSMAN->language_.Set(language);
   }
 
   // it's OK to call these functions with names that don't exist.
-  ANNOUNCER->SwitchAnnouncer(sAnnouncer);
-  THEME->SwitchThemeAndLanguage(sTheme, sLanguage, PREFSMAN->m_bPseudoLocalize);
+  ANNOUNCER->SwitchAnnouncer(announcer);
+  THEME->SwitchThemeAndLanguage(theme, language, PREFSMAN->pseudo_localize_);
 
   // Set the input scheme for the new game, and load keymaps.
   if (INPUTMAPPER) {
-    INPUTMAPPER->SetInputScheme(&g->m_InputScheme);
+    INPUTMAPPER->SetInputScheme(&g->input_scheme_);
     INPUTMAPPER->ReadMappingsFromDisk();
   }
 }
@@ -716,13 +709,13 @@ static void MountTreeOfZips(const std::string& dir) {
 }
 
 static void MountFolders(
-    const std::string& type, const std::string& realPathList,
-    const std::string& mountPoint) {
-  if (!realPathList.empty()) {
+    const std::string& type, const std::string& real_path_list,
+    const std::string& mount_point) {
+  if (!real_path_list.empty()) {
     std::vector<std::string> dirs;
-    split(realPathList, ",", dirs, true);
+    split(real_path_list, ",", dirs, true);
     for (const auto& dir : dirs) {
-      FILEMAN->Mount(type, dir, mountPoint);
+      FILEMAN->Mount(type, dir, mount_point);
     }
   }
 }
@@ -760,12 +753,12 @@ static void WriteLogHeader() {
 }
 
 static void ApplyLogPreferences() {
-  LOG->SetShowLogOutput(PREFSMAN->m_bShowLogOutput);
-  LOG->SetLogToDisk(PREFSMAN->m_bLogToDisk);
-  LOG->SetInfoToDisk(PREFSMAN->m_bLogToDisk);
-  LOG->SetUserLogToDisk(PREFSMAN->m_bLogToDisk);
-  LOG->SetFlushing(PREFSMAN->m_bForceLogFlush);
-  Checkpoints::LogCheckpoints(PREFSMAN->m_bLogCheckpoints);
+  LOG->SetShowLogOutput(PREFSMAN->show_log_output_);
+  LOG->SetLogToDisk(PREFSMAN->log_to_disk_);
+  LOG->SetInfoToDisk(PREFSMAN->log_to_disk_);
+  LOG->SetUserLogToDisk(PREFSMAN->log_to_disk_);
+  LOG->SetFlushing(PREFSMAN->force_log_flush_);
+  Checkpoints::LogCheckpoints(PREFSMAN->log_checkpoints_);
 }
 
 static LocalizedString COULDNT_OPEN_LOADING_WINDOW(
@@ -795,8 +788,8 @@ int sm_main(int argc, char* argv[]) {
   FILEMAN->ProtectPath(SpecialFiles::PREFERENCES_INI_PATH);
   FILEMAN->MountInitialFilesystems();
 
-  bool bPortable = DoesFileExist("/Portable.ini");
-  if (!bPortable) {
+  bool portable = DoesFileExist("/Portable.ini");
+  if (!portable) {
     FILEMAN->MountUserFilesystems();
   }
 
@@ -826,16 +819,17 @@ int sm_main(int argc, char* argv[]) {
   WriteLogHeader();
 
   // Set up alternative filesystem trees.
-  MountFolders("dirro", PREFSMAN->m_sAdditionalFoldersReadOnly.Get(), "/");
-  MountFolders("dir", PREFSMAN->m_sAdditionalFoldersWritable.Get(), "/");
+  MountFolders("dirro", PREFSMAN->additional_folders_read_only_.Get(), "/");
+  MountFolders("dir", PREFSMAN->additional_folders_writable_.Get(), "/");
   MountFolders(
-      "dirro", PREFSMAN->m_sAdditionalSongFoldersReadOnly.Get(), "/Songs");
+      "dirro", PREFSMAN->additional_song_folders_read_only_.Get(), "/Songs");
   MountFolders(
-      "dir", PREFSMAN->m_sAdditionalSongFoldersWritable.Get(), "/Songs");
+      "dir", PREFSMAN->additional_song_folders_writable_.Get(), "/Songs");
   MountFolders(
-      "dirro", PREFSMAN->m_sAdditionalCourseFoldersReadOnly.Get(), "/Courses");
+      "dirro", PREFSMAN->additional_course_folders_read_only_.Get(),
+      "/Courses");
   MountFolders(
-      "dir", PREFSMAN->m_sAdditionalCourseFoldersWritable.Get(), "/Courses");
+      "dir", PREFSMAN->additional_course_folders_writable_.Get(), "/Courses");
 
   MountTreeOfZips(SpecialFiles::PACKAGES_DIR);
 
@@ -854,8 +848,8 @@ int sm_main(int argc, char* argv[]) {
   GAMESTATE = new GameState;
 
   // This requires PREFSMAN, for PREFSMAN->m_bShowLoadingWindow.
-  LoadingWindow* pLoadingWindow = LoadingWindow::Create();
-  if (pLoadingWindow == nullptr) {
+  LoadingWindow* loading_window = LoadingWindow::Create();
+  if (loading_window == nullptr) {
     RageException::Throw("%s", COULDNT_OPEN_LOADING_WINDOW.GetValue().c_str());
   }
 
@@ -867,15 +861,12 @@ int sm_main(int argc, char* argv[]) {
    * that to appear delayed. */
   HOOKS->DumpDebugInfo();
 
-#if defined(HAVE_TLS)
-  LOG->Info("TLS is %savailable", RageThread::GetSupportsTLS() ? "" : "not ");
-#endif
-
-  std::string luaDebugServerAddress;
-  if (GetCommandlineArgument("lua-debugger", &luaDebugServerAddress)) {
+  std::string lua_debug_server_address;
+  if (GetCommandlineArgument("lua-debugger", &lua_debug_server_address)) {
     LUADEBUG = new LuaDebugManager();
     LUADEBUG->Start(
-        luaDebugServerAddress, GetCommandlineArgument("lua-debugger-paused"));
+        lua_debug_server_address,
+        GetCommandlineArgument("lua-debugger-paused"));
   }
 
   GAMEMAN = new GameManager;
@@ -886,34 +877,34 @@ int sm_main(int argc, char* argv[]) {
   // Switch to the last used game type, and set up the theme and announcer.
   SwitchToLastPlayedGame();
 
-  CommandLineActions::Handle(pLoadingWindow);
+  CommandLineActions::Handle(loading_window);
 
   if (GetCommandlineArgument("dopefish")) {
-    GAMESTATE->m_bDopefish = true;
+    GAMESTATE->dopefish_ = true;
   }
 
   {
     /* Now that THEME is loaded, load the icon and splash for the current
      * theme into the loading window. */
-    std::string sError;
-    RageSurface* pSurface = RageSurfaceUtils::LoadFile(
-        THEME->GetPathG("Common", "window icon"), sError);
-    if (pSurface != nullptr) {
-      pLoadingWindow->SetIcon(pSurface);
+    std::string error;
+    RageSurface* surface = RageSurfaceUtils::LoadFile(
+        THEME->GetPathG("Common", "window icon"), error);
+    if (surface != nullptr) {
+      loading_window->SetIcon(surface);
     }
-    delete pSurface;
-    pSurface =
-        RageSurfaceUtils::LoadFile(THEME->GetPathG("Common", "splash"), sError);
-    if (pSurface != nullptr) {
-      pLoadingWindow->SetSplash(pSurface);
+    delete surface;
+    surface =
+        RageSurfaceUtils::LoadFile(THEME->GetPathG("Common", "splash"), error);
+    if (surface != nullptr) {
+      loading_window->SetSplash(surface);
     }
-    delete pSurface;
+    delete surface;
   }
 
-  if (PREFSMAN->m_iSoundWriteAhead) {
+  if (PREFSMAN->sound_write_ahead_) {
     LOG->Info(
         "Sound writeahead has been overridden to %i",
-        PREFSMAN->m_iSoundWriteAhead.Get());
+        PREFSMAN->sound_write_ahead_.Get());
   }
 
   SOUNDMAN = new RageSoundManager;
@@ -934,9 +925,9 @@ int sm_main(int argc, char* argv[]) {
   // depends on SONGINDEX:
   SONGMAN = new SongManager;
   SONGMAN->InitAll(
-      pLoadingWindow, /*onlyAdditions=*/false);  // this takes a long time
+      loading_window, /*onlyAdditions=*/false);  // this takes a long time
   CRYPTMAN = new CryptManager;  // need to do this before ProfileMan
-  if (PREFSMAN->m_bSignProfileData) {
+  if (PREFSMAN->sign_profile_data_) {
     CRYPTMAN->GenerateGlobalKeys();
   }
   MEMCARDMAN = new MemoryCardManager;
@@ -952,7 +943,7 @@ int sm_main(int argc, char* argv[]) {
   // Initialize which courses are ranking courses here.
   SONGMAN->UpdateRankingCourses();
 
-  RageUtil::SafeDelete(pLoadingWindow);  // destroy this before init'ing Display
+  RageUtil::SafeDelete(loading_window);  // destroy this before init'ing Display
 
   /* If the user has tried to quit during the loading, do it before creating
    * the main window. This prevents going to full screen just to quit. */
@@ -984,9 +975,9 @@ int sm_main(int argc, char* argv[]) {
   SCREENMAN->SetNewScreen(StepMania::GetInitialScreen());
 
   // Do this after ThemeChanged so that we can show a system message
-  std::string sMessage;
-  if (INPUTMAPPER->CheckForChangedInputDevicesAndRemap(sMessage)) {
-    SCREENMAN->SystemMessage(sMessage);
+  std::string message;
+  if (INPUTMAPPER->CheckForChangedInputDevicesAndRemap(message)) {
+    SCREENMAN->SystemMessage(message);
   }
 
   CodeDetector::RefreshCacheItems();
@@ -1003,76 +994,76 @@ int sm_main(int argc, char* argv[]) {
 }
 
 std::string StepMania::SaveScreenshot(
-    std::string Dir, bool SaveCompressed, bool MakeSignature,
-    std::string NamePrefix, std::string NameSuffix) {
+    std::string dir, bool save_compressed, bool make_signature,
+    std::string name_prefix, std::string name_suffix) {
   /* As of sm-ssc v1.0 rc2, screenshots are no longer named by an arbitrary
    * index. This was causing naming issues for some unknown reason, so we have
    * changed the screenshot names to a non-blocking format: date and time.
    * As before, we ignore the extension. -aj */
-  std::string FileNameNoExtension =
-      NamePrefix + DateTime::GetNowDateTime().GetString() + NameSuffix;
+  std::string file_name_no_extension =
+      name_prefix + DateTime::GetNowDateTime().GetString() + name_suffix;
   // replace space with underscore.
-  Replace(FileNameNoExtension, " ", "_");
+  Replace(file_name_no_extension, " ", "_");
   // colons are illegal in filenames.
-  Replace(FileNameNoExtension, ":", "");
+  Replace(file_name_no_extension, ":", "");
 
   // Save the screenshot. If writing lossy to a memcard, use
   // SAVE_LOSSY_LOW_QUAL, so we don't eat up lots of space.
   RageDisplay::GraphicsFileFormat fmt;
-  if (SaveCompressed) {
+  if (save_compressed) {
     fmt = RageDisplay::SAVE_LOSSY_HIGH_QUAL;
   } else {
     fmt = RageDisplay::SAVE_LOSSLESS_SENSIBLE;
   }
 
-  std::string FileName =
-      FileNameNoExtension + "." + (SaveCompressed ? "jpg" : "png");
-  std::string Path = Dir + FileName;
+  std::string file_name =
+      file_name_no_extension + "." + (save_compressed ? "jpg" : "png");
+  std::string path = dir + file_name;
 
-  if (!DISPLAY->SaveScreenshot(Path, fmt)) {
+  if (!DISPLAY->SaveScreenshot(path, fmt)) {
     SCREENMAN->PlayInvalidSound();
     return std::string();
   }
 
   SCREENMAN->PlayScreenshotSound();
 
-  if (PREFSMAN->m_bSignProfileData && MakeSignature) {
-    CryptManager::SignFileToFile(Path);
+  if (PREFSMAN->sign_profile_data_ && make_signature) {
+    CryptManager::SignFileToFile(path);
   }
 
-  return FileName;
+  return file_name;
 }
 
-void StepMania::InsertCoin(int iNum, bool bCountInBookkeeping) {
-  if (bCountInBookkeeping) {
+void StepMania::InsertCoin(int num, bool count_in_bookkeeping) {
+  if (count_in_bookkeeping) {
     LIGHTSMAN->PulseCoinCounter();
     BOOKKEEPER->CoinInserted();
   }
-  int iNumCoinsOld = GAMESTATE->m_iCoins;
+  int num_coins_old = GAMESTATE->coins_;
 
   // Don't allow GAMESTATE's coin count to become negative.
-  if (GAMESTATE->m_iCoins + iNum >= 0) {
-    GAMESTATE->m_iCoins.Set(GAMESTATE->m_iCoins + iNum);
+  if (GAMESTATE->coins_ + num >= 0) {
+    GAMESTATE->coins_.Set(GAMESTATE->coins_ + num);
   }
 
-  int iCredits = GAMESTATE->m_iCoins / PREFSMAN->m_iCoinsPerCredit;
-  bool bMaxCredits = iCredits >= PREFSMAN->m_iMaxNumCredits;
-  if (bMaxCredits) {
-    GAMESTATE->m_iCoins.Set(
-        PREFSMAN->m_iMaxNumCredits * PREFSMAN->m_iCoinsPerCredit);
+  int credits = GAMESTATE->coins_ / PREFSMAN->coins_per_credit_;
+  bool max_credits = credits >= PREFSMAN->max_num_credits_;
+  if (max_credits) {
+    GAMESTATE->coins_.Set(
+        PREFSMAN->max_num_credits_ * PREFSMAN->coins_per_credit_);
   }
 
   LOG->Trace(
-      "%i coins inserted, %i needed to play", GAMESTATE->m_iCoins.Get(),
-      PREFSMAN->m_iCoinsPerCredit.Get());
+      "%i coins inserted, %i needed to play", GAMESTATE->coins_.Get(),
+      PREFSMAN->coins_per_credit_.Get());
 
   // On InsertCoin, make sure to update Coins file
-  BOOKKEEPER->WriteCoinsFile(GAMESTATE->m_iCoins.Get());
+  BOOKKEEPER->WriteCoinsFile(GAMESTATE->coins_.Get());
 
   // If inserting coins, play an appropriate sound; if deducting coins, don't
   // play anything.
-  if (iNum > 0) {
-    if (iNumCoinsOld != GAMESTATE->m_iCoins) {
+  if (num > 0) {
+    if (num_coins_old != GAMESTATE->coins_) {
       SCREENMAN->PlayCoinSound();
     } else {
       SCREENMAN->PlayInvalidSound();
@@ -1081,7 +1072,7 @@ void StepMania::InsertCoin(int iNum, bool bCountInBookkeeping) {
 
   /* If AutoJoin and a player is already joined, then try to join a player.
    * (If no players are joined, they'll join on the first JoinInput.) */
-  if (GAMESTATE->m_bAutoJoin.Get() && GAMESTATE->GetNumSidesJoined() > 0) {
+  if (GAMESTATE->auto_join_.Get() && GAMESTATE->GetNumSidesJoined() > 0) {
     if (GAMESTATE->GetNumSidesJoined() > 0 && GAMESTATE->JoinPlayers()) {
       SCREENMAN->PlayStartSound();
     }
@@ -1097,16 +1088,16 @@ void StepMania::InsertCoin(int iNum, bool bCountInBookkeeping) {
 }
 
 void StepMania::InsertCredit() {
-  InsertCoin(PREFSMAN->m_iCoinsPerCredit, false);
+  InsertCoin(PREFSMAN->coins_per_credit_, false);
 }
 
 void StepMania::ClearCredits() {
-  LOG->Trace("%i coins cleared", GAMESTATE->m_iCoins.Get());
-  GAMESTATE->m_iCoins.Set(0);
+  LOG->Trace("%i coins cleared", GAMESTATE->coins_.Get());
+  GAMESTATE->coins_.Set(0);
   SCREENMAN->PlayInvalidSound();
 
   // Update Coins file to make sure credits are cleared.
-  BOOKKEEPER->WriteCoinsFile(GAMESTATE->m_iCoins.Get());
+  BOOKKEEPER->WriteCoinsFile(GAMESTATE->coins_.Get());
 
   // TODO: remove this redundant message and things that depend on it
   Message msg("CoinInserted");
@@ -1128,11 +1119,11 @@ static LocalizedString RELOADED_OVERLAY_SCREENS(
     "ThemeManager", "Reloaded overlay screens");
 bool HandleGlobalInputs(const InputEventPlus& input) {
   // None of the globals keys act on types other than FIRST_PRESS
-  if (input.type != IET_FIRST_PRESS) {
+  if (input.type_ != IET_FIRST_PRESS) {
     return false;
   }
 
-  switch (input.MenuI) {
+  switch (input.menu_i_) {
     case GAME_BUTTON_OPERATOR:
       /* Global operator key, to get quick access to the options menu. Don't
        * do this if we're on a "system menu", which includes the editor
@@ -1162,31 +1153,31 @@ bool HandleGlobalInputs(const InputEventPlus& input) {
   /* Re-added for StepMania 3.9 theming veterans, plus it's just faster than
    * the debug menu. The Shift button only reloads the metrics, unlike in 3.9
    * (where it saved bookkeeping and machine profile). -aj */
-  bool bIsShiftHeld =
+  bool is_shift_held =
       INPUTFILTER->IsBeingPressed(
-          DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT), &input.InputList) ||
+          DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT), &input.input_list_) ||
       INPUTFILTER->IsBeingPressed(
-          DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT), &input.InputList);
-  bool bIsCtrlHeld =
+          DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT), &input.input_list_);
+  bool is_ctrl_held =
       INPUTFILTER->IsBeingPressed(
-          DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL), &input.InputList) ||
+          DeviceInput(DEVICE_KEYBOARD, KEY_LCTRL), &input.input_list_) ||
       INPUTFILTER->IsBeingPressed(
-          DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL), &input.InputList);
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_F2)) {
-    if (bIsShiftHeld && !bIsCtrlHeld) {
+          DeviceInput(DEVICE_KEYBOARD, KEY_RCTRL), &input.input_list_);
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_F2)) {
+    if (is_shift_held && !is_ctrl_held) {
       // Shift+F2: refresh metrics,noteskin cache and CodeDetector cache only
       THEME->ReloadMetrics();
-      NOTESKIN->RefreshNoteSkinData(GAMESTATE->m_pCurGame);
+      NOTESKIN->RefreshNoteSkinData(GAMESTATE->cur_game_);
       CodeDetector::RefreshCacheItems();
       SCREENMAN->SystemMessage(RELOADED_METRICS);
-    } else if (bIsCtrlHeld && !bIsShiftHeld) {
+    } else if (is_ctrl_held && !is_shift_held) {
       // Ctrl+F2: reload scripts only
       if (NETWORK != nullptr) {
         NETWORK->CloseAllWebSockets();
       }
       THEME->UpdateLuaGlobals();
       SCREENMAN->SystemMessage(RELOADED_SCRIPTS);
-    } else if (bIsCtrlHeld && bIsShiftHeld) {
+    } else if (is_ctrl_held && is_shift_held) {
       // Shift+Ctrl+F2: reload overlay screens (and metrics, since themers
       // are likely going to do this after changing metrics.)
       THEME->ReloadMetrics();
@@ -1196,7 +1187,7 @@ bool HandleGlobalInputs(const InputEventPlus& input) {
       // F2 alone: refresh metrics, textures, noteskins, codedetector cache
       THEME->ReloadMetrics();
       TEXTUREMAN->ReloadAll();
-      NOTESKIN->RefreshNoteSkinData(GAMESTATE->m_pCurGame);
+      NOTESKIN->RefreshNoteSkinData(GAMESTATE->cur_game_);
       CodeDetector::RefreshCacheItems();
       SCREENMAN->SystemMessage(RELOADED_METRICS_AND_TEXTURES);
     }
@@ -1204,29 +1195,29 @@ bool HandleGlobalInputs(const InputEventPlus& input) {
     return true;
   }
 
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_PAUSE)) {
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_PAUSE)) {
     Message msg("ToggleConsoleDisplay");
     MESSAGEMAN->Broadcast(msg);
     return true;
   }
 
 #if !defined(MACOSX)
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_F4)) {
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_F4)) {
     if (INPUTFILTER->IsBeingPressed(
-            DeviceInput(DEVICE_KEYBOARD, KEY_RALT), &input.InputList) ||
+            DeviceInput(DEVICE_KEYBOARD, KEY_RALT), &input.input_list_) ||
         INPUTFILTER->IsBeingPressed(
-            DeviceInput(DEVICE_KEYBOARD, KEY_LALT), &input.InputList)) {
+            DeviceInput(DEVICE_KEYBOARD, KEY_LALT), &input.input_list_)) {
       // pressed Alt+F4
       ArchHooks::SetUserQuit();
       return true;
     }
   }
 #else
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_Cq) &&
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_Cq) &&
       (INPUTFILTER->IsBeingPressed(
-           DeviceInput(DEVICE_KEYBOARD, KEY_LMETA), &input.InputList) ||
+           DeviceInput(DEVICE_KEYBOARD, KEY_LMETA), &input.input_list_) ||
        INPUTFILTER->IsBeingPressed(
-           DeviceInput(DEVICE_KEYBOARD, KEY_RMETA), &input.InputList))) {
+           DeviceInput(DEVICE_KEYBOARD, KEY_RMETA), &input.input_list_))) {
     /* The user quit is handled by the menu item so we don't need to set it
      * here; however, we do want to return that it has been handled since
      * this will happen first. */
@@ -1234,46 +1225,46 @@ bool HandleGlobalInputs(const InputEventPlus& input) {
   }
 #endif
 
-  bool bDoScreenshot =
+  bool do_screenshot =
 #if defined(MACOSX)
       // Notebooks don't have F13. Use cmd-F12 as well.
-      input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_PRTSC) ||
-      input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_F13) ||
-      (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_F12) &&
+      input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_PRTSC) ||
+      input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_F13) ||
+      (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_F12) &&
        (INPUTFILTER->IsBeingPressed(
-            DeviceInput(DEVICE_KEYBOARD, KEY_LMETA), &input.InputList) ||
+            DeviceInput(DEVICE_KEYBOARD, KEY_LMETA), &input.input_list_) ||
         INPUTFILTER->IsBeingPressed(
-            DeviceInput(DEVICE_KEYBOARD, KEY_RMETA), &input.InputList)));
+            DeviceInput(DEVICE_KEYBOARD, KEY_RMETA), &input.input_list_)));
 #else
       /* The default Windows message handler will capture the desktop window
        * upon pressing PrntScrn, or will capture the foreground with focus upon
        * pressing Alt+PrntScrn. Windows will do this whether or not we save a
        * screenshot ourself by dumping the frame buffer. */
       // "if pressing PrintScreen and not pressing Alt"
-      input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_PRTSC) &&
+      input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_PRTSC) &&
       !INPUTFILTER->IsBeingPressed(
-          DeviceInput(DEVICE_KEYBOARD, KEY_LALT), &input.InputList) &&
+          DeviceInput(DEVICE_KEYBOARD, KEY_LALT), &input.input_list_) &&
       !INPUTFILTER->IsBeingPressed(
-          DeviceInput(DEVICE_KEYBOARD, KEY_RALT), &input.InputList);
+          DeviceInput(DEVICE_KEYBOARD, KEY_RALT), &input.input_list_);
 #endif
-  if (bDoScreenshot) {
+  if (do_screenshot) {
     // If holding Shift save uncompressed, else save compressed
-    bool bHoldingShift =
+    bool holding_shift =
         (INPUTFILTER->IsBeingPressed(
              DeviceInput(DEVICE_KEYBOARD, KEY_LSHIFT)) ||
          INPUTFILTER->IsBeingPressed(DeviceInput(DEVICE_KEYBOARD, KEY_RSHIFT)));
-    bool bSaveCompressed = !bHoldingShift;
+    bool save_compressed = !holding_shift;
     RageTimer timer;
-    StepMania::SaveScreenshot("Screenshots/", bSaveCompressed, false, "", "");
+    StepMania::SaveScreenshot("Screenshots/", save_compressed, false, "", "");
     LOG->Trace("Screenshot took %f seconds.", timer.GetDeltaTime());
     return true;  // handled
   }
 
-  if (input.DeviceI == DeviceInput(DEVICE_KEYBOARD, KEY_ENTER) &&
+  if (input.device_i_ == DeviceInput(DEVICE_KEYBOARD, KEY_ENTER) &&
       (INPUTFILTER->IsBeingPressed(
-           DeviceInput(DEVICE_KEYBOARD, KEY_RALT), &input.InputList) ||
+           DeviceInput(DEVICE_KEYBOARD, KEY_RALT), &input.input_list_) ||
        INPUTFILTER->IsBeingPressed(
-           DeviceInput(DEVICE_KEYBOARD, KEY_LALT), &input.InputList))) {
+           DeviceInput(DEVICE_KEYBOARD, KEY_LALT), &input.input_list_))) {
     // alt-enter
     /* In macOS, this is a menu item and will be handled as such. This will
      * happen first and then the lower priority GUI thread will happen second,
@@ -1289,8 +1280,8 @@ bool HandleGlobalInputs(const InputEventPlus& input) {
   return false;
 }
 
-void HandleInputEvents(float fDeltaTime) {
-  INPUTFILTER->Update(fDeltaTime);
+void HandleInputEvents(float delta_time) {
+  INPUTFILTER->Update(delta_time);
 
   /* Hack: If the topmost screen hasn't been updated yet, don't process input,
    * since we must not send inputs to a screen that hasn't at least had one
@@ -1301,79 +1292,41 @@ void HandleInputEvents(float fDeltaTime) {
     return;
   }
 
-  std::vector<InputEvent> ieArray;
-  INPUTFILTER->GetInputEvents(ieArray);
+  std::vector<InputEvent> array;
+  INPUTFILTER->GetInputEvents(array);
 
   // If we don't have focus, discard input.
   if (!HOOKS->AppHasFocus()) {
     return;
   }
 
-  for (unsigned i = 0; i < ieArray.size(); i++) {
+  if (!array.empty()) {
+    GameLoop::ResetInputIdleTimer();
+  }
+
+  for (unsigned i = 0; i < array.size(); i++) {
     InputEventPlus input;
-    input.DeviceI = ieArray[i].di;
-    input.type = ieArray[i].type;
-    swap(input.InputList, ieArray[i].m_ButtonState);
+    input.device_i_ = array[i].di_;
+    input.type_ = array[i].type_;
+    swap(input.input_list_, array[i].button_state_);
 
-    // hack for testing (MultiPlayer) with only one joystick
-    /*
-    if( input.DeviceI.IsJoystick() )
-    {
-            if( INPUTFILTER->IsBeingPressed(
-    DeviceInput(DEVICE_KEYBOARD,KEY_LSHIFT) ) ) input.DeviceI.device =
-    (InputDevice)(input.DeviceI.device + 1); if( INPUTFILTER->IsBeingPressed(
-    DeviceInput(DEVICE_KEYBOARD,KEY_LCTRL) ) ) input.DeviceI.device =
-    (InputDevice)(input.DeviceI.device + 2); if( INPUTFILTER->IsBeingPressed(
-    DeviceInput(DEVICE_KEYBOARD,KEY_LALT) ) ) input.DeviceI.device =
-    (InputDevice)(input.DeviceI.device + 4); if( INPUTFILTER->IsBeingPressed(
-    DeviceInput(DEVICE_KEYBOARD,KEY_RALT) ) ) input.DeviceI.device =
-    (InputDevice)(input.DeviceI.device + 8); if( INPUTFILTER->IsBeingPressed(
-    DeviceInput(DEVICE_KEYBOARD,KEY_RCTRL) ) ) input.DeviceI.device =
-    (InputDevice)(input.DeviceI.device + 16);
-    }
-    */
+    INPUTMAPPER->DeviceToGame(input.device_i_, input.game_i_);
 
-    INPUTMAPPER->DeviceToGame(input.DeviceI, input.GameI);
-
-    input.mp = MultiPlayer_Invalid;
-
-    {
-      // Translate input to the appropriate MultiPlayer. Assume that all
-      // joystick devices are mapped the same as the master player.
-      if (input.DeviceI.IsJoystick()) {
-        DeviceInput diTemp = input.DeviceI;
-        diTemp.device = DEVICE_JOY1;
-        GameInput gi;
-
-        // LOG->Trace( "device %d, %d", diTemp.device, diTemp.button );
-        if (INPUTMAPPER->DeviceToGame(diTemp, gi)) {
-          if (GAMESTATE->m_bMultiplayer) {
-            input.GameI = gi;
-            // LOG->Trace( "game %d %d", input.GameI.controller,
-            // input.GameI.button );
-          }
-
-          input.mp =
-              InputMapper::InputDeviceToMultiPlayer(input.DeviceI.device);
-          // LOG->Trace( "multiplayer %d", input.mp );
-          ASSERT(input.mp >= 0 && input.mp < NUM_MultiPlayer);
-        }
-      }
-    }
-
-    if (input.GameI.IsValid()) {
-      input.MenuI = INPUTMAPPER->GameButtonToMenuButton(input.GameI.button);
-      input.pn = INPUTMAPPER->ControllerToPlayerNumber(input.GameI.controller);
+    if (input.game_i_.IsValid()) {
+      input.menu_i_ =
+          INPUTMAPPER->GameButtonToMenuButton(input.game_i_.button_);
+      input.pn_ =
+          INPUTMAPPER->ControllerToPlayerNumber(input.game_i_.controller_);
     }
 
     INPUTQUEUE->RememberInput(input);
 
     // When a GameButton is pressed, stop repeating other keys on the same
     // controller.
-    if (input.type == IET_FIRST_PRESS && input.MenuI != GameButton_Invalid) {
+    if (input.type_ == IET_FIRST_PRESS && input.menu_i_ != GameButton_Invalid) {
       FOREACH_ENUM(GameButton, m) {
-        if (input.MenuI != m) {
-          INPUTMAPPER->RepeatStopKey(m, input.pn);
+        if (input.menu_i_ != m) {
+          INPUTMAPPER->RepeatStopKey(m, input.pn_);
         }
       }
     }
@@ -1385,15 +1338,15 @@ void HandleInputEvents(float fDeltaTime) {
     // check back in event mode
     if (GAMESTATE->IsEventMode() &&
         CodeDetector::EnteredCode(
-            input.GameI.controller, CODE_BACK_IN_EVENT_MODE)) {
-      input.MenuI = GAME_BUTTON_BACK;
+            input.game_i_.controller_, CODE_BACK_IN_EVENT_MODE)) {
+      input.menu_i_ = GAME_BUTTON_BACK;
     }
 
     SCREENMAN->Input(input);
   }
 
   if (ArchHooks::GetAndClearToggleWindowed()) {
-    PREFSMAN->m_bWindowed.Set(!PREFSMAN->m_bWindowed);
+    PREFSMAN->windowed_.Set(!PREFSMAN->windowed_);
     StepMania::ApplyGraphicOptions();
   }
 }

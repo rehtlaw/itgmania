@@ -4,10 +4,12 @@
 #ifndef INPUT_FILTER_H
 #define INPUT_FILTER_H
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include "EnumHelper.h"
+#include "PlayerNumber.h"
 #include "RageInputDevice.h"
 #include "RageTimer.h"
 
@@ -32,19 +34,79 @@ const std::string& InputEventTypeToLocalizedString(InputEventType cat);
 LuaDeclareType(InputEventType);
 
 struct InputEvent {
-  InputEvent() : type(IET_FIRST_PRESS) {}
+  InputEvent() : type_(IET_FIRST_PRESS) {}
 
-  DeviceInput di;
-  InputEventType type;
+  DeviceInput di_;
+  InputEventType type_;
 
   // A list of all buttons that were pressed at the time of this event:
-  DeviceInputList m_ButtonState;
+  DeviceInputList button_state_;
 };
 
 struct MouseCoordinates {
-  float fX;
-  float fY;
-  float fZ;
+  float x_;
+  float y_;
+  float z_;
+};
+
+// describes each of the panels of a single player dance pad
+enum PadPanel {
+  PadPanel_UpLeft = 0,
+  PadPanel_Up,
+  PadPanel_UpRight,
+  PadPanel_Left,
+  PadPanel_Center,
+  PadPanel_Right,
+  PadPanel_DownLeft,
+  PadPanel_Down,
+  PadPanel_DownRight,
+
+  NUM_PadPanel,
+  PadPanel_Invalid
+};
+
+enum PadSensor {
+  PadSensor_TopCenter = 0,
+  PadSensor_TopLeft,
+  PadSensor_TopRight,
+  PadSensor_RightCenter,
+  PadSensor_BottomCenter,
+  PadSensor_BottomLeft,
+  PadSensor_BottomRight,
+  PadSensor_LeftCenter,
+
+  NUM_PadSensor,
+  PadSensor_Invalid
+};
+
+struct PadSensorState {
+ private:
+  unsigned int current_value_[NUM_PadPanel][NUM_PadSensor] = {};
+  unsigned int min_ = 0;
+  unsigned int max_ = 100;
+
+ public:
+  float GetIntensity(PadPanel panel, PadSensor sensor) const {
+    return static_cast<float>(
+               current_value_[static_cast<int>(panel)]
+                             [static_cast<int>(sensor)] -
+               min_) /
+           static_cast<float>(max_ - min_);
+  }
+
+  void Set(PadPanel panel, PadSensor sensor, unsigned int value) {
+    value = std::clamp(value, min_, max_);
+    this->current_value_[static_cast<int>(panel)][static_cast<int>(sensor)] =
+        value;
+  }
+
+  void SetBinary(PadPanel panel, PadSensor sensor, bool is_pressed) {
+    Set(panel, sensor, is_pressed ? max_ : min_);
+  }
+
+  void SetMax(unsigned int value) { max_ = std::max(value, min_); }
+
+  void Clear() { std::memset(current_value_, 0, sizeof(current_value_)); }
 };
 
 class RageMutex;
@@ -52,17 +114,15 @@ struct ButtonState;
 class InputFilter {
  public:
   void ButtonPressed(const DeviceInput& di);
-  void SetButtonComment(
-      const DeviceInput& di, const std::string& sComment = "");
   void ResetDevice(InputDevice dev);
 
   InputFilter();
   ~InputFilter();
   void Reset();
-  void Update(float fDeltaTime);
+  void Update(float delta_time);
 
-  void SetRepeatRate(float fRepeatRate);
-  void SetRepeatDelay(float fDelay);
+  void SetRepeatRate(float repeat_rate);
+  void SetRepeatDelay(float delay);
   void ResetRepeatRate();
   void ResetKeyRepeat(const DeviceInput& di);
   void RepeatStopKey(const DeviceInput& di);
@@ -70,24 +130,34 @@ class InputFilter {
   // If aButtonState is nullptr, use the last reported state.
   bool IsBeingPressed(
       const DeviceInput& di,
-      const DeviceInputList* pButtonState = nullptr) const;
+      const DeviceInputList* button_state = nullptr) const;
   float GetSecsHeld(
       const DeviceInput& di,
-      const DeviceInputList* pButtonState = nullptr) const;
+      const DeviceInputList* button_state = nullptr) const;
   float GetLevel(
       const DeviceInput& di,
-      const DeviceInputList* pButtonState = nullptr) const;
+      const DeviceInputList* button_state = nullptr) const;
   std::string GetButtonComment(const DeviceInput& di) const;
 
-  void GetInputEvents(std::vector<InputEvent>& aEventOut);
+  void GetInputEvents(std::vector<InputEvent>& event_out);
   void GetPressedButtons(std::vector<DeviceInput>& array) const;
 
   // cursor
-  void UpdateCursorLocation(float _fX, float _fY);
-  void UpdateMouseWheel(float _fZ);
-  float GetCursorX() { return m_MouseCoords.fX; }
-  float GetCursorY() { return m_MouseCoords.fY; }
-  float GetMouseWheel() { return m_MouseCoords.fZ; }
+  void UpdateCursorLocation(float x, float y);
+  void UpdateMouseWheel(float z);
+  float GetCursorX() { return mouse_coords_.x_; }
+  float GetCursorY() { return mouse_coords_.y_; }
+  float GetMouseWheel() { return mouse_coords_.z_; }
+
+  PadSensorState* getFullSensorState(PlayerNumber pn) {
+    if (pn < NUM_PLAYERS) {
+      return &sensors_[pn];
+    }
+    return nullptr;
+  }
+
+  bool setFullSensorStateBinary(
+      PlayerNumber pn, PadPanel panel, PadSensor sensor, bool is_pressed);
 
   // Lua
   void PushSelf(lua_State* L);
@@ -95,11 +165,14 @@ class InputFilter {
  private:
   void CheckButtonChange(ButtonState& bs, DeviceInput di, const RageTimer& now);
   void ReportButtonChange(const DeviceInput& di, InputEventType t);
-  void MakeButtonStateList(std::vector<DeviceInput>& aInputOut) const;
+  void MakeButtonStateList(std::vector<DeviceInput>& input_out) const;
 
-  std::vector<InputEvent> queue;
-  RageMutex* queuemutex;
-  MouseCoordinates m_MouseCoords;
+  std::vector<InputEvent> queue_;
+  RageMutex* queuemutex_;
+  MouseCoordinates mouse_coords_;
+
+  // debug sensors.
+  PadSensorState sensors_[NUM_PLAYERS];
 
   InputFilter(const InputFilter& rhs);
   InputFilter& operator=(const InputFilter& rhs);

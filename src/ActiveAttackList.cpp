@@ -6,50 +6,49 @@
 #include "Attack.h"
 #include "BitmapText.h"
 #include "GameState.h"
-#include "Inventory.h"
 #include "PlayerOptions.h"
 #include "PlayerState.h"
 #include "RageUtil.h"
 
 ActiveAttackList::ActiveAttackList() {}
 
-void ActiveAttackList::Init(const PlayerState* pPlayerState) {
-  m_pPlayerState = pPlayerState;
+void ActiveAttackList::Init(const PlayerState* player_state) {
+  player_state_ = player_state;
 }
 
-void ActiveAttackList::Update(float fDelta) {
-  bool bTimeToRefresh =
+void ActiveAttackList::Update(float delta) {
+  bool time_to_refresh =
       IsFirstUpdate() ||  // check this before running Actor::Update()
-      m_pPlayerState->m_bAttackBeganThisUpdate ||
-      m_pPlayerState->m_bAttackEndedThisUpdate;
+      player_state_->attack_began_this_update_ ||
+      player_state_->attack_ended_this_update_;
 
-  BitmapText::Update(fDelta);
+  BitmapText::Update(delta);
 
-  if (bTimeToRefresh) {
+  if (time_to_refresh) {
     Refresh();
   }
 }
 
 void ActiveAttackList::Refresh() {
-  const AttackArray& attacks = m_pPlayerState->m_ActiveAttacks;
+  const AttackArray& attacks = player_state_->active_attacks_;
 
-  std::vector<std::string> vsThemedMods;
+  std::vector<std::string> themed_mods;
   for (unsigned i = 0; i < attacks.size(); i++) {
     const Attack& attack = attacks[i];
 
-    if (!attack.bOn) {
+    if (!attack.on_) {
       continue;  // hasn't started yet
     }
-    if (!attack.bShowInAttackList) {
+    if (!attack.show_in_attack_list_) {
       continue;
     }
 
     PlayerOptions po;
-    po.FromString(attack.sModifiers);
-    po.GetLocalizedMods(vsThemedMods);
+    po.FromString(attack.modifiers_);
+    po.GetLocalizedMods(themed_mods);
   }
 
-  std::string s = join("\n", vsThemedMods);
+  std::string s = join("\n", themed_mods);
 
   this->SetText(s);  // BitmapText will not rebuild vertices if these strings
                      // are the same.

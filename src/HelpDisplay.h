@@ -11,37 +11,36 @@ struct lua_State;
 class HelpDisplay : public BitmapText {
  public:
   HelpDisplay();
-  void Load(const std::string& sType);
 
   virtual HelpDisplay* Copy() const;
 
-  void SetTips(const std::vector<std::string>& arrayTips) {
-    SetTips(arrayTips, arrayTips);
+  void SetTips(const std::vector<std::string>& array_tips) {
+    SetTips(array_tips, array_tips);
   }
   void SetTips(
-      const std::vector<std::string>& arrayTips,
-      const std::vector<std::string>& arrayTipsAlt);
+      const std::vector<std::string>& array_tips,
+      const std::vector<std::string>& array_tips_alt);
   void GetTips(
-      std::vector<std::string>& arrayTipsOut,
-      std::vector<std::string>& arrayTipsAltOut) const {
-    arrayTipsOut = m_arrayTips;
-    arrayTipsAltOut = m_arrayTipsAlt;
+      std::vector<std::string>& array_tips_out,
+      std::vector<std::string>& array_tips_alt_out) const {
+    array_tips_out = array_tips_;
+    array_tips_alt_out = array_tips_alt_;
   }
-  void SetSecsBetweenSwitches(float fSeconds) {
-    m_fSecsBetweenSwitches = m_fSecsUntilSwitch = fSeconds;
+  void SetSecsBetweenSwitches(float seconds) {
+    secs_between_switches_ = secs_until_switch_ = seconds;
   }
 
-  virtual void Update(float fDeltaTime);
+  virtual void Update(float delta_time);
 
   // Lua
   virtual void PushSelf(lua_State* L);
 
  protected:
-  std::vector<std::string> m_arrayTips, m_arrayTipsAlt;
-  int m_iCurTipIndex;
+  std::vector<std::string> array_tips_, array_tips_alt_;
+  int cur_tip_index_;
 
-  float m_fSecsBetweenSwitches;
-  float m_fSecsUntilSwitch;
+  float secs_between_switches_;
+  float secs_until_switch_;
 };
 
 #endif

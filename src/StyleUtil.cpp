@@ -8,51 +8,42 @@
 
 void StyleID::FromStyle(const Style* p) {
   if (p) {
-    sGame = GAMEMAN->GetGameForStyle(p)->m_szName;
-    sStyle = p->m_szName;
+    game_ = GAMEMAN->GetGameForStyle(p)->name_;
+    style_ = p->name_;
   } else {
-    sGame = "";
-    sStyle = "";
+    game_ = "";
+    style_ = "";
   }
-}
-
-const Style* StyleID::ToStyle() const {
-  const Game* pGame = GAMEMAN->StringToGame(sGame);
-  if (pGame == nullptr) {
-    return nullptr;
-  }
-
-  return GAMEMAN->GameAndStringToStyle(pGame, sStyle);
 }
 
 XNode* StyleID::CreateNode() const {
-  XNode* pNode = new XNode("Style");
+  XNode* node = new XNode("Style");
 
-  pNode->AppendAttr("Game", sGame);
-  pNode->AppendAttr("Style", sStyle);
+  node->AppendAttr("Game", game_);
+  node->AppendAttr("Style", style_);
 
-  return pNode;
+  return node;
 }
 
-void StyleID::LoadFromNode(const XNode* pNode) {
+void StyleID::LoadFromNode(const XNode* node) {
   Unset();
-  ASSERT(pNode->GetName() == "Style");
+  ASSERT(node->GetName() == "Style");
 
-  sGame = "";
-  pNode->GetAttrValue("Game", sGame);
+  game_ = "";
+  node->GetAttrValue("Game", game_);
 
-  sStyle = "";
-  pNode->GetAttrValue("Style", sStyle);
+  style_ = "";
+  node->GetAttrValue("Style", style_);
 }
 
-bool StyleID::IsValid() const { return !sGame.empty() && !sStyle.empty(); }
+bool StyleID::IsValid() const { return !game_.empty() && !style_.empty(); }
 
 bool StyleID::operator<(const StyleID& rhs) const {
 #define COMP(a)               \
   if (a < rhs.a) return true; \
   if (a > rhs.a) return false;
-  COMP(sGame);
-  COMP(sStyle);
+  COMP(game_);
+  COMP(style_);
 #undef COMP
   return false;
 }

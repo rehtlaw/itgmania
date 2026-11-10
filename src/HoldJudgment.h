@@ -6,27 +6,22 @@
 #include "ActorFrame.h"
 #include "AutoActor.h"
 #include "GameConstantsAndTypes.h"
-#include "MessageManager.h"
-#include "PlayerNumber.h"
 
 class HoldJudgment : public ActorFrame {
  public:
   HoldJudgment();
   virtual HoldJudgment* Copy() const;
-  void Load(const std::string& sPath);
-  void LoadFromNode(const XNode* pNode);
+  void Load(const std::string& path);
+  void LoadFromNode(const XNode* node);
 
   void SetHoldJudgment(HoldNoteScore hns);
-  void LoadFromMultiPlayer(MultiPlayer mp);
-  virtual void HandleMessage(const Message& msg);
 
   // Lua
   virtual void PushSelf(lua_State* L);
 
  protected:
   void ResetAnimation();
-  AutoActor m_sprJudgment;
-  MultiPlayer m_mpToTrack;
+  AutoActor spr_judgment_;
 };
 
 #endif

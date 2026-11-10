@@ -46,13 +46,13 @@ static Preference<std::string> g_sSoundDrivers(
 RageSoundManager* SOUNDMAN = nullptr;
 
 RageSoundManager::RageSoundManager()
-    : m_pDriver(nullptr), m_fVolumeOfNonCriticalSounds(1.0f) {}
+    : driver_(nullptr), volume_of_non_critical_sounds_(1.0f) {}
 
 static LocalizedString COULDNT_FIND_SOUND_DRIVER(
     "RageSoundManager", "Couldn't find a sound driver that works");
 void RageSoundManager::Init() {
-  m_pDriver = RageSoundDriver::Create(g_sSoundDrivers);
-  if (m_pDriver == nullptr) {
+  driver_ = RageSoundDriver::Create(g_sSoundDrivers);
+  if (driver_ == nullptr) {
     RageException::Throw("%s", COULDNT_FIND_SOUND_DRIVER.GetValue().c_str());
   }
 }
@@ -60,12 +60,12 @@ void RageSoundManager::Init() {
 RageSoundManager::~RageSoundManager() {
   /* Don't lock while deleting the driver (the decoder thread might deadlock).
    */
-  delete m_pDriver;
+  delete driver_;
   for (std::pair<const std::string&, RageSoundReader_Preload*> s :
-       m_mapPreloadedSounds) {
+       map_preloaded_sounds_) {
     delete s.second;
   }
-  m_mapPreloadedSounds.clear();
+  map_preloaded_sounds_.clear();
 }
 
 /*
@@ -75,33 +75,34 @@ RageSoundManager::~RageSoundManager() {
  * sounds.  We don't want to delete SOUNDMAN early, since those threads are
  * still using it; just shut down the driver.
  */
-void RageSoundManager::Shutdown() { RageUtil::SafeDelete(m_pDriver); }
+void RageSoundManager::Shutdown() { RageUtil::SafeDelete(driver_); }
 
-void RageSoundManager::StartMixing(RageSoundBase* pSound) {
-  if (m_pDriver != nullptr) {
-    m_pDriver->StartMixing(pSound);
+void RageSoundManager::StartMixing(RageSoundBase* sound) {
+  if (driver_ != nullptr) {
+    driver_->StartMixing(sound);
   }
 }
 
-void RageSoundManager::StopMixing(RageSoundBase* pSound) {
-  if (m_pDriver != nullptr) {
-    m_pDriver->StopMixing(pSound);
+void RageSoundManager::StopMixing(RageSoundBase* sound) {
+  if (driver_ != nullptr) {
+    driver_->StopMixing(sound);
   }
 }
 
-bool RageSoundManager::Pause(RageSoundBase* pSound, bool bPause) {
-  if (m_pDriver == nullptr) {
+bool RageSoundManager::Pause(RageSoundBase* sound, bool pause) {
+  if (driver_ == nullptr) {
     return false;
   } else {
-    return m_pDriver->PauseMixing(pSound, bPause);
+    return driver_->PauseMixing(sound, pause);
   }
 }
 
-int64_t RageSoundManager::GetPosition(RageTimer* pTimer) const {
-  if (m_pDriver == nullptr) {
-    return 0;
+bool RageSoundManager::GetPlayingPosition(
+    const RageSoundBase* sound, int& source_frame, RageTimer* timer) {
+  if (driver_ == nullptr) {
+    return false;
   }
-  return m_pDriver->GetHardwareFrame(pTimer);
+  return driver_->GetPlayingPosition(sound, source_frame, timer);
 }
 
 void RageSoundManager::Update() {
@@ -110,12 +111,12 @@ void RageSoundManager::Update() {
   g_SoundManMutex
       .Lock(); /* lock for access to m_mapPreloadedSounds, owned_sounds */
   {
-    for (auto it = m_mapPreloadedSounds.begin();
-         it != m_mapPreloadedSounds.end();) {
+    for (auto it = map_preloaded_sounds_.begin();
+         it != map_preloaded_sounds_.end();) {
       if (it->second->GetReferenceCount() == 1) {
         LOG->Trace("Deleted old sound \"%s\"", it->first.c_str());
         delete it->second;
-        it = m_mapPreloadedSounds.erase(it);
+        it = map_preloaded_sounds_.erase(it);
       } else {
         ++it;
       }
@@ -124,38 +125,38 @@ void RageSoundManager::Update() {
 
   g_SoundManMutex.Unlock(); /* finished with m_mapPreloadedSounds */
 
-  if (m_pDriver != nullptr) {
-    m_pDriver->Update();
+  if (driver_ != nullptr) {
+    driver_->Update();
   }
 }
 
 float RageSoundManager::GetPlayLatency() const {
-  if (m_pDriver == nullptr) {
+  if (driver_ == nullptr) {
     return 0;
   }
 
-  return m_pDriver->GetPlayLatency();
+  return driver_->GetPlayLatency();
 }
 
 int RageSoundManager::GetDriverSampleRate() const {
-  if (m_pDriver == nullptr) {
+  if (driver_ == nullptr) {
     return FALLBACK_SAMPLE_RATE;
   }
 
   // Returns the *actual* operating rate of the loaded driver
-  return m_pDriver->GetSampleRate();
+  return driver_->GetSampleRate();
 }
 
 /* If the given path is loaded, return a copy; otherwise return nullptr.
  * It's the caller's responsibility to delete the result. */
-RageSoundReader* RageSoundManager::GetLoadedSound(const std::string& sPath_) {
+RageSoundReader* RageSoundManager::GetLoadedSound(const std::string& raw_path) {
   LockMut(g_SoundManMutex); /* lock for access to m_mapPreloadedSounds */
 
-  std::string sPath(sPath_);
-  MakeLower(sPath);
+  std::string path(raw_path);
+  MakeLower(path);
   std::map<std::string, RageSoundReader_Preload*>::const_iterator it;
-  it = m_mapPreloadedSounds.find(sPath);
-  if (it == m_mapPreloadedSounds.end()) {
+  it = map_preloaded_sounds_.find(path);
+  if (it == map_preloaded_sounds_.end()) {
     return nullptr;
   }
 
@@ -166,18 +167,18 @@ RageSoundReader* RageSoundManager::GetLoadedSound(const std::string& sPath_) {
  * The sound will be kept in memory as long as there are any other references
  * to it; once we hold the last one, we'll release it. */
 void RageSoundManager::AddLoadedSound(
-    const std::string& sPath_, RageSoundReader_Preload* pSound) {
+    const std::string& raw_path, RageSoundReader_Preload* sound) {
   LockMut(g_SoundManMutex); /* lock for access to m_mapPreloadedSounds */
 
   /* Don't AddLoadedSound a sound that's already registered.  It should have
    * been used in GetLoadedSound. */
-  std::string sPath(sPath_);
-  MakeLower(sPath);
+  std::string path(raw_path);
+  MakeLower(path);
   std::map<std::string, RageSoundReader_Preload*>::const_iterator it;
-  it = m_mapPreloadedSounds.find(sPath);
-  ASSERT_M(it == m_mapPreloadedSounds.end(), sPath);
+  it = map_preloaded_sounds_.find(path);
+  ASSERT_M(it == map_preloaded_sounds_.end(), path);
 
-  m_mapPreloadedSounds[sPath] = pSound->Copy();
+  map_preloaded_sounds_[path] = sound->Copy();
 }
 
 static Preference<float> g_fSoundVolume("SoundVolume", 1.0f);
@@ -187,9 +188,9 @@ void RageSoundManager::SetMixVolume() {
 }
 
 void RageSoundManager::SetVolumeOfNonCriticalSounds(
-    float fVolumeOfNonCriticalSounds) {
+    float volume_of_non_critical_sounds) {
   g_SoundManMutex.Lock(); /* lock for access to m_fVolumeOfNonCriticalSounds */
-  m_fVolumeOfNonCriticalSounds = fVolumeOfNonCriticalSounds;
+  volume_of_non_critical_sounds_ = volume_of_non_critical_sounds;
   g_SoundManMutex.Unlock(); /* finished with m_fVolumeOfNonCriticalSounds */
 }
 

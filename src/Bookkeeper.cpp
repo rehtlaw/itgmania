@@ -26,7 +26,7 @@ Bookkeeper::Bookkeeper() {
   // GameState resets the coin count, but once the Bookkeeper is initialized,
   // the coin count is overwritten by the ReadFromDisk function. Resetting the
   // CoinsFile before reloading allows the game to start without credits.
-  if (PREFSMAN->m_bResetCoinsAtStartup) {
+  if (PREFSMAN->reset_coins_at_startup_) {
     WriteCoinsFile(0);
   }
 
@@ -42,16 +42,16 @@ Bookkeeper::~Bookkeeper() { WriteToDisk(); }
     return;                                                  \
   }
 
-void Bookkeeper::ClearAll() { m_mapCoinsForHour.clear(); }
+void Bookkeeper::ClearAll() { map_coins_for_hour_.clear(); }
 
 bool Bookkeeper::Date::operator<(const Date& rhs) const {
-  if (m_iYear != rhs.m_iYear) {
-    return m_iYear < rhs.m_iYear;
+  if (year_ != rhs.year_) {
+    return year_ < rhs.year_;
   }
-  if (m_iDayOfYear != rhs.m_iDayOfYear) {
-    return m_iDayOfYear < rhs.m_iDayOfYear;
+  if (day_of_year_ != rhs.day_of_year_) {
+    return day_of_year_ < rhs.day_of_year_;
   }
-  return m_iHour < rhs.m_iHour;
+  return hour_ < rhs.hour_;
 }
 
 void Bookkeeper::Date::Set(time_t t) {
@@ -61,39 +61,39 @@ void Bookkeeper::Date::Set(time_t t) {
   Set(ltime);
 }
 
-void Bookkeeper::Date::Set(tm pTime) {
-  m_iHour = pTime.tm_hour;
-  m_iDayOfYear = pTime.tm_yday;
-  m_iYear = pTime.tm_year + 1900;
+void Bookkeeper::Date::Set(tm time) {
+  hour_ = time.tm_hour;
+  day_of_year_ = time.tm_yday;
+  year_ = time.tm_year + 1900;
 }
 
-void Bookkeeper::LoadFromNode(const XNode* pNode) {
-  if (pNode->GetName() != "Bookkeeping") {
+void Bookkeeper::LoadFromNode(const XNode* node) {
+  if (node->GetName() != "Bookkeeping") {
     LOG->Warn(
         "Error loading bookkeeping: unexpected \"%s\"",
-        pNode->GetName().c_str());
+        node->GetName().c_str());
     return;
   }
 
-  const XNode* pData = pNode->GetChild("Data");
-  if (pData == nullptr) {
+  const XNode* data = node->GetChild("Data");
+  if (data == nullptr) {
     LOG->Warn("Error loading bookkeeping: Data node missing");
     return;
   }
 
-  FOREACH_CONST_Child(pData, day) {
+  FOREACH_CONST_Child(data, day) {
     Date d;
-    if (!day->GetAttrValue("Hour", d.m_iHour) ||
-        !day->GetAttrValue("Day", d.m_iDayOfYear) ||
-        !day->GetAttrValue("Year", d.m_iYear)) {
+    if (!day->GetAttrValue("Hour", d.hour_) ||
+        !day->GetAttrValue("Day", d.day_of_year_) ||
+        !day->GetAttrValue("Year", d.year_)) {
       LOG->Warn("Incomplete date field");
       continue;
     }
 
-    int iCoins;
-    day->GetTextValue(iCoins);
+    int coins;
+    day->GetTextValue(coins);
 
-    m_mapCoinsForHour[d] = iCoins;
+    map_coins_for_hour_[d] = coins;
   }
 }
 
@@ -101,17 +101,17 @@ XNode* Bookkeeper::CreateNode() const {
   XNode* xml = new XNode("Bookkeeping");
 
   {
-    XNode* pData = xml->AppendChild("Data");
+    XNode* data = xml->AppendChild("Data");
 
-    for (std::map<Date, int>::const_iterator it = m_mapCoinsForHour.begin();
-         it != m_mapCoinsForHour.end(); ++it) {
-      int iCoins = it->second;
-      XNode* pDay = pData->AppendChild("Coins", iCoins);
+    for (std::map<Date, int>::const_iterator it = map_coins_for_hour_.begin();
+         it != map_coins_for_hour_.end(); ++it) {
+      int coins = it->second;
+      XNode* day = data->AppendChild("Coins", coins);
 
       const Date& d = it->first;
-      pDay->AppendAttr("Hour", d.m_iHour);
-      pDay->AppendAttr("Day", d.m_iDayOfYear);
-      pDay->AppendAttr("Year", d.m_iYear);
+      day->AppendAttr("Hour", d.hour_);
+      day->AppendAttr("Day", d.day_of_year_);
+      day->AppendAttr("Year", d.year_);
     }
   }
 
@@ -128,18 +128,18 @@ void Bookkeeper::ReadFromDisk() {
     return;
   }
 
-  int numCoins = 0;
-  ReadCoinsFile(numCoins);
+  int num_coins = 0;
+  ReadCoinsFile(num_coins);
 
-  if (numCoins < 0) {
-    numCoins = 0;
+  if (num_coins < 0) {
+    num_coins = 0;
   } else if (
-      numCoins / PREFSMAN->m_iCoinsPerCredit > PREFSMAN->m_iMaxNumCredits) {
-    numCoins = 0;
+      num_coins / PREFSMAN->coins_per_credit_ > PREFSMAN->max_num_credits_) {
+    num_coins = 0;
   }
 
-  LOG->Trace("Number of Coins to Load on boot: %i", numCoins);
-  GAMESTATE->m_iCoins.Set(numCoins);
+  LOG->Trace("Number of Coins to Load on boot: %i", num_coins);
+  GAMESTATE->coins_.Set(num_coins);
 
   LoadFromNode(&xml);
 }
@@ -162,7 +162,7 @@ void Bookkeeper::CoinInserted() {
   Date d;
   d.Set(time(nullptr));
 
-  ++m_mapCoinsForHour[d];
+  ++map_coins_for_hour_[d];
 }
 
 void Bookkeeper::WriteCoinsFile(int coins) {
@@ -181,52 +181,53 @@ void Bookkeeper::ReadCoinsFile(int& coins) {
 int Bookkeeper::GetNumCoinsInRange(
     std::map<Date, int>::const_iterator begin,
     std::map<Date, int>::const_iterator end) const {
-  int iCoins = 0;
+  int coins = 0;
 
   while (begin != end) {
-    iCoins += begin->second;
+    coins += begin->second;
     ++begin;
   }
 
-  return iCoins;
+  return coins;
 }
 
 int Bookkeeper::GetNumCoins(Date beginning, Date ending) const {
   return GetNumCoinsInRange(
-      m_mapCoinsForHour.lower_bound(beginning),
-      m_mapCoinsForHour.lower_bound(ending));
+      map_coins_for_hour_.lower_bound(beginning),
+      map_coins_for_hour_.lower_bound(ending));
 }
 
 int Bookkeeper::GetCoinsTotal() const {
-  return GetNumCoinsInRange(m_mapCoinsForHour.begin(), m_mapCoinsForHour.end());
+  return GetNumCoinsInRange(
+      map_coins_for_hour_.begin(), map_coins_for_hour_.end());
 }
 
 void Bookkeeper::GetCoinsLastDays(int coins[NUM_LAST_DAYS]) const {
-  time_t lOldTime = time(nullptr);
+  time_t old_time = time(nullptr);
   tm time;
-  localtime_r(&lOldTime, &time);
+  localtime_r(&old_time, &time);
 
   time.tm_hour = 0;
 
   for (int i = 0; i < NUM_LAST_DAYS; i++) {
-    tm EndTime = AddDays(time, +1);
-    coins[i] = GetNumCoins(time, EndTime);
+    tm end_time = AddDays(time, +1);
+    coins[i] = GetNumCoins(time, end_time);
     time = GetYesterday(time);
   }
 }
 
 void Bookkeeper::GetCoinsLastWeeks(int coins[NUM_LAST_WEEKS]) const {
-  time_t lOldTime = time(nullptr);
+  time_t old_time = time(nullptr);
   tm time;
-  localtime_r(&lOldTime, &time);
+  localtime_r(&old_time, &time);
 
   time = GetNextSunday(time);
   time = GetYesterday(time);
 
   for (int w = 0; w < NUM_LAST_WEEKS; w++) {
-    tm StartTime = AddDays(time, -DAYS_IN_WEEK);
-    coins[w] = GetNumCoins(StartTime, time);
-    time = StartTime;
+    tm start_time = AddDays(time, -DAYS_IN_WEEK);
+    coins[w] = GetNumCoins(start_time, time);
+    time = start_time;
   }
 }
 
@@ -237,26 +238,26 @@ void Bookkeeper::GetCoinsByDayOfWeek(int coins[DAYS_IN_WEEK]) const {
     coins[i] = 0;
   }
 
-  for (std::map<Date, int>::const_iterator it = m_mapCoinsForHour.begin();
-       it != m_mapCoinsForHour.end(); ++it) {
+  for (std::map<Date, int>::const_iterator it = map_coins_for_hour_.begin();
+       it != map_coins_for_hour_.end(); ++it) {
     const Date& d = it->first;
-    int iDayOfWeek = GetDayInYearAndYear(d.m_iDayOfYear, d.m_iYear).tm_wday;
-    coins[iDayOfWeek] += it->second;
+    int day_of_week = GetDayInYearAndYear(d.day_of_year_, d.year_).tm_wday;
+    coins[day_of_week] += it->second;
   }
 }
 
 void Bookkeeper::GetCoinsByHour(int coins[HOURS_IN_DAY]) const {
   memset(coins, 0, sizeof(int) * HOURS_IN_DAY);
-  for (std::map<Date, int>::const_iterator it = m_mapCoinsForHour.begin();
-       it != m_mapCoinsForHour.end(); ++it) {
+  for (std::map<Date, int>::const_iterator it = map_coins_for_hour_.begin();
+       it != map_coins_for_hour_.end(); ++it) {
     const Date& d = it->first;
 
-    if (d.m_iHour >= HOURS_IN_DAY) {
-      LOG->Warn("Hour %i >= %i", d.m_iHour, HOURS_IN_DAY);
+    if (d.hour_ >= HOURS_IN_DAY) {
+      LOG->Warn("Hour %i >= %i", d.hour_, HOURS_IN_DAY);
       continue;
     }
 
-    coins[d.m_iHour] += it->second;
+    coins[d.hour_] += it->second;
   }
 }
 

@@ -14,22 +14,22 @@
 class RageThread;
 class RageSoundReader_ThreadedBuffer : public RageSoundReader_Filter {
  public:
-  RageSoundReader_ThreadedBuffer(RageSoundReader* pSource);
+  RageSoundReader_ThreadedBuffer(RageSoundReader* source);
   RageSoundReader_ThreadedBuffer(const RageSoundReader_ThreadedBuffer& cpy);
   ~RageSoundReader_ThreadedBuffer();
   RageSoundReader_ThreadedBuffer* Copy() const {
     return new RageSoundReader_ThreadedBuffer(*this);
   }
 
-  virtual int SetPosition(int iFrame);
-  virtual int Read(float* pBuffer, int iLength);
+  virtual int SetPosition(int frame);
+  virtual int Read(float* buffer, int length);
   virtual int GetNextSourceFrame() const;
 
   virtual int GetLength() const;
   virtual int GetLength_Fast() const;
-  virtual int GetSampleRate() const { return m_iSampleRate; }
-  virtual unsigned GetNumChannels() const { return m_iChannels; }
-  virtual bool SetProperty(const std::string& sProperty, float fValue);
+  virtual int GetSampleRate() const { return sample_rate_; }
+  virtual unsigned GetNumChannels() const { return channels_; }
+  virtual bool SetProperty(const std::string& property, float value);
   virtual float GetStreamToSourceRatio() const;
   virtual RageSoundReader* GetSource() { return nullptr; }
 
@@ -47,37 +47,35 @@ class RageSoundReader_ThreadedBuffer : public RageSoundReader_Filter {
   }
 
  private:
-  int FillFrames(int iBytes);
+  int FillFrames(int bytes);
   int FillBlock();
   int GetFilledFrames() const;
   int GetEmptyFrames() const;
-  void WaitUntilFrames(int iWaitUntilFrames);
+  int sample_rate_;
+  int channels_;
 
-  int m_iSampleRate;
-  int m_iChannels;
-
-  CircBuf<float> m_DataBuffer;
+  CircBuf<float> data_buffer_;
 
   struct Mapping {
-    int iFramesBuffered;
-    int iPositionOfFirstFrame;
-    float fRate;
-    Mapping() : iFramesBuffered(0), iPositionOfFirstFrame(0), fRate(1.0f) {}
+    int frames_buffered_;
+    int position_of_first_frame_;
+    float rate_;
+    Mapping() : frames_buffered_(0), position_of_first_frame_(0), rate_(1.0f) {}
   };
-  std::list<Mapping> m_StreamPosition;
+  std::list<Mapping> stream_position_;
 
-  bool m_bEOF;
+  bool eof_;
 
-  bool m_bEnabled;
+  bool enabled_;
 
   /* If this is true, the buffering thread owns m_pSource, even
    * if m_Event is unlocked. */
-  bool m_bFilling;
+  bool filling_;
 
-  mutable RageEvent m_Event;
+  mutable RageEvent event_;
 
-  RageThread m_Thread;
-  bool m_bShutdownThread;
+  RageThread thread_;
+  bool shutdown_thread_;
   static int StartBufferingThread(void* p) {
     ((RageSoundReader_ThreadedBuffer*)p)->BufferingThread();
     return 0;

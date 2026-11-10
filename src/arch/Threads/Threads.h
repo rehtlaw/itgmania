@@ -4,13 +4,12 @@
 #include <cstdint>
 
 /* This is the low-level implementation; you probably want RageThreads. */
-class RageMutex;
 class RageTimer;
 
 class ThreadImpl {
  public:
   virtual ~ThreadImpl() {}
-  virtual void Halt(bool Kill) = 0;
+  virtual void Halt(bool kill) = 0;
   virtual void Resume() = 0;
 
   /* Get the identifier for this thread. The actual meaning of this is
@@ -24,9 +23,7 @@ class ThreadImpl {
 
 class MutexImpl {
  public:
-  RageMutex* m_Parent;
-
-  MutexImpl(RageMutex* pParent) : m_Parent(pParent) {}
+  MutexImpl() {}
   virtual ~MutexImpl() {}
 
   /* Lock the mutex. If mutex timeouts are implemented, and the mutex
@@ -51,7 +48,7 @@ class MutexImpl {
 class EventImpl {
  public:
   virtual ~EventImpl() {}
-  virtual bool Wait(RageTimer* pTimeout) = 0;
+  virtual bool Wait(RageTimer* timeout) = 0;
   virtual void Signal() = 0;
   virtual void Broadcast() = 0;
   virtual bool WaitTimeoutSupported() const = 0;
@@ -60,18 +57,16 @@ class EventImpl {
 class SemaImpl {
  public:
   virtual ~SemaImpl() {}
-  virtual int GetValue() const = 0;
   virtual void Post() = 0;
   virtual bool Wait() = 0;
-  virtual bool TryWait() = 0;
 };
 
 // These functions must be implemented by the thread implementation.
-ThreadImpl* MakeThread(int (*fn)(void*), void* data, uint64_t* piThreadID);
+ThreadImpl* MakeThread(int (*fn)(void*), void* data, uint64_t* thread_id);
 ThreadImpl* MakeThisThread();
-MutexImpl* MakeMutex(RageMutex* pParent);
-EventImpl* MakeEvent(MutexImpl* pMutex);
-SemaImpl* MakeSemaphore(int iInitialValue);
+MutexImpl* MakeMutex();
+EventImpl* MakeEvent(MutexImpl* mutex);
+SemaImpl* MakeSemaphore(int initial_value);
 uint64_t GetThisThreadId();
 
 /* Since ThreadId is implementation-defined, we can't define a universal

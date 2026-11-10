@@ -13,22 +13,22 @@ class Foreground : public ActorFrame {
  public:
   ~Foreground();
   void Unload();
-  void LoadFromSong(const Song* pSong);
+  void LoadFromSong(const Song* song);
 
-  virtual void Update(float fDeltaTime);
+  virtual void Update(float delta_time);
   virtual void HandleMessage(const Message& msg);
 
  protected:
   struct LoadedBGA {
-    Actor* m_bga;
-    float m_fStartBeat;
-    float m_fStopBeat;
-    bool m_bFinished;
+    Actor* bga_;
+    float start_beat_;
+    float stop_beat_;
+    bool finished_;
   };
 
-  std::vector<LoadedBGA> m_BGAnimations;
-  float m_fLastMusicSeconds;
-  const Song* m_pSong;
+  std::vector<LoadedBGA> bg_animations_;
+  float last_music_seconds_;
+  const Song* song_;
 };
 
 #endif

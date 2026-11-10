@@ -45,126 +45,126 @@ static std::vector<RageColor> RAINBOW_COLORS;
 BitmapText::BitmapText() {
   // Loading these theme metrics is slow, so only do it every 20th time.
   // todo: why not check to see if you need to bother updating this at all? -aj
-  static int iReloadCounter = 0;
-  if (iReloadCounter % 20 == 0) {
+  static int reload_counter = 0;
+  if (reload_counter % 20 == 0) {
     RAINBOW_COLORS.resize(THEME->GetMetricI("BitmapText", "NumRainbowColors"));
     for (unsigned i = 0; i < RAINBOW_COLORS.size(); ++i) {
       RAINBOW_COLORS[i] =
           THEME->GetMetricC("BitmapText", ssprintf("RainbowColor%i", i + 1));
     }
   }
-  iReloadCounter++;
+  reload_counter++;
 
-  m_pFont = nullptr;
-  m_bUppercase = false;
+  font_ = nullptr;
+  uppercase_ = false;
 
-  m_bRainbowScroll = false;
-  m_bJitter = false;
-  m_fDistortion = 0.0f;
-  m_bUsingDistortion = false;
-  m_mult_attrs_with_diffuse = false;
+  rainbow_scroll_ = false;
+  jitter_ = false;
+  distortion_ = 0.0f;
+  using_distortion_ = false;
+  mult_attrs_with_diffuse_ = false;
 
-  m_iWrapWidthPixels = -1;
-  m_fMaxWidth = 0;
-  m_fMaxHeight = 0;
-  m_iVertSpacing = 0;
-  m_MaxDimensionUsesZoom = false;
-  m_bHasGlowAttribute = false;
+  wrap_width_pixels_ = -1;
+  max_width_ = 0;
+  max_height_ = 0;
+  vert_spacing_ = 0;
+  max_dimension_uses_zoom_ = false;
+  has_glow_attribute_ = false;
   // Never, this way we dont have awkward settings between themes. -Midiman
   SetShadowLength(0);
   // SM4SVN r28328, "draw glow using stroke texture" forces the BitmapText to
   // glow both the inner and stroke elements. This makes BitmapText elements
   // with an invisible stroke have a glowing stroke instead. Not good. -aj
-  m_TextGlowMode = TextGlowMode_Both;  // Both used for compatibility with SM4
+  text_glow_mode_ = TextGlowMode_Both;  // Both used for compatibility with SM4
 }
 
 BitmapText::~BitmapText() {
-  if (m_pFont) {
-    FONT->UnloadFont(m_pFont);
+  if (font_) {
+    FONT->UnloadFont(font_);
   }
 }
 
 BitmapText& BitmapText::operator=(const BitmapText& cpy) {
   Actor::operator=(cpy);
 
-  m_bUppercase = cpy.m_bUppercase;
-  m_sText = cpy.m_sText;
-  m_wTextLines = cpy.m_wTextLines;
-  m_iLineWidths = cpy.m_iLineWidths;
-  m_iWrapWidthPixels = cpy.m_iWrapWidthPixels;
-  m_fMaxWidth = cpy.m_fMaxWidth;
-  m_fMaxHeight = cpy.m_fMaxHeight;
-  m_bRainbowScroll = cpy.m_bRainbowScroll;
-  m_bJitter = cpy.m_bJitter;
-  m_fDistortion = cpy.m_fDistortion;
-  m_bUsingDistortion = cpy.m_bUsingDistortion;
-  m_mult_attrs_with_diffuse = cpy.m_mult_attrs_with_diffuse;
-  m_iVertSpacing = cpy.m_iVertSpacing;
-  m_MaxDimensionUsesZoom = cpy.m_MaxDimensionUsesZoom;
-  m_aVertices = cpy.m_aVertices;
-  m_vpFontPageTextures = cpy.m_vpFontPageTextures;
-  m_mAttributes = cpy.m_mAttributes;
-  m_bHasGlowAttribute = cpy.m_bHasGlowAttribute;
-  BMT_Tweens = cpy.BMT_Tweens;
-  BMT_current = cpy.BMT_current;
-  BMT_start = cpy.BMT_start;
+  uppercase_ = cpy.uppercase_;
+  text_ = cpy.text_;
+  text_lines_ = cpy.text_lines_;
+  line_widths_ = cpy.line_widths_;
+  wrap_width_pixels_ = cpy.wrap_width_pixels_;
+  max_width_ = cpy.max_width_;
+  max_height_ = cpy.max_height_;
+  rainbow_scroll_ = cpy.rainbow_scroll_;
+  jitter_ = cpy.jitter_;
+  distortion_ = cpy.distortion_;
+  using_distortion_ = cpy.using_distortion_;
+  mult_attrs_with_diffuse_ = cpy.mult_attrs_with_diffuse_;
+  vert_spacing_ = cpy.vert_spacing_;
+  max_dimension_uses_zoom_ = cpy.max_dimension_uses_zoom_;
+  vertices_ = cpy.vertices_;
+  font_page_textures_ = cpy.font_page_textures_;
+  attributes_ = cpy.attributes_;
+  has_glow_attribute_ = cpy.has_glow_attribute_;
+  bmt_tweens_ = cpy.bmt_tweens_;
+  bmt_current_ = cpy.bmt_current_;
+  bmt_start_ = cpy.bmt_start_;
 
-  if (m_pFont) {
-    FONT->UnloadFont(m_pFont);
+  if (font_) {
+    FONT->UnloadFont(font_);
   }
 
-  if (cpy.m_pFont != nullptr) {
-    m_pFont = FONT->CopyFont(cpy.m_pFont);
+  if (cpy.font_ != nullptr) {
+    font_ = FONT->CopyFont(cpy.font_);
   } else {
-    m_pFont = nullptr;
+    font_ = nullptr;
   }
 
   return *this;
 }
 
 BitmapText::BitmapText(const BitmapText& cpy) : Actor(cpy) {
-  m_pFont = nullptr;
+  font_ = nullptr;
 
   *this = cpy;
 }
 
-void BitmapText::SetCurrentTweenStart() { BMT_start = BMT_current; }
+void BitmapText::SetCurrentTweenStart() { bmt_start_ = bmt_current_; }
 
 void BitmapText::EraseHeadTween() {
-  if (BMT_Tweens.empty()) {
+  if (bmt_tweens_.empty()) {
     return;
   }
 
-  BMT_current = BMT_Tweens[0];
-  BMT_Tweens.erase(BMT_Tweens.begin());
+  bmt_current_ = bmt_tweens_[0];
+  bmt_tweens_.erase(bmt_tweens_.begin());
 }
 
 void BitmapText::UpdatePercentThroughTween(float between) {
-  if (BMT_Tweens.empty()) {
+  if (bmt_tweens_.empty()) {
     return;
   }
 
   BMT_TweenState::MakeWeightedAverage(
-      BMT_current, BMT_start, BMT_Tweens[0], between);
+      bmt_current_, bmt_start_, bmt_tweens_[0], between);
 }
 
 void BitmapText::BeginTweening(float time, ITween* interp) {
   Actor::BeginTweening(time, interp);
-  if (!BMT_Tweens.empty()) {
-    BMT_Tweens.push_back(BMT_Tweens.back());
+  if (!bmt_tweens_.empty()) {
+    bmt_tweens_.push_back(bmt_tweens_.back());
   } else {
-    BMT_Tweens.push_back(BMT_current);
+    bmt_tweens_.push_back(bmt_current_);
   }
 }
 
 void BitmapText::StopTweening() {
-  BMT_Tweens.clear();
+  bmt_tweens_.clear();
   Actor::StopTweening();
 }
 
 void BitmapText::FinishTweening() {
-  if (!BMT_Tweens.empty()) {
-    BMT_current = BMT_DestTweenState();
+  if (!bmt_tweens_.empty()) {
+    bmt_current_ = BMT_DestTweenState();
   }
   Actor::FinishTweening();
 }
@@ -172,14 +172,14 @@ void BitmapText::FinishTweening() {
 void BitmapText::BMT_TweenState::MakeWeightedAverage(
     BMT_TweenState& out, const BMT_TweenState& from, const BMT_TweenState& to,
     float between) {
-  out.m_stroke_color.b =
-      lerp(between, from.m_stroke_color.b, to.m_stroke_color.b);
-  out.m_stroke_color.g =
-      lerp(between, from.m_stroke_color.g, to.m_stroke_color.g);
-  out.m_stroke_color.r =
-      lerp(between, from.m_stroke_color.r, to.m_stroke_color.r);
-  out.m_stroke_color.a =
-      lerp(between, from.m_stroke_color.a, to.m_stroke_color.a);
+  out.stroke_color_.b_ =
+      lerp(between, from.stroke_color_.b_, to.stroke_color_.b_);
+  out.stroke_color_.g_ =
+      lerp(between, from.stroke_color_.g_, to.stroke_color_.g_);
+  out.stroke_color_.r_ =
+      lerp(between, from.stroke_color_.r_, to.stroke_color_.r_);
+  out.stroke_color_.a_ =
+      lerp(between, from.stroke_color_.a_, to.stroke_color_.a_);
 }
 
 void BitmapText::LoadFromNode(const XNode* node) {
@@ -216,17 +216,18 @@ void BitmapText::LoadFromNode(const XNode* node) {
   Actor::LoadFromNode(node);
 }
 
-bool BitmapText::LoadFromFont(const std::string& sFontFilePath) {
-  CHECKPOINT_M(ssprintf("BitmapText::LoadFromFont(%s)", sFontFilePath.c_str()));
+bool BitmapText::LoadFromFont(const std::string& font_file_path) {
+  CHECKPOINT_M(
+      ssprintf("BitmapText::LoadFromFont(%s)", font_file_path.c_str()));
 
-  if (m_pFont) {
-    FONT->UnloadFont(m_pFont);
-    m_pFont = nullptr;
+  if (font_) {
+    FONT->UnloadFont(font_);
+    font_ = nullptr;
   }
 
-  m_pFont = FONT->LoadFont(sFontFilePath);
+  font_ = FONT->LoadFont(font_file_path);
 
-  this->SetStrokeColor(m_pFont->GetDefaultStrokeColor());
+  this->SetStrokeColor(font_->GetDefaultStrokeColor());
 
   BuildChars();
 
@@ -234,17 +235,17 @@ bool BitmapText::LoadFromFont(const std::string& sFontFilePath) {
 }
 
 bool BitmapText::LoadFromTextureAndChars(
-    const std::string& sTexturePath, const std::string& sChars) {
+    const std::string& texture_path, const std::string& chars) {
   CHECKPOINT_M(ssprintf(
       "BitmapText::LoadFromTextureAndChars(\"%s\",\"%s\")",
-      sTexturePath.c_str(), sChars.c_str()));
+      texture_path.c_str(), chars.c_str()));
 
-  if (m_pFont) {
-    FONT->UnloadFont(m_pFont);
-    m_pFont = nullptr;
+  if (font_) {
+    FONT->UnloadFont(font_);
+    font_ = nullptr;
   }
 
-  m_pFont = FONT->LoadFont(sTexturePath, sChars);
+  font_ = FONT->LoadFont(texture_path, chars);
 
   BuildChars();
 
@@ -253,222 +254,224 @@ bool BitmapText::LoadFromTextureAndChars(
 
 void BitmapText::BuildChars() {
   // If we don't have a font yet, we'll do this when it loads.
-  if (m_pFont == nullptr) {
+  if (font_ == nullptr) {
     return;
   }
 
   // calculate line lengths and widths
-  m_size.x = 0;
+  size_.x_ = 0;
 
-  m_iLineWidths.clear();
-  for (unsigned l = 0; l < m_wTextLines.size(); l++)  // for each line
+  line_widths_.clear();
+  for (unsigned l = 0; l < text_lines_.size(); l++)  // for each line
   {
-    m_iLineWidths.push_back(
-        m_pFont->GetLineWidthInSourcePixels(m_wTextLines[l]));
-    m_size.x = std::max(m_size.x, (float)m_iLineWidths.back());
+    line_widths_.push_back(font_->GetLineWidthInSourcePixels(text_lines_[l]));
+    size_.x_ = std::max(size_.x_, (float)line_widths_.back());
   }
 
   /* Ensure that the width is always even. This maintains pixel alignment;
    * fX below will always be an integer. */
-  m_size.x = QuantizeUp(m_size.x, 2.0f);
+  size_.x_ = QuantizeUp(size_.x_, 2.0f);
 
-  m_aVertices.clear();
-  m_vpFontPageTextures.clear();
+  vertices_.clear();
+  font_page_textures_.clear();
 
-  if (m_wTextLines.empty()) {
+  if (text_lines_.empty()) {
     return;
   }
 
-  m_size.y = float(m_pFont->GetHeight() * m_wTextLines.size());
+  size_.y_ = float(font_->GetHeight() * text_lines_.size());
 
   // The height (from the origin to the baseline):
-  int iPadding = m_pFont->GetLineSpacing() - m_pFont->GetHeight();
-  iPadding += m_iVertSpacing;
+  int padding = font_->GetLineSpacing() - font_->GetHeight();
+  padding += vert_spacing_;
 
   // There's padding between every line:
-  m_size.y += iPadding * int(m_wTextLines.size() - 1);
+  size_.y_ += padding * int(text_lines_.size() - 1);
 
   // the top position of the first row of characters
-  int iY = std::lrint(-m_size.y / 2.0f);
+  int y = std::lrint(-size_.y_ / 2.0f);
 
-  for (unsigned i = 0; i < m_wTextLines.size(); i++)  // foreach line
+  for (unsigned i = 0; i < text_lines_.size(); i++)  // foreach line
   {
-    iY += m_pFont->GetHeight();
+    y += font_->GetHeight();
 
-    std::wstring sLine = m_wTextLines[i];
-    if (m_pFont->IsRightToLeft()) {
-      reverse(sLine.begin(), sLine.end());
+    std::wstring line = text_lines_[i];
+    if (font_->IsRightToLeft()) {
+      reverse(line.begin(), line.end());
     }
-    const int iLineWidth = m_iLineWidths[i];
+    const int line_width = line_widths_[i];
 
-    float fX = SCALE(
-        m_fHorizAlign, 0.0f, 1.0f, -m_size.x / 2.0f,
-        +m_size.x / 2.0f - iLineWidth);
-    int iX = std::lrint(fX);
+    float f_x = SCALE(
+        horiz_align_, 0.0f, 1.0f, -size_.x_ / 2.0f,
+        +size_.x_ / 2.0f - line_width);
+    int i_x = std::lrint(f_x);
 
-    for (unsigned j = 0; j < sLine.size(); ++j) {
+    for (unsigned j = 0; j < line.size(); ++j) {
       RageSpriteVertex v[4];
-      const glyph& g = m_pFont->GetGlyph(sLine[j]);
+      const glyph& g = font_->GetGlyph(line[j]);
 
       // Advance the cursor early for RTL(?)
-      if (m_pFont->IsRightToLeft()) {
-        iX -= g.m_iHadvance;
+      if (font_->IsRightToLeft()) {
+        i_x -= g.hadvance_;
       }
 
       // set vertex positions
-      v[0].p = RageVector3(
-          iX + g.m_fHshift, iY + g.m_pPage->m_fVshift, 0);  // top left
-      v[1].p = RageVector3(
-          iX + g.m_fHshift, iY + g.m_pPage->m_fVshift + g.m_fHeight,
+      v[0].p_ =
+          RageVector3(i_x + g.hshift_, y + g.page_->vshift_, 0);  // top left
+      v[1].p_ = RageVector3(
+          i_x + g.hshift_, y + g.page_->vshift_ + g.height_,
           0);  // bottom left
-      v[2].p = RageVector3(
-          iX + g.m_fHshift + g.m_fWidth,
-          iY + g.m_pPage->m_fVshift + g.m_fHeight, 0);  // bottom right
-      v[3].p = RageVector3(
-          iX + g.m_fHshift + g.m_fWidth, iY + g.m_pPage->m_fVshift,
+      v[2].p_ = RageVector3(
+          i_x + g.hshift_ + g.width_, y + g.page_->vshift_ + g.height_,
+          0);  // bottom right
+      v[3].p_ = RageVector3(
+          i_x + g.hshift_ + g.width_, y + g.page_->vshift_,
           0);  // top right
 
       // Advance the cursor.
-      if (!m_pFont->IsRightToLeft()) {
-        iX += g.m_iHadvance;
+      if (!font_->IsRightToLeft()) {
+        i_x += g.hadvance_;
       }
 
       // set texture coordinates
-      v[0].t = RageVector2(g.m_TexRect.left, g.m_TexRect.top);
-      v[1].t = RageVector2(g.m_TexRect.left, g.m_TexRect.bottom);
-      v[2].t = RageVector2(g.m_TexRect.right, g.m_TexRect.bottom);
-      v[3].t = RageVector2(g.m_TexRect.right, g.m_TexRect.top);
+      v[0].t_ = RageVector2(g.tex_rect_.left_, g.tex_rect_.top_);
+      v[1].t_ = RageVector2(g.tex_rect_.left_, g.tex_rect_.bottom_);
+      v[2].t_ = RageVector2(g.tex_rect_.right_, g.tex_rect_.bottom_);
+      v[3].t_ = RageVector2(g.tex_rect_.right_, g.tex_rect_.top_);
 
-      m_aVertices.insert(m_aVertices.end(), &v[0], &v[4]);
-      m_vpFontPageTextures.push_back(g.GetFontPageTextures());
+      vertices_.insert(vertices_.end(), &v[0], &v[4]);
+      font_page_textures_.push_back(g.GetFontPageTextures());
     }
 
     // The amount of padding a line needs:
-    iY += iPadding;
+    y += padding;
   }
 
-  if (m_bUsingDistortion) {
-    int iSeed = RageTimer::GetTimeSinceStartSeconds() * 500000;
-    RandomGen rnd(iSeed);
-    for (unsigned int i = 0; i < m_aVertices.size(); i += 4) {
-      float w = m_aVertices[i + 2].p.x - m_aVertices[i].p.x;
-      float h = m_aVertices[i + 2].p.y - m_aVertices[i].p.y;
+  if (using_distortion_) {
+    int seed = RageTimer::GetTimeSinceStartSeconds() * 500000;
+    RandomGen rnd(seed);
+    for (unsigned int i = 0; i < vertices_.size(); i += 4) {
+      float w = vertices_[i + 2].p_.x_ - vertices_[i].p_.x_;
+      float h = vertices_[i + 2].p_.y_ - vertices_[i].p_.y_;
       for (unsigned int ioff = 0; ioff < 4; ++ioff) {
-        m_aVertices[i + ioff].p.x +=
-            ((rnd() % 9) / 8.0f - .5f) * m_fDistortion * w;
-        m_aVertices[i + ioff].p.y +=
-            ((rnd() % 9) / 8.0f - .5f) * m_fDistortion * h;
+        vertices_[i + ioff].p_.x_ +=
+            ((rnd() % 9) / 8.0f - .5f) * distortion_ * w;
+        vertices_[i + ioff].p_.y_ +=
+            ((rnd() % 9) / 8.0f - .5f) * distortion_ * h;
       }
     }
   }
 }
 
-void BitmapText::DrawChars(bool bUseStrokeTexture) {
+void BitmapText::DrawChars(bool use_stroke_texture) {
   // bail if cropped all the way
-  if (m_pTempState->crop.left + m_pTempState->crop.right >= 1 ||
-      m_pTempState->crop.top + m_pTempState->crop.bottom >= 1) {
+  if (temp_state_->crop_.left_ + temp_state_->crop_.right_ >= 1 ||
+      temp_state_->crop_.top_ + temp_state_->crop_.bottom_ >= 1) {
     return;
   }
 
-  const int iNumGlyphs = m_vpFontPageTextures.size();
-  int iStartGlyph = std::lrint(
-      SCALE(m_pTempState->crop.left, 0.f, 1.f, 0, (float)iNumGlyphs));
-  int iEndGlyph = std::lrint(
-      SCALE(m_pTempState->crop.right, 0.f, 1.f, (float)iNumGlyphs, 0));
-  iStartGlyph = std::clamp(iStartGlyph, 0, iNumGlyphs);
-  iEndGlyph = std::clamp(iEndGlyph, 0, iNumGlyphs);
+  const int num_glyphs = font_page_textures_.size();
+  int start_glyph = std::lrint(
+      SCALE(temp_state_->crop_.left_, 0.f, 1.f, 0, (float)num_glyphs));
+  int end_glyph = std::lrint(
+      SCALE(temp_state_->crop_.right_, 0.f, 1.f, (float)num_glyphs, 0));
+  start_glyph = std::clamp(start_glyph, 0, num_glyphs);
+  end_glyph = std::clamp(end_glyph, 0, num_glyphs);
 
-  if (m_pTempState->fade.top > 0 || m_pTempState->fade.bottom > 0 ||
-      m_pTempState->fade.left > 0 || m_pTempState->fade.right > 0) {
+  if (temp_state_->fade_.top_ > 0 || temp_state_->fade_.bottom_ > 0 ||
+      temp_state_->fade_.left_ > 0 || temp_state_->fade_.right_ > 0) {
     // Handle fading by tweaking the alpha values of the vertices.
 
     // Actual size of the fade on each side:
-    const RectF& FadeDist = m_pTempState->fade;
-    RectF FadeSize = FadeDist;
+    const RectF& fade_dist = temp_state_->fade_;
+    RectF fade_size = fade_dist;
 
     // If the cropped size is less than the fade distance, clamp.
-    const float fHorizRemaining =
-        1.0f - (m_pTempState->crop.left + m_pTempState->crop.right);
-    if (FadeDist.left + FadeDist.right > 0 &&
-        fHorizRemaining < FadeDist.left + FadeDist.right) {
-      const float LeftPercent =
-          FadeDist.left / (FadeDist.left + FadeDist.right);
-      FadeSize.left = LeftPercent * fHorizRemaining;
-      FadeSize.right = (1.0f - LeftPercent) * fHorizRemaining;
+    const float horiz_remaining =
+        1.0f - (temp_state_->crop_.left_ + temp_state_->crop_.right_);
+    if (fade_dist.left_ + fade_dist.right_ > 0 &&
+        horiz_remaining < fade_dist.left_ + fade_dist.right_) {
+      const float left_percent =
+          fade_dist.left_ / (fade_dist.left_ + fade_dist.right_);
+      fade_size.left_ = left_percent * horiz_remaining;
+      fade_size.right_ = (1.0f - left_percent) * horiz_remaining;
     }
 
     /* We fade from 0 to LeftColor, then from RightColor to 0. (We won't fade
      * all the way to 0 if the crop is beyond the outer edge.) */
-    const float fRightAlpha = SCALE(FadeSize.right, FadeDist.right, 0, 1, 0);
-    const float fLeftAlpha = SCALE(FadeSize.left, FadeDist.left, 0, 1, 0);
+    const float right_alpha =
+        SCALE(fade_size.right_, fade_dist.right_, 0, 1, 0);
+    const float left_alpha = SCALE(fade_size.left_, fade_dist.left_, 0, 1, 0);
 
-    const float fStartFadeLeftPercent = m_pTempState->crop.left;
-    const float fStopFadeLeftPercent = m_pTempState->crop.left + FadeSize.left;
-    const float fLeftFadeStartGlyph =
-        SCALE(fStartFadeLeftPercent, 0.f, 1.f, 0, (float)iNumGlyphs);
-    const float fLeftFadeStopGlyph =
-        SCALE(fStopFadeLeftPercent, 0.f, 1.f, 0, (float)iNumGlyphs);
+    const float start_fade_left_percent = temp_state_->crop_.left_;
+    const float stop_fade_left_percent =
+        temp_state_->crop_.left_ + fade_size.left_;
+    const float left_fade_start_glyph =
+        SCALE(start_fade_left_percent, 0.f, 1.f, 0, (float)num_glyphs);
+    const float left_fade_stop_glyph =
+        SCALE(stop_fade_left_percent, 0.f, 1.f, 0, (float)num_glyphs);
 
-    const float fStartFadeRightPercent =
-        1 - (m_pTempState->crop.right + FadeSize.right);
-    const float fStopFadeRightPercent = 1 - (m_pTempState->crop.right);
-    const float fRightFadeStartGlyph =
-        SCALE(fStartFadeRightPercent, 0.f, 1.f, 0, (float)iNumGlyphs);
-    const float fRightFadeStopGlyph =
-        SCALE(fStopFadeRightPercent, 0.f, 1.f, 0, (float)iNumGlyphs);
+    const float start_fade_right_percent =
+        1 - (temp_state_->crop_.right_ + fade_size.right_);
+    const float stop_fade_right_percent = 1 - (temp_state_->crop_.right_);
+    const float right_fade_start_glyph =
+        SCALE(start_fade_right_percent, 0.f, 1.f, 0, (float)num_glyphs);
+    const float right_fade_stop_glyph =
+        SCALE(stop_fade_right_percent, 0.f, 1.f, 0, (float)num_glyphs);
 
-    for (int start = iStartGlyph; start < iEndGlyph; ++start) {
+    for (int start = start_glyph; start < end_glyph; ++start) {
       int i = start * 4;
 
-      float fAlpha = 1.0f;
-      if (FadeSize.left > 0.001f) {
+      float alpha = 1.0f;
+      if (fade_size.left_ > 0.001f) {
         // Add .5, so we fade wrt. the center of the vert, not the left side.
-        float fPercent = SCALE(
-            start + 0.5f, fLeftFadeStartGlyph, fLeftFadeStopGlyph, 0.0f, 1.0f);
-        fPercent = std::clamp(fPercent, 0.0f, 1.0f);
-        fAlpha *= fPercent * fLeftAlpha;
+        float percent = SCALE(
+            start + 0.5f, left_fade_start_glyph, left_fade_stop_glyph, 0.0f,
+            1.0f);
+        percent = std::clamp(percent, 0.0f, 1.0f);
+        alpha *= percent * left_alpha;
       }
 
-      if (FadeSize.right > 0.001f) {
-        float fPercent = SCALE(
-            start + 0.5f, fRightFadeStartGlyph, fRightFadeStopGlyph, 1.0f,
+      if (fade_size.right_ > 0.001f) {
+        float percent = SCALE(
+            start + 0.5f, right_fade_start_glyph, right_fade_stop_glyph, 1.0f,
             0.0f);
-        fPercent = std::clamp(fPercent, 0.0f, 1.0f);
-        fAlpha *= fPercent * fRightAlpha;
+        percent = std::clamp(percent, 0.0f, 1.0f);
+        alpha *= percent * right_alpha;
       }
 
       for (int j = 0; j < 4; ++j) {
-        m_aVertices[i + j].c.a =
-            (unsigned char)(m_aVertices[i + j].c.a * fAlpha);
+        vertices_[i + j].c_.a_ =
+            (unsigned char)(vertices_[i + j].c_.a_ * alpha);
       }
     }
   }
 
-  bool bDistanceField = m_pFont->IsDistanceField();
-  if (bDistanceField) {
+  bool distance_field = font_->IsDistanceField();
+  if (distance_field) {
     DISPLAY->SetEffectMode(EffectMode_DistanceField);
   }
 
-  for (int start = iStartGlyph; start < iEndGlyph;) {
+  for (int start = start_glyph; start < end_glyph;) {
     int end = start;
-    while (end < iEndGlyph &&
-           *m_vpFontPageTextures[end] == *m_vpFontPageTextures[start]) {
+    while (end < end_glyph &&
+           *font_page_textures_[end] == *font_page_textures_[start]) {
       end++;
     }
 
-    bool bHaveATexture =
-        !bUseStrokeTexture ||
-        (bUseStrokeTexture && m_vpFontPageTextures[start]->m_pTextureStroke);
-    if (bHaveATexture) {
+    bool have_a_texture =
+        !use_stroke_texture ||
+        (use_stroke_texture && font_page_textures_[start]->texture_stroke_);
+    if (have_a_texture) {
       DISPLAY->ClearAllTextures();
-      if (bUseStrokeTexture) {
+      if (use_stroke_texture) {
         DISPLAY->SetTexture(
             TextureUnit_1,
-            m_vpFontPageTextures[start]->m_pTextureStroke->GetTexHandle());
+            font_page_textures_[start]->texture_stroke_->GetTexHandle());
       } else {
         DISPLAY->SetTexture(
             TextureUnit_1,
-            m_vpFontPageTextures[start]->m_pTextureMain->GetTexHandle());
+            font_page_textures_[start]->texture_main_->GetTexHandle());
       }
 
       // Don't bother setting texture render states for text. We never go
@@ -481,12 +484,12 @@ void BitmapText::DrawChars(bool bUseStrokeTexture) {
       // This is SLOW. We need to do something else about this. -Colby
       // Actor::SetTextureRenderStates();
 
-      DISPLAY->DrawQuads(&m_aVertices[start * 4], (end - start) * 4);
+      DISPLAY->DrawQuads(&vertices_[start * 4], (end - start) * 4);
     }
 
     start = end;
   }
-  if (bDistanceField) {
+  if (distance_field) {
     DISPLAY->SetEffectMode(EffectMode_Normal);
   }
 }
@@ -495,28 +498,27 @@ void BitmapText::DrawChars(bool bUseStrokeTexture) {
  * font, sAlternateText will be used instead. If there are unavailable
  * characters in sAlternateText, too, just use sText. */
 void BitmapText::SetText(
-    const std::string& _sText, const std::string& _sAlternateText,
-    int iWrapWidthPixels) {
-  ASSERT(m_pFont != nullptr);
+    const std::string& text, const std::string& alternate_text,
+    int wrap_width_pixels) {
+  ASSERT(font_ != nullptr);
 
-  std::string sNewText = StringWillUseAlternate(_sText, _sAlternateText)
-                             ? _sAlternateText
-                             : _sText;
+  std::string new_text =
+      StringWillUseAlternate(text, alternate_text) ? alternate_text : text;
 
-  if (m_bUppercase) {
-    MakeUpper(sNewText);
+  if (uppercase_) {
+    MakeUpper(new_text);
   }
 
-  if (iWrapWidthPixels == -1) {  // wrap not specified
-    iWrapWidthPixels = m_iWrapWidthPixels;
+  if (wrap_width_pixels == -1) {  // wrap not specified
+    wrap_width_pixels = wrap_width_pixels_;
   }
 
-  if (m_sText == sNewText && iWrapWidthPixels == m_iWrapWidthPixels) {
+  if (text_ == new_text && wrap_width_pixels == wrap_width_pixels_) {
     return;
   }
 
-  m_sText = sNewText;
-  m_iWrapWidthPixels = iWrapWidthPixels;
+  text_ = new_text;
+  wrap_width_pixels_ = wrap_width_pixels;
   ClearAttributes();
   SetTextInternal();
 }
@@ -524,10 +526,10 @@ void BitmapText::SetText(
 void BitmapText::SetTextInternal() {
   // Break the string into lines.
 
-  m_wTextLines.clear();
+  text_lines_.clear();
 
-  if (m_iWrapWidthPixels == -1) {
-    split(RStringToWstring(m_sText), L"\n", m_wTextLines, false);
+  if (wrap_width_pixels_ == -1) {
+    split(RStringToWstring(text_), L"\n", text_lines_, false);
   } else {
     // Break sText into lines that don't exceed iWrapWidthPixels. (if only
     // one word fits on the line, it may be larger than iWrapWidthPixels).
@@ -536,42 +538,41 @@ void BitmapText::SetTextInternal() {
     /* "...I can add Japanese wrapping, at least. We could handle hyphens
      * and soft hyphens and pretty easily, too." -glenn */
     // TODO: Move this wrapping logic into Font.
-    std::vector<std::string> asLines;
-    split(m_sText, "\n", asLines, false);
+    std::vector<std::string> lines;
+    split(text_, "\n", lines, false);
 
-    for (unsigned line = 0; line < asLines.size(); ++line) {
-      std::vector<std::string> asWords;
-      split(asLines[line], " ", asWords);
+    for (unsigned line = 0; line < lines.size(); ++line) {
+      std::vector<std::string> words;
+      split(lines[line], " ", words);
 
-      std::string sCurLine;
-      int iCurLineWidth = 0;
+      std::string cur_line;
+      int cur_line_width = 0;
 
-      for (unsigned i = 0; i < asWords.size(); i++) {
-        const std::string& sWord = asWords[i];
-        int iWidthWord =
-            m_pFont->GetLineWidthInSourcePixels(RStringToWstring(sWord));
+      for (unsigned i = 0; i < words.size(); i++) {
+        const std::string& word = words[i];
+        int width_word =
+            font_->GetLineWidthInSourcePixels(RStringToWstring(word));
 
-        if (sCurLine.empty()) {
-          sCurLine = sWord;
-          iCurLineWidth = iWidthWord;
+        if (cur_line.empty()) {
+          cur_line = word;
+          cur_line_width = width_word;
           continue;
         }
 
-        std::string sToAdd = " " + sWord;
-        int iWidthToAdd =
-            m_pFont->GetLineWidthInSourcePixels(L" ") + iWidthWord;
-        if (iCurLineWidth + iWidthToAdd <=
-            m_iWrapWidthPixels)  // will fit on current line
+        std::string to_add = " " + word;
+        int width_to_add = font_->GetLineWidthInSourcePixels(L" ") + width_word;
+        if (cur_line_width + width_to_add <=
+            wrap_width_pixels_)  // will fit on current line
         {
-          sCurLine += sToAdd;
-          iCurLineWidth += iWidthToAdd;
+          cur_line += to_add;
+          cur_line_width += width_to_add;
         } else {
-          m_wTextLines.push_back(RStringToWstring(sCurLine));
-          sCurLine = sWord;
-          iCurLineWidth = iWidthWord;
+          text_lines_.push_back(RStringToWstring(cur_line));
+          cur_line = word;
+          cur_line_width = width_word;
         }
       }
-      m_wTextLines.push_back(RStringToWstring(sCurLine));
+      text_lines_.push_back(RStringToWstring(cur_line));
     }
   }
 
@@ -579,46 +580,46 @@ void BitmapText::SetTextInternal() {
   UpdateBaseZoom();
 }
 
-void BitmapText::SetVertSpacing(int iSpacing) {
-  m_iVertSpacing = iSpacing;
+void BitmapText::SetVertSpacing(int spacing) {
+  vert_spacing_ = spacing;
   BuildChars();
 }
 
-void BitmapText::SetMaxWidth(float fMaxWidth) {
-  m_fMaxWidth = fMaxWidth;
+void BitmapText::SetMaxWidth(float max_width) {
+  max_width_ = max_width;
   UpdateBaseZoom();
 }
 
-void BitmapText::SetMaxHeight(float fMaxHeight) {
-  m_fMaxHeight = fMaxHeight;
+void BitmapText::SetMaxHeight(float max_height) {
+  max_height_ = max_height;
   UpdateBaseZoom();
 }
 
-void BitmapText::SetMaxDimUseZoom(bool use) { m_MaxDimensionUsesZoom = use; }
+void BitmapText::SetMaxDimUseZoom(bool use) { max_dimension_uses_zoom_ = use; }
 
 void BitmapText::SetUppercase(bool b) {
-  m_bUppercase = b;
+  uppercase_ = b;
   BuildChars();
 }
 
 void BitmapText::SetDistortion(float f) {
-  m_fDistortion = f;
-  m_bUsingDistortion = true;
+  distortion_ = f;
+  using_distortion_ = true;
   BuildChars();
 }
 
 void BitmapText::UnSetDistortion() {
-  m_bUsingDistortion = false;
+  using_distortion_ = false;
   BuildChars();
 }
 
 void BitmapText::set_mult_attrs_with_diffuse(bool m) {
-  m_mult_attrs_with_diffuse = m;
+  mult_attrs_with_diffuse_ = m;
   BuildChars();
 }
 
 bool BitmapText::get_mult_attrs_with_diffuse() {
-  return m_mult_attrs_with_diffuse;
+  return mult_attrs_with_diffuse_;
 }
 
 void BitmapText::UpdateBaseZoom() {
@@ -627,51 +628,51 @@ void BitmapText::UpdateBaseZoom() {
   // Factor in the non-base zoom so that maxwidth will be in terms of theme
   // pixels when zoom is used.
 
-  constexpr float maxZoom = 1.0f;
+  constexpr float kMaxZoom = 1.0f;
 
-  if (m_fMaxWidth == 0) {
+  if (max_width_ == 0) {
     SetBaseZoomX(1);
   } else {
     float width = GetUnzoomedWidth();
-    if (m_MaxDimensionUsesZoom) {
+    if (max_dimension_uses_zoom_) {
       width /= GetZoomX();
     }
     if (width != 0) {
-      const float zoom = std::fmin(maxZoom, m_fMaxWidth / width);
+      const float zoom = std::fmin(kMaxZoom, max_width_ / width);
       SetBaseZoomX(zoom);
     }
   }
 
-  if (m_fMaxHeight == 0) {
+  if (max_height_ == 0) {
     SetBaseZoomY(1);
   } else {
     float height = GetUnzoomedHeight();
-    if (m_MaxDimensionUsesZoom) {
+    if (max_dimension_uses_zoom_) {
       height /= GetZoomY();
     }
     if (height != 0) {
-      const float zoom = std::fmin(maxZoom, m_fMaxHeight / height);
+      const float zoom = std::fmin(kMaxZoom, max_height_ / height);
       SetBaseZoomY(zoom);
     }
   }
 }
 
 bool BitmapText::StringWillUseAlternate(
-    const std::string& sText, const std::string& sAlternateText) const {
-  ASSERT(m_pFont != nullptr);
+    const std::string& text, const std::string& alternate_text) const {
+  ASSERT(font_ != nullptr);
 
   // Can't use the alternate if there isn't one.
-  if (!sAlternateText.size()) {
+  if (!alternate_text.size()) {
     return false;
   }
 
   // False if the alternate isn't needed.
-  if (m_pFont->FontCompleteForString(RStringToWstring(sText))) {
+  if (font_->FontCompleteForString(RStringToWstring(text))) {
     return false;
   }
 
   // False if the alternate is also incomplete.
-  if (!m_pFont->FontCompleteForString(RStringToWstring(sAlternateText))) {
+  if (!font_->FontCompleteForString(RStringToWstring(alternate_text))) {
     return false;
   }
 
@@ -679,25 +680,25 @@ bool BitmapText::StringWillUseAlternate(
 }
 
 void BitmapText::CropLineToWidth(size_t l, int width) {
-  if (l < m_wTextLines.size()) {
+  if (l < text_lines_.size()) {
     int used_width = width;
-    std::wstring& line = m_wTextLines[l];
-    const size_t fit = m_pFont->GetGlyphsThatFit(line, &used_width);
+    std::wstring& line = text_lines_[l];
+    const size_t fit = font_->GetGlyphsThatFit(line, &used_width);
     if (fit < line.size()) {
       line.erase(line.begin() + fit, line.end());
     }
-    m_iLineWidths[l] = used_width;
+    line_widths_[l] = used_width;
   }
 }
 
 void BitmapText::CropToWidth(int width) {
-  for (size_t l = 0; l < m_wTextLines.size(); ++l) {
+  for (size_t l = 0; l < text_lines_.size(); ++l) {
     CropLineToWidth(l, width);
   }
   BuildChars();
 }
 
-bool BitmapText::EarlyAbortDraw() const { return m_wTextLines.empty(); }
+bool BitmapText::EarlyAbortDraw() const { return text_lines_.empty(); }
 
 // draw text at x, y using colorTop blended down to colorBottom, with size
 // multiplied by scale
@@ -706,17 +707,17 @@ void BitmapText::DrawPrimitives() noexcept {
   DISPLAY->SetTextureMode(TextureUnit_1, TextureMode_Modulate);
 
   // Draw if we're not fully transparent or the zbuffer is enabled
-  if (m_pTempState->diffuse[0].a != 0) {
+  if (temp_state_->diffuse_[0].a_ != 0) {
     // render the shadow
-    if (m_fShadowLengthX != 0 || m_fShadowLengthY != 0) {
+    if (shadow_length_x_ != 0 || shadow_length_y_ != 0) {
       DISPLAY->PushMatrix();
-      DISPLAY->TranslateWorld(m_fShadowLengthX, m_fShadowLengthY, 0);
+      DISPLAY->TranslateWorld(shadow_length_x_, shadow_length_y_, 0);
 
-      RageColor c = m_ShadowColor;
-      c.a *= m_pTempState->diffuse[0].a;
+      RageColor c = shadow_color_;
+      c.a_ *= temp_state_->diffuse_[0].a_;
 
-      for (RageSpriteVertex& vertex : m_aVertices) {
-        vertex.c = c;
+      for (RageSpriteVertex& vertex : vertices_) {
+        vertex.c_ = c;
       }
 
       DrawChars(false);
@@ -726,134 +727,132 @@ void BitmapText::DrawPrimitives() noexcept {
 
     // render the stroke
     RageColor stroke_color = GetCurrStrokeColor();
-    if (stroke_color.a > 0) {
-      stroke_color.a *= m_pTempState->diffuse[0].a;
-      for (RageSpriteVertex& vertex : m_aVertices) {
-        vertex.c = stroke_color;
+    if (stroke_color.a_ > 0) {
+      stroke_color.a_ *= temp_state_->diffuse_[0].a_;
+      for (RageSpriteVertex& vertex : vertices_) {
+        vertex.c_ = stroke_color;
       }
       DrawChars(true);
     }
 
     // render the diffuse pass
-    if (m_bRainbowScroll) {
+    if (rainbow_scroll_) {
       int color_index =
           int(RageTimer::GetTimeSinceStart() / 0.200) % RAINBOW_COLORS.size();
-      for (size_t i = 0; i < m_aVertices.size(); i += 4) {
+      for (size_t i = 0; i < vertices_.size(); i += 4) {
         const RageColor color = RAINBOW_COLORS[color_index];
         for (size_t j = i; j < i + 4; j++) {
-          m_aVertices[j].c = color;
+          vertices_[j].c_ = color;
         }
 
         color_index = (color_index + 1) % RAINBOW_COLORS.size();
       }
     } else {
       size_t i = 0;
-      std::map<size_t, Attribute>::const_iterator iter = m_mAttributes.begin();
-      while (i < m_aVertices.size()) {
+      std::map<size_t, Attribute>::const_iterator iter = attributes_.begin();
+      while (i < vertices_.size()) {
         // Set the colors up to the next attribute.
-        size_t iEnd =
-            iter == m_mAttributes.end() ? m_aVertices.size() : iter->first * 4;
-        iEnd = std::min(iEnd, m_aVertices.size());  // clamp to vertex size
-        for (; i < iEnd; i += 4) {
-          m_aVertices[i + 0].c = m_pTempState->diffuse[0];  // top left
-          m_aVertices[i + 1].c = m_pTempState->diffuse[2];  // bottom left
-          m_aVertices[i + 2].c = m_pTempState->diffuse[3];  // bottom right
-          m_aVertices[i + 3].c = m_pTempState->diffuse[1];  // top right
+        size_t end =
+            iter == attributes_.end() ? vertices_.size() : iter->first * 4;
+        end = std::min(end, vertices_.size());  // clamp to vertex size
+        for (; i < end; i += 4) {
+          vertices_[i + 0].c_ = temp_state_->diffuse_[0];  // top left
+          vertices_[i + 1].c_ = temp_state_->diffuse_[2];  // bottom left
+          vertices_[i + 2].c_ = temp_state_->diffuse_[3];  // bottom right
+          vertices_[i + 3].c_ = temp_state_->diffuse_[1];  // top right
         }
-        if (iter == m_mAttributes.end()) {
+        if (iter == attributes_.end()) {
           break;
         }
         // Set the colors according to this attribute.
         const Attribute& attr = iter->second;
         ++iter;
-        if (attr.length < 0) {
-          iEnd = iter == m_mAttributes.end() ? m_aVertices.size()
-                                             : iter->first * 4;
+        if (attr.length_ < 0) {
+          end = iter == attributes_.end() ? vertices_.size() : iter->first * 4;
         } else {
-          iEnd = i + attr.length * 4;
+          end = i + attr.length_ * 4;
         }
-        iEnd = std::min(iEnd, m_aVertices.size());  // clamp to vertex size
+        end = std::min(end, vertices_.size());  // clamp to vertex size
         std::vector<RageColor> temp_attr_diffuse(
-            NUM_DIFFUSE_COLORS, m_internalDiffuse);
+            NUM_DIFFUSE_COLORS, internal_diffuse_);
         for (size_t c = 0; c < NUM_DIFFUSE_COLORS; ++c) {
-          temp_attr_diffuse[c] *= attr.diffuse[c];
-          if (m_mult_attrs_with_diffuse) {
-            temp_attr_diffuse[c] *= m_pTempState->diffuse[c];
+          temp_attr_diffuse[c] *= attr.diffuse_[c];
+          if (mult_attrs_with_diffuse_) {
+            temp_attr_diffuse[c] *= temp_state_->diffuse_[c];
           }
         }
-        for (; i < iEnd; i += 4) {
-          m_aVertices[i + 0].c = temp_attr_diffuse[0];  // top left
-          m_aVertices[i + 1].c = temp_attr_diffuse[2];  // bottom left
-          m_aVertices[i + 2].c = temp_attr_diffuse[3];  // bottom right
-          m_aVertices[i + 3].c = temp_attr_diffuse[1];  // top right
+        for (; i < end; i += 4) {
+          vertices_[i + 0].c_ = temp_attr_diffuse[0];  // top left
+          vertices_[i + 1].c_ = temp_attr_diffuse[2];  // bottom left
+          vertices_[i + 2].c_ = temp_attr_diffuse[3];  // bottom right
+          vertices_[i + 3].c_ = temp_attr_diffuse[1];  // top right
         }
       }
     }
 
     // apply jitter to verts
-    std::vector<RageVector3> vGlyphJitter;
-    if (m_bJitter) {
-      int iSeed = RageTimer::GetTimeSinceStartSeconds() * 8;
-      RandomGen rnd(iSeed);
-      for (size_t i = 0; i < m_aVertices.size(); i += 4) {
+    std::vector<RageVector3> glyph_jitter;
+    if (jitter_) {
+      int seed = RageTimer::GetTimeSinceStartSeconds() * 8;
+      RandomGen rnd(seed);
+      for (size_t i = 0; i < vertices_.size(); i += 4) {
         RageVector3 jitter(rnd() % 2, rnd() % 3, 0);
-        vGlyphJitter.push_back(jitter);
+        glyph_jitter.push_back(jitter);
 
-        m_aVertices[i + 0].p += jitter;  // top left
-        m_aVertices[i + 1].p += jitter;  // bottom left
-        m_aVertices[i + 2].p += jitter;  // bottom right
-        m_aVertices[i + 3].p += jitter;  // top right
+        vertices_[i + 0].p_ += jitter;  // top left
+        vertices_[i + 1].p_ += jitter;  // bottom left
+        vertices_[i + 2].p_ += jitter;  // bottom right
+        vertices_[i + 3].p_ += jitter;  // top right
       }
     }
 
     DrawChars(false);
 
     // undo jitter to verts
-    if (m_bJitter) {
-      ASSERT(vGlyphJitter.size() == m_aVertices.size() / 4);
-      for (size_t i = 0; i < m_aVertices.size(); i += 4) {
-        const RageVector3& jitter = vGlyphJitter[i / 4];
+    if (jitter_) {
+      ASSERT(glyph_jitter.size() == vertices_.size() / 4);
+      for (size_t i = 0; i < vertices_.size(); i += 4) {
+        const RageVector3& jitter = glyph_jitter[i / 4];
         ;
 
-        m_aVertices[i + 0].p -= jitter;  // top left
-        m_aVertices[i + 1].p -= jitter;  // bottom left
-        m_aVertices[i + 2].p -= jitter;  // bottom right
-        m_aVertices[i + 3].p -= jitter;  // top right
+        vertices_[i + 0].p_ -= jitter;  // top left
+        vertices_[i + 1].p_ -= jitter;  // bottom left
+        vertices_[i + 2].p_ -= jitter;  // bottom right
+        vertices_[i + 3].p_ -= jitter;  // top right
       }
     }
   }
 
   // render the glow pass
-  if (m_pTempState->glow.a > 0.0001f || m_bHasGlowAttribute) {
+  if (temp_state_->glow_.a_ > 0.0001f || has_glow_attribute_) {
     DISPLAY->SetTextureMode(TextureUnit_1, TextureMode_Glow);
 
     size_t i = 0;
-    auto iter = m_mAttributes.begin();
-    while (i < m_aVertices.size()) {
-      size_t iEnd =
-          iter == m_mAttributes.end() ? m_aVertices.size() : iter->first * 4;
-      iEnd = std::min(iEnd, m_aVertices.size());  // clamp to vertex size
-      for (; i < iEnd; ++i) {
-        m_aVertices[i].c = m_pTempState->glow;
+    auto iter = attributes_.begin();
+    while (i < vertices_.size()) {
+      size_t end =
+          iter == attributes_.end() ? vertices_.size() : iter->first * 4;
+      end = std::min(end, vertices_.size());  // clamp to vertex size
+      for (; i < end; ++i) {
+        vertices_[i].c_ = temp_state_->glow_;
       }
-      if (iter == m_mAttributes.end()) {
+      if (iter == attributes_.end()) {
         break;
       }
       // Set the glow according to this attribute.
       const Attribute& attr = iter->second;
       ++iter;
-      if (attr.length < 0) {
-        iEnd =
-            iter == m_mAttributes.end() ? m_aVertices.size() : iter->first * 4;
+      if (attr.length_ < 0) {
+        end = iter == attributes_.end() ? vertices_.size() : iter->first * 4;
       } else {
-        iEnd = i + attr.length * 4;
+        end = i + attr.length_ * 4;
       }
-      iEnd = std::min(iEnd, m_aVertices.size());  // clamp to vertex size
-      for (; i < iEnd; ++i) {
-        if (m_internalGlow.a > 0) {
-          m_aVertices[i].c = attr.glow * m_internalGlow;
+      end = std::min(end, vertices_.size());  // clamp to vertex size
+      for (; i < end; ++i) {
+        if (internal_glow_.a_ > 0) {
+          vertices_[i].c_ = attr.glow_ * internal_glow_;
         } else {
-          m_aVertices[i].c = attr.glow;
+          vertices_[i].c_ = attr.glow_;
         }
       }
     }
@@ -862,167 +861,168 @@ void BitmapText::DrawPrimitives() noexcept {
     /* This doesn't work well if the font is using an invisible stroke, as
      * the invisible stroke will glow as well. Time for TextGlowMode.
      * Only draw the strokes if the glow mode is not inner only. -aj */
-    DrawChars(m_TextGlowMode != TextGlowMode_Inner);
+    DrawChars(text_glow_mode_ != TextGlowMode_Inner);
   }
 }
 
 // Rebuild when these change.
 void BitmapText::SetHorizAlign(float f) {
-  float fHorizAlign = m_fHorizAlign;
+  float horiz_align = horiz_align_;
   Actor::SetHorizAlign(f);
-  if (fHorizAlign == m_fHorizAlign) {
+  if (horiz_align == horiz_align_) {
     return;
   }
   BuildChars();
 }
 
-void BitmapText::SetWrapWidthPixels(int iWrapWidthPixels) {
-  ASSERT(m_pFont != nullptr);  // always load a font first
-  if (m_iWrapWidthPixels == iWrapWidthPixels) {
+void BitmapText::SetWrapWidthPixels(int wrap_width_pixels) {
+  ASSERT(font_ != nullptr);  // always load a font first
+  if (wrap_width_pixels_ == wrap_width_pixels) {
     return;
   }
-  m_iWrapWidthPixels = iWrapWidthPixels;
+  wrap_width_pixels_ = wrap_width_pixels;
   SetTextInternal();
 }
 
 BitmapText::Attribute BitmapText::GetDefaultAttribute() const {
   Attribute attr;
   for (int i = 0; i < 4; ++i) {
-    attr.diffuse[i] = GetDiffuses(i);
+    attr.diffuse_[i] = GetDiffuses(i);
   }
-  attr.glow = GetGlow();
+  attr.glow_ = GetGlow();
   return attr;
 }
 
-void BitmapText::AddAttribute(size_t iPos, const Attribute& attr) {
+void BitmapText::AddAttribute(size_t pos, const Attribute& attr) {
   // Fixup position for new lines.
-  Attribute newAttr = attr;
-  auto lineIter = m_wTextLines.cbegin();
+  Attribute new_attr = attr;
+  auto line_iter = text_lines_.cbegin();
 
-  int iLines = 0;
-  size_t iAdjustedPos = iPos;
+  int lines = 0;
+  size_t adjusted_pos = pos;
 
-  for (; lineIter != m_wTextLines.cend(); ++lineIter) {
-    size_t length = lineIter->length() +
+  for (; line_iter != text_lines_.cend(); ++line_iter) {
+    size_t length = line_iter->length() +
                     1;  // +1 to account for implicit newline at the end
-    if (length > iAdjustedPos) {
+    if (length > adjusted_pos) {
       break;
     }
-    iAdjustedPos -= length;
-    ++iLines;
+    adjusted_pos -= length;
+    ++lines;
   }
 
-  if (newAttr.length > 0) {
+  if (new_attr.length_ > 0) {
     // Fixup length for new lines.
-    size_t iAdjustedEndPos = iAdjustedPos + newAttr.length;
-    for (; lineIter != m_wTextLines.cend(); ++lineIter) {
-      size_t length = lineIter->length() +
+    size_t adjusted_end_pos = adjusted_pos + new_attr.length_;
+    for (; line_iter != text_lines_.cend(); ++line_iter) {
+      size_t length = line_iter->length() +
                       1;  // +1 to account for implicit newline at the end
-      if (length > iAdjustedEndPos || newAttr.length == 0) {
+      if (length > adjusted_end_pos || new_attr.length_ == 0) {
         break;
       }
-      iAdjustedEndPos -= length;
-      newAttr.length -= 1;
+      adjusted_end_pos -= length;
+      new_attr.length_ -= 1;
     }
   }
 
-  if (newAttr.length ==
+  if (new_attr.length_ ==
       0) {  // Attribute doesn't cover any printable characters
     return;
   }
 
   // Check if there are existing attributes overlapping this one. We might need
   // to remove or fix them up.
-  const size_t iStartPos = iPos - iLines;
-  const size_t iEndPos = iStartPos + newAttr.length;
+  const size_t start_pos = pos - lines;
+  const size_t end_pos = start_pos + new_attr.length_;
 
   // First attribute starting at the same position or further than the new
   // attribute
-  const auto iterFirstAfterStart = m_mAttributes.lower_bound(iStartPos);
-  if (iterFirstAfterStart != m_mAttributes.begin()) {
+  const auto iter_first_after_start = attributes_.lower_bound(start_pos);
+  if (iter_first_after_start != attributes_.begin()) {
     // Last attribute starting at earlier position than the new attribute (if it
     // exists)
-    auto iterLastBeforeStart = iterFirstAfterStart;
-    --iterLastBeforeStart;
+    auto iter_last_before_start = iter_first_after_start;
+    --iter_last_before_start;
 
     // Fixup the length so that it ends before the new attribute
-    iterLastBeforeStart->second.length = std::min(
-        iterLastBeforeStart->second.length,
-        static_cast<int>(iStartPos - iterLastBeforeStart->first));
+    iter_last_before_start->second.length_ = std::min(
+        iter_last_before_start->second.length_,
+        static_cast<int>(start_pos - iter_last_before_start->first));
   }
 
   // First attribute starting after the end of the new attribute
-  auto iterLastBeforeEnd = m_mAttributes.lower_bound(iEndPos);
-  if (iterLastBeforeEnd != iterFirstAfterStart) {
+  auto iter_last_before_end = attributes_.lower_bound(end_pos);
+  if (iter_last_before_end != iter_first_after_start) {
     // Go back one, so that we are at the last overlapping attribute
-    --iterLastBeforeEnd;
-    const bool lastAttrOverlappingCompletely =
-        iterLastBeforeEnd->first + iterLastBeforeEnd->second.length <= iEndPos;
+    --iter_last_before_end;
+    const bool last_attr_overlapping_completely =
+        iter_last_before_end->first + iter_last_before_end->second.length_ <=
+        end_pos;
 
-    auto iterEraseEnd = iterLastBeforeEnd;
+    auto iter_erase_end = iter_last_before_end;
     // If it's overlapping completely, erase it as well
-    if (lastAttrOverlappingCompletely) {
-      ++iterEraseEnd;
+    if (last_attr_overlapping_completely) {
+      ++iter_erase_end;
     }
-    m_mAttributes.erase(iterFirstAfterStart, iterEraseEnd);
+    attributes_.erase(iter_first_after_start, iter_erase_end);
 
     // Otherwise it's only overlapping partially so fix it up
-    if (!lastAttrOverlappingCompletely) {
+    if (!last_attr_overlapping_completely) {
       // Fixup the length accordingly
-      Attribute lastAttr = iterLastBeforeEnd->second;
-      lastAttr.length -= iEndPos - iterLastBeforeEnd->first;
+      Attribute last_attr = iter_last_before_end->second;
+      last_attr.length_ -= end_pos - iter_last_before_end->first;
 
       // Erase it and insert just after the new attribute
-      m_mAttributes.erase(iterLastBeforeEnd);
-      m_mAttributes[iEndPos] = lastAttr;
+      attributes_.erase(iter_last_before_end);
+      attributes_[end_pos] = last_attr;
     }
   }
 
-  m_mAttributes[iStartPos] = newAttr;
-  m_bHasGlowAttribute = m_bHasGlowAttribute || attr.glow.a > 0.0001f;
+  attributes_[start_pos] = new_attr;
+  has_glow_attribute_ = has_glow_attribute_ || attr.glow_.a_ > 0.0001f;
 }
 
 void BitmapText::ClearAttributes() {
-  m_mAttributes.clear();
-  m_bHasGlowAttribute = false;
+  attributes_.clear();
+  has_glow_attribute_ = false;
 }
 
-void BitmapText::Attribute::FromStack(lua_State* L, int iPos) {
-  if (lua_type(L, iPos) != LUA_TTABLE) {
+void BitmapText::Attribute::FromStack(lua_State* L, int pos) {
+  if (lua_type(L, pos) != LUA_TTABLE) {
     return;
   }
 
-  lua_pushvalue(L, iPos);
-  const int iTab = lua_gettop(L);
+  lua_pushvalue(L, pos);
+  const int tab = lua_gettop(L);
 
   // Get the length.
-  lua_getfield(L, iTab, "Length");
-  length = lua_tointeger(L, -1);
-  lua_settop(L, iTab);
+  lua_getfield(L, tab, "Length");
+  length_ = lua_tointeger(L, -1);
+  lua_settop(L, tab);
 
   // Get the diffuse colors.
-  lua_getfield(L, iTab, "Diffuses");
+  lua_getfield(L, tab, "Diffuses");
   if (!lua_isnil(L, -1)) {
     for (int i = 1; i <= NUM_DIFFUSE_COLORS; ++i) {
       lua_rawgeti(L, -i, i);
-      diffuse[i - 1].FromStack(L, -1);
+      diffuse_[i - 1].FromStack(L, -1);
     }
   }
-  lua_settop(L, iTab);
+  lua_settop(L, tab);
 
   // Get a single diffuse color.
-  lua_getfield(L, iTab, "Diffuse");
+  lua_getfield(L, tab, "Diffuse");
   if (!lua_isnil(L, -1)) {
-    diffuse[0].FromStack(L, -1);
-    diffuse[1] = diffuse[2] = diffuse[3] = diffuse[0];
+    diffuse_[0].FromStack(L, -1);
+    diffuse_[1] = diffuse_[2] = diffuse_[3] = diffuse_[0];
   }
-  lua_settop(L, iTab);
+  lua_settop(L, tab);
 
   // Get the glow color.
-  lua_getfield(L, iTab, "Glow");
-  glow.FromStack(L, -1);
+  lua_getfield(L, tab, "Glow");
+  glow_.FromStack(L, -1);
 
-  lua_settop(L, iTab - 1);
+  lua_settop(L, tab - 1);
 }
 
 // lua start
@@ -1053,7 +1053,7 @@ class LunaBitmapText : public Luna<BitmapText> {
   }
   static int settext(T* p, lua_State* L) {
     std::string s = SArg(1);
-    std::string sAlt;
+    std::string alt;
     /* XXX: Lua strings should simply use "\n" natively. However, some
      * settext calls may be made from GetMetric() calls to other strings, and
      * it's confusing for :: to work in some strings and not others.
@@ -1063,12 +1063,12 @@ class LunaBitmapText : public Luna<BitmapText> {
     FontCharAliases::ReplaceMarkers(s);
 
     if (lua_gettop(L) > 1) {
-      sAlt = SArg(2);
-      Replace(sAlt, "::", "\n");
-      FontCharAliases::ReplaceMarkers(sAlt);
+      alt = SArg(2);
+      Replace(alt, "::", "\n");
+      FontCharAliases::ReplaceMarkers(alt);
     }
 
-    p->SetText(s, sAlt);
+    p->SetText(s, alt);
     COMMON_RETURN_SELF;
   }
   static int rainbowscroll(T* p, lua_State* L) {
@@ -1093,11 +1093,11 @@ class LunaBitmapText : public Luna<BitmapText> {
     return 1;
   }
   static int AddAttribute(T* p, lua_State* L) {
-    size_t iPos = IArg(1);
+    size_t pos = IArg(1);
     BitmapText::Attribute attr = p->GetDefaultAttribute();
 
     attr.FromStack(L, 2);
-    p->AddAttribute(iPos, attr);
+    p->AddAttribute(pos, attr);
     COMMON_RETURN_SELF;
   }
   static int ClearAttributes(T* p, lua_State* L) {

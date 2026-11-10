@@ -32,7 +32,7 @@
 
 - (void)sendEvent:(NSEvent*)event {
   if (INPUTMAN) {
-    auto& dispatcher = CocoaEventDispatcher::sharedDispatcher;
+    auto& dispatcher = CocoaEventDispatcher::shared_dispatcher_;
     dispatcher.DispatchEvent(event);
   }
 
@@ -46,9 +46,9 @@
 
 // The main class of the application, the application's delegate.
 @interface SMMain : NSObject {
-  int m_iArgc;
-  char** m_pArgv;
-  BOOL m_bApplicationLaunched;
+  int argc_;
+  char** argv_;
+  BOOL application_launched_;
 }
 - (id)initWithArgc:(int)argc argv:(char**)argv;
 - (void)startGame:(id)sender;
@@ -65,37 +65,37 @@
   if (argc == 2 && !strncmp(argv[1], "-psn_", 5)) {
     argc = 1;
   }
-  m_iArgc = argc;
-  m_pArgv = new char*[argc];
+  argc_ = argc;
+  argv_ = new char*[argc];
   for (int i = 0; i < argc; ++i) {
-    m_pArgv[i] = argv[i];
+    argv_[i] = argv[i];
   }
-  m_bApplicationLaunched = NO;
+  application_launched_ = NO;
   return self;
 }
 
 - (void)startGame:(id)sender {
   // Hand off to main application code.
-  exit(sm_main(m_iArgc, m_pArgv));
+  exit(sm_main(argc_, argv_));
 }
 
 /* From here:
  * http://www.cocoadev.com/index.pl?HowToRegisterURLHandler */
-- (void)getUrl:(NSAppleEventDescriptor*)event withReplyEvent:(NSAppleEventDescriptor*)replyEvent {
+- (void)getUrl:(NSAppleEventDescriptor*)event withReplyEvent:(NSAppleEventDescriptor*)reply_event {
   const char* url = [[[event paramDescriptorForKeyword:keyDirectObject] stringValue] UTF8String];
 
   LOG->Info("Parsing URL: %s", url);
 
   // I'm not sure this handles everything it needs to. - Colby
   CommandLineActions::CommandLineArgs args;
-  args.argv.push_back(url);
+  args.argv_.push_back(url);
 
   CommandLineActions::ToProcess.push_back(args);
 }
 
 // Called when the internal event loop has just started running.
 - (void)applicationDidFinishLaunching:(NSNotification*)note {
-  m_bApplicationLaunched = YES;
+  application_launched_ = YES;
   [NSThread detachNewThreadSelector:@selector(startGame:) toTarget:self withObject:nil];
 
   // Register ourselves as a URL handler.
@@ -107,8 +107,8 @@
 
 - (BOOL)application:(NSApplication*)app openFile:(NSString*)file {
   NSArray* files = [NSArray arrayWithObject:file];
-  if (m_bApplicationLaunched) {
-    [NSTask launchedTaskWithLaunchPath:[NSString stringWithUTF8String:m_pArgv[0]] arguments:files];
+  if (application_launched_) {
+    [NSTask launchedTaskWithLaunchPath:[NSString stringWithUTF8String:argv_[0]] arguments:files];
   } else {
     [self setForInstall:files];
   }
@@ -116,8 +116,8 @@
 }
 
 - (void)application:(NSApplication*)app openFiles:(NSArray*)files {
-  if (m_bApplicationLaunched) {
-    [NSTask launchedTaskWithLaunchPath:[NSString stringWithUTF8String:m_pArgv[0]] arguments:files];
+  if (application_launched_) {
+    [NSTask launchedTaskWithLaunchPath:[NSString stringWithUTF8String:argv_[0]] arguments:files];
   } else {
     [self setForInstall:files];
   }
@@ -125,17 +125,17 @@
 }
 
 - (void)setForInstall:(NSArray*)files {
-  char** temp = new char*[[files count] + m_iArgc];
-  for (int i = 0; i < m_iArgc; ++i) {
-    temp[i] = m_pArgv[i];
+  char** temp = new char*[[files count] + argc_];
+  for (int i = 0; i < argc_; ++i) {
+    temp[i] = argv_[i];
   }
-  for (unsigned i = 0; i < [files count]; ++i, ++m_iArgc) {
+  for (unsigned i = 0; i < [files count]; ++i, ++argc_) {
     const char* p = [[files objectAtIndex:i] fileSystemRepresentation];
-    temp[m_iArgc] = new char[strlen(p) + 1];
-    strcpy(temp[m_iArgc], p);
+    temp[argc_] = new char[strlen(p) + 1];
+    strcpy(temp[argc_], p);
   }
-  delete[] m_pArgv;
-  m_pArgv = temp;
+  delete[] argv_;
+  argv_ = temp;
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
@@ -155,52 +155,52 @@ static NSMenuItem* MenuItem(NSString* title, SEL action, NSString* code) {
 
 static void SetupMenus(void) {
   // Get the localized strings from the file.
-  NSString* sWindow = NSLocalizedString(@"Window", @"Menu title");
-  NSString* sHideOthers = NSLocalizedString(@"Hide Others", @"Menu item");
-  NSString* sAbout = NSLocalizedString(@"About " PRODUCT_FAMILY, @"Menu item");
-  NSString* sHide = NSLocalizedString(@"Hide " PRODUCT_FAMILY, @"Menu item");
-  NSString* sShowAll = NSLocalizedString(@"Show All", @"Menu item");
-  NSString* sQuit = NSLocalizedString(@"Quit " PRODUCT_FAMILY, @"Menu item");
-  NSString* sMinimize = NSLocalizedString(@"Minimize", @"Menu item");
-  NSString* sEnterFullScreen = NSLocalizedString(@"Enter Full Screen", @"Menu item");
+  NSString* window = NSLocalizedString(@"Window", @"Menu title");
+  NSString* hide_others_str = NSLocalizedString(@"Hide Others", @"Menu item");
+  NSString* about = NSLocalizedString(@"About " PRODUCT_FAMILY, @"Menu item");
+  NSString* hide = NSLocalizedString(@"Hide " PRODUCT_FAMILY, @"Menu item");
+  NSString* show_all = NSLocalizedString(@"Show All", @"Menu item");
+  NSString* quit = NSLocalizedString(@"Quit " PRODUCT_FAMILY, @"Menu item");
+  NSString* minimize = NSLocalizedString(@"Minimize", @"Menu item");
+  NSString* enter_full_screen = NSLocalizedString(@"Enter Full Screen", @"Menu item");
 
-  NSMenu* mainMenu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
-  NSMenu* appMenu = [[[NSMenu alloc] initWithTitle:@PRODUCT_FAMILY] autorelease];
-  NSMenu* windowMenu = [[[NSMenu alloc] initWithTitle:sWindow] autorelease];
-  NSMenuItem* hideOthers = MenuItem(sHideOthers, @selector(hideOtherApplications:), @"h");
+  NSMenu* main_menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+  NSMenu* app_menu = [[[NSMenu alloc] initWithTitle:@PRODUCT_FAMILY] autorelease];
+  NSMenu* window_menu = [[[NSMenu alloc] initWithTitle:window] autorelease];
+  NSMenuItem* hide_others = MenuItem(hide_others_str, @selector(hideOtherApplications:), @"h");
 
-  [hideOthers setKeyEquivalentModifierMask:NSEventModifierFlagOption | NSEventModifierFlagCommand];
+  [hide_others setKeyEquivalentModifierMask:NSEventModifierFlagOption | NSEventModifierFlagCommand];
 
-  [appMenu addItem:MenuItem(sAbout, @selector(orderFrontStandardAboutPanel:), @"")];
-  [appMenu addItem:[NSMenuItem separatorItem]];
-  [appMenu addItem:MenuItem(sHide, @selector(hide:), @"h")];
-  [appMenu addItem:hideOthers];
-  [appMenu addItem:MenuItem(sShowAll, @selector(unhideAllApplications:), @"")];
-  [appMenu addItem:[NSMenuItem separatorItem]];
-  [appMenu addItem:MenuItem(sQuit, @selector(terminate:), @"q")];
+  [app_menu addItem:MenuItem(about, @selector(orderFrontStandardAboutPanel:), @"")];
+  [app_menu addItem:[NSMenuItem separatorItem]];
+  [app_menu addItem:MenuItem(hide, @selector(hide:), @"h")];
+  [app_menu addItem:hide_others];
+  [app_menu addItem:MenuItem(show_all, @selector(unhideAllApplications:), @"")];
+  [app_menu addItem:[NSMenuItem separatorItem]];
+  [app_menu addItem:MenuItem(quit, @selector(terminate:), @"q")];
 
-  [windowMenu addItem:MenuItem(sMinimize, @selector(performMiniaturize:), @"m")];
-  [windowMenu addItem:[NSMenuItem separatorItem]];
+  [window_menu addItem:MenuItem(minimize, @selector(performMiniaturize:), @"m")];
+  [window_menu addItem:[NSMenuItem separatorItem]];
 
   // Add a Full Screen item.
-  NSMenuItem* item = MenuItem(sEnterFullScreen, @selector(fullscreen:), @"\n");
+  NSMenuItem* item = MenuItem(enter_full_screen, @selector(fullscreen:), @"\n");
 
   [item setKeyEquivalentModifierMask:NSEventModifierFlagOption];  // opt-enter
-  [windowMenu addItem:item];
+  [window_menu addItem:item];
 
-  [[mainMenu addItemWithTitle:[appMenu title] action:nil keyEquivalent:@""] setSubmenu:appMenu];
-  [[mainMenu addItemWithTitle:[windowMenu title] action:nil
-                keyEquivalent:@""] setSubmenu:windowMenu];
+  [[main_menu addItemWithTitle:[app_menu title] action:nil keyEquivalent:@""] setSubmenu:app_menu];
+  [[main_menu addItemWithTitle:[window_menu title] action:nil
+                 keyEquivalent:@""] setSubmenu:window_menu];
 
-  [NSApp setMainMenu:mainMenu];
-  [NSApp setAppleMenu:appMenu];  // This isn't the apple menu, but it doesn't work without this.
-  [NSApp setWindowsMenu:windowMenu];
+  [NSApp setMainMenu:main_menu];
+  [NSApp setAppleMenu:app_menu];  // This isn't the apple menu, but it doesn't work without this.
+  [NSApp setWindowsMenu:window_menu];
 }
 
 #undef main
 
 int main(int argc, char** argv) {
-  RageThreadRegister guiThread("GUI thread");
+  RageThreadRegister gui_thread("GUI thread");
   NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
   SMMain* sm;
 

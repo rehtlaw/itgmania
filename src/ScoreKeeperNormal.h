@@ -24,87 +24,81 @@ class ScoreKeeperNormal : public ScoreKeeper {
   void AddScoreInternal(TapNoteScore score);
   int CalcNextToastyAt(int level);
 
-  int m_iScoreRemainder;
-  int m_iMaxPossiblePoints;
-  int m_iTapNotesHit;  // number of notes judged so far, needed by scoring
+  int score_remainder_;
+  int max_possible_points_;
+  int tap_notes_hit_;  // number of notes judged so far, needed by scoring
 
-  int m_iNumTapsAndHolds;
-  int m_iMaxScoreSoFar;  // for nonstop scoring
-  int m_iPointBonus;     // the difference to award at the end
-  int m_cur_toasty_combo;
-  int m_cur_toasty_level;
-  int m_next_toasty_at;
-  bool m_bIsLastSongInCourse;
-  bool m_bIsBeginner;
+  int num_taps_and_holds_;
+  int max_score_so_far_;  // for nonstop scoring
+  int point_bonus_;       // the difference to award at the end
+  int cur_toasty_combo_;
+  int cur_toasty_level_;
+  int next_toasty_at_;
+  bool is_last_song_in_course_;
+  bool is_beginner_;
 
-  int m_iNumNotesHitThisRow;  // Used by Custom Scoring only
+  ThemeMetric<bool> combo_is_per_row_;
+  ThemeMetric<bool> miss_combo_is_per_row_;
+  ThemeMetric<TapNoteScore> min_score_to_continue_combo_;
+  ThemeMetric<TapNoteScore> min_score_to_maintain_combo_;
+  ThemeMetric<TapNoteScore> max_score_to_increment_miss_combo_;
+  ThemeMetric<bool> mine_hit_increments_miss_combo_;
+  ThemeMetric<bool> avoid_mine_increments_combo_;
+  ThemeMetric<bool> use_internal_scoring_;
 
-  ThemeMetric<bool> m_ComboIsPerRow;
-  ThemeMetric<bool> m_MissComboIsPerRow;
-  ThemeMetric<TapNoteScore> m_MinScoreToContinueCombo;
-  ThemeMetric<TapNoteScore> m_MinScoreToMaintainCombo;
-  ThemeMetric<TapNoteScore> m_MaxScoreToIncrementMissCombo;
-  ThemeMetric<bool> m_MineHitIncrementsMissCombo;
-  ThemeMetric<bool> m_AvoidMineIncrementsCombo;
-  ThemeMetric<bool> m_UseInternalScoring;
+  ThemeMetric<TapNoteScore> toasty_min_tns_;
+  ThemeMetric<LuaReference> toasty_trigger_;
 
-  ThemeMetric<TapNoteScore> m_toasty_min_tns;
-  ThemeMetric<LuaReference> m_toasty_trigger;
-
-  std::vector<Steps*> m_apSteps;
+  std::vector<Steps*> steps_;
 
   virtual void AddTapScore(TapNoteScore tns);
   virtual void AddHoldScore(HoldNoteScore hns);
-  virtual void AddTapRowScore(TapNoteScore tns, const NoteData& nd, int iRow);
+  virtual void AddTapRowScore(TapNoteScore tns, const NoteData& nd, int row);
 
   /* Configuration: */
   /* Score after each tap will be rounded to the nearest m_iRoundTo; 1 to do
    * nothing. */
-  int m_iRoundTo;
-  int m_ComboBonusFactor[NUM_TapNoteScore];
+  int round_to_;
+  int combo_bonus_factor_[NUM_TapNoteScore];
 
  public:
   ScoreKeeperNormal(
-      PlayerState* pPlayerState, PlayerStageStats* pPlayerStageStats);
+      PlayerState* player_state, PlayerStageStats* player_stage_stats);
 
   void Load(
-      const std::vector<Song*>& apSongs, const std::vector<Steps*>& apSteps,
-      const std::vector<AttackArray>& asModifiers);
+      const std::vector<Song*>& songs, const std::vector<Steps*>& steps,
+      const std::vector<AttackArray>& modifiers);
 
   // before a song plays (called multiple times if course)
   void OnNextSong(
-      int iSongInCourseIndex, const Steps* pSteps, const NoteData* pNoteData);
+      int song_in_course_index, const Steps* steps, const NoteData* note_data);
 
   void HandleTapScore(const TapNote& tn);
-  void HandleTapRowScore(const NoteData& nd, int iRow);
+  void HandleTapRowScore(const NoteData& nd, int row);
   void HandleHoldScore(const TapNote& tn);
   void HandleHoldActiveSeconds(float /* fMusicSecondsHeld */) {};
   void HandleHoldCheckpointScore(
-      const NoteData& nd, int iRow, int iNumHoldsHeldThisRow,
-      int iNumHoldsMissedThisRow);
+      const NoteData& nd, int row, int num_holds_held_this_row,
+      int num_holds_missed_this_row);
   void HandleTapScoreNone();
 
   // This must be calculated using only cached radar values so that we can
   // do it quickly.
   static int GetPossibleDancePoints(
-      NoteData* nd, const TimingData* td, float fSongSeconds);
+      NoteData* nd, const TimingData* td, float song_seconds);
   static int GetPossibleDancePoints(
-      NoteData* ndPre, NoteData* ndPost, const TimingData* td,
-      float fSongSeconds);
+      NoteData* pre, NoteData* post, const TimingData* td, float song_seconds);
   static int GetPossibleGradePoints(
-      NoteData* nd, const TimingData* td, float fSongSeconds);
+      NoteData* nd, const TimingData* td, float song_seconds);
   static int GetPossibleGradePoints(
-      NoteData* ndPre, NoteData* ndPost, const TimingData* td,
-      float fSongSeconds);
+      NoteData* pre, NoteData* post, const TimingData* td, float song_seconds);
 
   int TapNoteScoreToDancePoints(TapNoteScore tns) const;
   int HoldNoteScoreToDancePoints(HoldNoteScore hns) const;
-  int TapNoteScoreToGradePoints(TapNoteScore tns) const;
-  int HoldNoteScoreToGradePoints(HoldNoteScore hns) const;
-  static int TapNoteScoreToDancePoints(TapNoteScore tns, bool bBeginner);
-  static int HoldNoteScoreToDancePoints(HoldNoteScore hns, bool bBeginner);
-  static int TapNoteScoreToGradePoints(TapNoteScore tns, bool bBeginner);
-  static int HoldNoteScoreToGradePoints(HoldNoteScore hns, bool bBeginner);
+  static int TapNoteScoreToDancePoints(TapNoteScore tns, bool beginner);
+  static int HoldNoteScoreToDancePoints(HoldNoteScore hns, bool beginner);
+  static int TapNoteScoreToGradePoints(TapNoteScore tns, bool beginner);
+  static int HoldNoteScoreToGradePoints(HoldNoteScore hns, bool beginner);
 
  private:
   /**
@@ -115,13 +109,13 @@ class ScoreKeeperNormal : public ScoreKeeper {
   void HandleTapNoteScoreInternal(
       TapNoteScore tns, TapNoteScore maximum, int row);
   void HandleComboInternal(
-      int iNumHitContinueCombo, int iNumHitMaintainCombo, int iNumBreakCombo,
-      int iRow = -1);
+      int num_hit_continue_combo, int num_hit_maintain_combo,
+      int num_break_combo, int row = -1);
   void HandleRowComboInternal(
-      TapNoteScore tns, int iNumTapsInRow, int iRow = -1);
+      TapNoteScore tns, int num_taps_in_row, int row = -1);
   void GetRowCounts(
-      const NoteData& nd, int iRow, int& iNumHitContinueCombo,
-      int& iNumHitMaintainCombo, int& iNumBreakCombo);
+      const NoteData& nd, int row, int& num_hit_continue_combo,
+      int& num_hit_maintain_combo, int& num_break_combo);
 };
 
 #endif

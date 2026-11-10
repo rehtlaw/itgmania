@@ -32,11 +32,11 @@ enum class PreferenceType {
 struct lua_State;
 class IPreference {
  public:
-  IPreference(const std::string& sName, PreferenceType type);
+  IPreference(const std::string& name, PreferenceType type);
   virtual ~IPreference();
-  void ReadFrom(const XNode* pNode, bool bIsStatic);
-  void WriteTo(XNode* pNode) const;
-  void ReadDefaultFrom(const XNode* pNode);
+  void ReadFrom(const XNode* node, bool is_static);
+  void WriteTo(XNode* node) const;
+  void ReadDefaultFrom(const XNode* node);
 
   virtual void LoadDefault() = 0;
   virtual void SetDefaultFromString(const std::string& s) = 0;
@@ -47,94 +47,94 @@ class IPreference {
   virtual void SetFromStack(lua_State* L);
   virtual void PushValue(lua_State* L) const;
 
-  const std::string& GetName() const { return m_sName; }
+  const std::string& GetName() const { return name_; }
 
-  static IPreference* GetPreferenceByName(const std::string& sName);
+  static IPreference* GetPreferenceByName(const std::string& name);
   static void LoadAllDefaults();
-  static void ReadAllPrefsFromNode(const XNode* pNode, bool bIsStatic);
-  static void SavePrefsToNode(XNode* pNode);
-  static void ReadAllDefaultsFromNode(const XNode* pNode);
+  static void ReadAllPrefsFromNode(const XNode* node, bool is_static);
+  static void SavePrefsToNode(XNode* node);
+  static void ReadAllDefaultsFromNode(const XNode* node);
 
-  std::string GetName() { return m_sName; }
-  bool IsImmutable() { return m_bImmutable; }
+  std::string GetName() { return name_; }
+  bool IsImmutable() { return immutable_; }
 
  private:
-  std::string m_sName;
-  bool m_bDoNotWrite;
-  bool m_bImmutable;
+  std::string name_;
+  bool do_not_write_;
+  bool immutable_;
 };
 
-void BroadcastPreferenceChanged(const std::string& sPreferenceName);
+void BroadcastPreferenceChanged(const std::string& preference_name);
 
 template <class T>
 class Preference : public IPreference {
  public:
   Preference(
-      const std::string& sName, const T& defaultValue,
-      void(pfnValidate)(T& val) = nullptr,
+      const std::string& name, const T& default_value,
+      void(validate)(T& val) = nullptr,
       PreferenceType type = PreferenceType::Mutable)
-      : IPreference(sName, type),
-        m_currentValue(defaultValue),
-        m_defaultValue(defaultValue),
-        m_pfnValidate(pfnValidate) {
+      : IPreference(name, type),
+        current_value_(default_value),
+        default_value_(default_value),
+        validate_(validate) {
     LoadDefault();
   }
 
   std::string ToString() const {
-    return StringConversion::ToString<T>(m_currentValue);
+    return StringConversion::ToString<T>(current_value_);
   }
   void FromString(const std::string& s) {
-    if (!StringConversion::FromString<T>(s, m_currentValue)) {
-      m_currentValue = m_defaultValue;
+    if (!StringConversion::FromString<T>(s, current_value_)) {
+      current_value_ = default_value_;
     }
-    if (m_pfnValidate) {
-      m_pfnValidate(m_currentValue);
+    if (validate_) {
+      validate_(current_value_);
     }
   }
   void SetFromStack(lua_State* L) {
-    LuaHelpers::Pop<T>(L, m_currentValue);
-    if (m_pfnValidate) {
-      m_pfnValidate(m_currentValue);
+    LuaHelpers::Pop<T>(L, current_value_);
+    if (validate_) {
+      validate_(current_value_);
     }
   }
-  void PushValue(lua_State* L) const { LuaHelpers::Push<T>(L, m_currentValue); }
+  void PushValue(lua_State* L) const { LuaHelpers::Push<T>(L, current_value_); }
 
-  void LoadDefault() { m_currentValue = m_defaultValue; }
+  void LoadDefault() { current_value_ = default_value_; }
   void SetDefaultFromString(const std::string& s) {
-    T def = m_defaultValue;
-    if (!StringConversion::FromString<T>(s, m_defaultValue)) {
-      m_defaultValue = def;
+    T def = default_value_;
+    if (!StringConversion::FromString<T>(s, default_value_)) {
+      default_value_ = def;
     }
   }
 
-  const T& Get() const { return m_currentValue; }
+  const T& Get() const { return current_value_; }
 
-  const T& GetDefault() const { return m_defaultValue; }
+  const T& GetDefault() const { return default_value_; }
 
   operator const T&() const { return Get(); }
 
   void Set(const T& other) {
-    m_currentValue = other;
+    current_value_ = other;
     BroadcastPreferenceChanged(GetName());
   }
 
-  static Preference<T>* GetPreferenceByName(const std::string& sName) {
-    IPreference* pPreference = IPreference::GetPreferenceByName(sName);
-    Preference<T>* pRet = dynamic_cast<Preference<T>*>(pPreference);
-    return pRet;
+  static Preference<T>* GetPreferenceByName(const std::string& name) {
+    IPreference* preference = IPreference::GetPreferenceByName(name);
+    Preference<T>* ret = dynamic_cast<Preference<T>*>(preference);
+    return ret;
   }
 
  private:
-  T m_currentValue;
-  T m_defaultValue;
-  void (*m_pfnValidate)(T& val);
+  T current_value_;
+  T default_value_;
+  void (*validate_)(T& val);
 };
 
 /** @brief Utilities for working with Lua. */
 namespace LuaHelpers {
 template <typename T>
-void Push(lua_State* L, const Preference<T>& Object) {
-  LuaHelpers::Push<T>(L, Object.Get());
+void Push(lua_State* L, const Preference<T>& object) {
+  LuaHelpers::Push<T>(L, object.Get());
 }
 }  // namespace LuaHelpers
 
@@ -142,26 +142,26 @@ template <class T>
 class Preference1D {
  public:
   typedef Preference<T> PreferenceT;
-  std::vector<PreferenceT*> m_v;
+  std::vector<PreferenceT*> v_;
 
   Preference1D(
-      void pfn(size_t i, std::string& sNameOut, T& defaultValueOut), size_t N,
+      void pfn(size_t i, std::string& name_out, T& default_value_out), size_t n,
       PreferenceType type = PreferenceType::Mutable) {
-    for (size_t i = 0; i < N; ++i) {
-      std::string sName;
-      T defaultValue;
-      pfn(i, sName, defaultValue);
-      m_v.push_back(new Preference<T>(sName, defaultValue, nullptr, type));
+    for (size_t i = 0; i < n; ++i) {
+      std::string name;
+      T default_value;
+      pfn(i, name, default_value);
+      v_.push_back(new Preference<T>(name, default_value, nullptr, type));
     }
   }
 
   ~Preference1D() {
-    for (size_t i = 0; i < m_v.size(); ++i) {
-      RageUtil::SafeDelete(m_v[i]);
+    for (size_t i = 0; i < v_.size(); ++i) {
+      RageUtil::SafeDelete(v_[i]);
     }
   }
-  const Preference<T>& operator[](size_t i) const { return *m_v[i]; }
-  Preference<T>& operator[](size_t i) { return *m_v[i]; }
+  const Preference<T>& operator[](size_t i) const { return *v_[i]; }
+  Preference<T>& operator[](size_t i) { return *v_[i]; }
 };
 
 #endif

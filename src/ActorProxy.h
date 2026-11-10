@@ -12,17 +12,17 @@ class ActorProxy : public Actor {
   virtual bool EarlyAbortDraw() const;
   virtual void DrawPrimitives();
 
-  void LoadFromNode(const XNode* pNode);
+  void LoadFromNode(const XNode* node);
   virtual ActorProxy* Copy() const;
 
-  Actor* GetTarget() { return m_pActorTarget; }
-  void SetTarget(Actor* pTarget) { m_pActorTarget = pTarget; }
+  Actor* GetTarget() { return actor_target_; }
+  void SetTarget(Actor* target) { actor_target_ = target; }
 
   // Lua
   virtual void PushSelf(lua_State* L);
 
  private:
-  Actor* m_pActorTarget;
+  Actor* actor_target_;
 };
 
 #endif

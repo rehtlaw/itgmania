@@ -31,8 +31,8 @@
 static const std::string TEMP_FILE_NAME = "--temp--";
 
 #define EXPLANATION_TEXT(row) \
-  THEME->GetString(m_sName, "Explanation" + EditMenuRowToString(row))
-#define EDIT_MENU_TYPE THEME->GetMetric(m_sName, "EditMenuType")
+  THEME->GetString(name_, "Explanation" + EditMenuRowToString(row))
+#define EDIT_MENU_TYPE THEME->GetMetric(name_, "EditMenuType")
 
 AutoScreenMessage(SM_RefreshSelector);
 AutoScreenMessage(SM_BackFromEditDescription);
@@ -58,113 +58,114 @@ void ScreenEditMenu::Init() {
 
   ScreenWithMenuElements::Init();
 
-  m_Selector.SetName("EditMenu");
-  m_Selector.Load(EDIT_MENU_TYPE);
-  m_Selector.SetXY(0, 0);
-  this->AddChild(&m_Selector);
+  selector_.SetName("EditMenu");
+  selector_.Load(EDIT_MENU_TYPE);
+  selector_.SetXY(0, 0);
+  this->AddChild(&selector_);
 
-  m_textExplanation.SetName("Explanation");
-  m_textExplanation.LoadFromFont(THEME->GetPathF(m_sName, "explanation"));
-  LOAD_ALL_COMMANDS_AND_SET_XY(m_textExplanation);
+  text_explanation_.SetName("Explanation");
+  text_explanation_.LoadFromFont(THEME->GetPathF(name_, "explanation"));
+  LOAD_ALL_COMMANDS_AND_SET_XY(text_explanation_);
   RefreshExplanationText();
-  this->AddChild(&m_textExplanation);
+  this->AddChild(&text_explanation_);
 
-  m_textNumStepsLoadedFromProfile.SetName("NumStepsLoadedFromProfile");
-  m_textNumStepsLoadedFromProfile.LoadFromFont(
-      THEME->GetPathF(m_sName, "NumStepsLoadedFromProfile"));
-  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(m_textNumStepsLoadedFromProfile);
+  text_num_steps_loaded_from_profile_.SetName("NumStepsLoadedFromProfile");
+  text_num_steps_loaded_from_profile_.LoadFromFont(
+      THEME->GetPathF(name_, "NumStepsLoadedFromProfile"));
+  LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(
+      text_num_steps_loaded_from_profile_);
   RefreshNumStepsLoadedFromProfile();
-  this->AddChild(&m_textNumStepsLoadedFromProfile);
-  if (!m_Selector.SafeToUse()) {
-    m_NoSongsMessage.SetName("NoSongsMessage");
-    m_NoSongsMessage.LoadFromFont(THEME->GetPathF(m_sName, "NoSongsMessage"));
-    LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(m_NoSongsMessage);
-    AddChild(&m_NoSongsMessage);
-    m_Selector.SetVisible(false);
-    m_textExplanation.SetVisible(false);
-    m_textNumStepsLoadedFromProfile.SetVisible(false);
+  this->AddChild(&text_num_steps_loaded_from_profile_);
+  if (!selector_.SafeToUse()) {
+    no_songs_message_.SetName("NoSongsMessage");
+    no_songs_message_.LoadFromFont(THEME->GetPathF(name_, "NoSongsMessage"));
+    LOAD_ALL_COMMANDS_AND_SET_XY_AND_ON_COMMAND(no_songs_message_);
+    AddChild(&no_songs_message_);
+    selector_.SetVisible(false);
+    text_explanation_.SetVisible(false);
+    text_num_steps_loaded_from_profile_.SetVisible(false);
   }
 }
 
-void ScreenEditMenu::HandleScreenMessage(const ScreenMessage SM) {
-  if (SM == SM_RefreshSelector) {
-    m_Selector.RefreshAll();
+void ScreenEditMenu::HandleScreenMessage(const ScreenMessage sm) {
+  if (sm == SM_RefreshSelector) {
+    selector_.RefreshAll();
     RefreshNumStepsLoadedFromProfile();
   } else if (
-      SM == SM_Success &&
-      m_Selector.GetSelectedAction() == EditMenuAction_Delete) {
+      sm == SM_Success &&
+      selector_.GetSelectedAction() == EditMenuAction_Delete) {
     LOG->Trace("Delete successful; deleting steps from memory");
 
-    Song* pSong = GAMESTATE->m_pCurSong;
-    Steps* pStepsToDelete = GAMESTATE->m_pCurSteps[PLAYER_1];
-    FOREACH_PlayerNumber(pn) { GAMESTATE->m_pCurSteps[pn].Set(nullptr); }
-    bool bSaveSong = !pStepsToDelete->WasLoadedFromProfile();
-    pSong->DeleteSteps(pStepsToDelete);
-    SONGMAN->Invalidate(pSong);
+    Song* song = GAMESTATE->cur_song_;
+    Steps* steps_to_delete = GAMESTATE->cur_steps_[PLAYER_1];
+    FOREACH_PlayerNumber(pn) { GAMESTATE->cur_steps_[pn].Set(nullptr); }
+    bool save_song = !steps_to_delete->WasLoadedFromProfile();
+    song->DeleteSteps(steps_to_delete);
+    SONGMAN->Invalidate(song);
 
     /* Only save to the main .SM file if the steps we're deleting
      * were loaded from it. */
-    if (bSaveSong) {
-      pSong->Save();
+    if (save_song) {
+      song->Save();
       SCREENMAN->ZeroNextUpdate();
     }
     SCREENMAN->SendMessageToTopScreen(SM_RefreshSelector);
   } else if (
-      SM == SM_Failure &&
-      m_Selector.GetSelectedAction() == EditMenuAction_Delete) {
+      sm == SM_Failure &&
+      selector_.GetSelectedAction() == EditMenuAction_Delete) {
     LOG->Trace("Delete failed; not deleting steps");
-  } else if (SM == SM_BackFromEditDescription) {
-    if (!ScreenTextEntry::s_bCancelledLast) {
+  } else if (sm == SM_BackFromEditDescription) {
+    if (!ScreenTextEntry::cancelled_last_) {
       SOUND->StopMusic();
       StartTransitioningScreen(SM_GoToNextScreen);
     }
   }
 
-  ScreenWithMenuElements::HandleScreenMessage(SM);
+  ScreenWithMenuElements::HandleScreenMessage(sm);
 }
 
 bool ScreenEditMenu::MenuUp(const InputEventPlus&) {
-  if (m_Selector.CanGoUp()) {
-    m_Selector.Up();
+  if (selector_.CanGoUp()) {
+    selector_.Up();
     RefreshExplanationText();
   }
   return true;
 }
 
 bool ScreenEditMenu::MenuDown(const InputEventPlus&) {
-  if (m_Selector.CanGoDown()) {
-    m_Selector.Down();
+  if (selector_.CanGoDown()) {
+    selector_.Down();
     RefreshExplanationText();
   }
   return true;
 }
 
 bool ScreenEditMenu::MenuLeft(const InputEventPlus&) {
-  if (m_Selector.CanGoLeft()) {
-    m_Selector.Left();
+  if (selector_.CanGoLeft()) {
+    selector_.Left();
   }
   return true;
 }
 
 bool ScreenEditMenu::MenuRight(const InputEventPlus&) {
-  if (m_Selector.CanGoRight()) {
-    m_Selector.Right();
+  if (selector_.CanGoRight()) {
+    selector_.Right();
   }
   return true;
 }
 
-static std::string GetCopyDescription(const Steps* pSourceSteps) {
-  std::string s = pSourceSteps->GetDescription();
+static std::string GetCopyDescription(const Steps* source_steps) {
+  std::string s = source_steps->GetDescription();
   return s;
 }
 
 static void SetCurrentStepsDescription(const std::string& s) {
-  GAMESTATE->m_pCurSteps[0]->SetDescription(s);
+  GAMESTATE->cur_steps_[0]->SetDescription(s);
 }
 
 static void DeleteCurrentSteps() {
-  GAMESTATE->m_pCurSong->DeleteSteps(GAMESTATE->m_pCurSteps[0]);
-  GAMESTATE->m_pCurSteps[0].Set(nullptr);
+  GAMESTATE->cur_song_->DeleteSteps(GAMESTATE->cur_steps_[0]);
+  GAMESTATE->cur_steps_[0].Set(nullptr);
 }
 
 static LocalizedString MISSING_MUSIC_FILE(
@@ -189,53 +190,53 @@ bool ScreenEditMenu::MenuStart(const InputEventPlus&) {
   if (IsTransitioning()) {
     return false;
   }
-  if (!m_Selector.SafeToUse()) {
+  if (!selector_.SafeToUse()) {
     return false;
   }
 
-  if (m_Selector.CanGoDown()) {
-    m_Selector.Down();
+  if (selector_.CanGoDown()) {
+    selector_.Down();
     RefreshExplanationText();
     return true;
   }
 
-  Song* pSong = m_Selector.GetSelectedSong();
-  StepsType st = m_Selector.GetSelectedStepsType();
-  Difficulty dc = m_Selector.GetSelectedDifficulty();
-  Steps* pSteps = m_Selector.GetSelectedSteps();
+  Song* song = selector_.GetSelectedSong();
+  StepsType st = selector_.GetSelectedStepsType();
+  Difficulty dc = selector_.GetSelectedDifficulty();
+  Steps* steps = selector_.GetSelectedSteps();
   //	StepsType soureNT	= m_Selector.GetSelectedSourceStepsType();
   //	Difficulty sourceDiff	= m_Selector.GetSelectedSourceDifficulty();
-  Steps* pSourceSteps = m_Selector.GetSelectedSourceSteps();
-  EditMenuAction action = m_Selector.GetSelectedAction();
+  Steps* source_steps = selector_.GetSelectedSourceSteps();
+  EditMenuAction action = selector_.GetSelectedAction();
   if (st == StepsType_Invalid) {
     ScreenPrompt::Prompt(SM_None, INVALID_SELECTION);
     return true;
   }
 
-  GAMESTATE->m_pCurSong.Set(pSong);
-  GAMESTATE->m_pCurCourse.Set(nullptr);
+  GAMESTATE->cur_song_.Set(song);
+  GAMESTATE->cur_course_.Set(nullptr);
   GAMESTATE->SetCurrentStyle(
       GAMEMAN->GetEditorStyleForStepsType(st), PLAYER_INVALID);
-  GAMESTATE->m_pCurSteps[PLAYER_1].Set(pSteps);
+  GAMESTATE->cur_steps_[PLAYER_1].Set(steps);
 
   // handle error cases
-  if (!pSong->HasMusic()) {
+  if (!song->HasMusic()) {
     ScreenPrompt::Prompt(SM_None, MISSING_MUSIC_FILE);
     return true;
   }
 
-  switch (m_Selector.EDIT_MODE) {
+  switch (selector_.EDIT_MODE) {
     case EditMode_Full: {
-      std::string sDir = pSong->GetSongDir();
-      std::string sTempFile = sDir + TEMP_FILE_NAME;
+      std::string dir = song->GetSongDir();
+      std::string temp_file = dir + TEMP_FILE_NAME;
       RageFile file;
-      if (!file.Open(sTempFile, RageFile::WRITE)) {
+      if (!file.Open(temp_file, RageFile::WRITE)) {
         ScreenPrompt::Prompt(SM_None, SONG_DIR_READ_ONLY);
         return true;
       }
 
       file.Close();
-      FILEMAN->Remove(sTempFile);
+      FILEMAN->Remove(temp_file);
       break;
     }
     default:
@@ -244,8 +245,8 @@ bool ScreenEditMenu::MenuStart(const InputEventPlus&) {
 
   switch (action) {
     case EditMenuAction_Delete: {
-      ASSERT(pSteps != nullptr);
-      if (pSteps->IsAutogen()) {
+      ASSERT(steps != nullptr);
+      if (steps->IsAutogen()) {
         SCREENMAN->PlayInvalidSound();
         SCREENMAN->SystemMessage(DELETED_AUTOGEN_STEPS.GetValue());
         return true;
@@ -261,7 +262,7 @@ bool ScreenEditMenu::MenuStart(const InputEventPlus&) {
     case EditMenuAction_Practice:
       break;
     case EditMenuAction_Delete:
-      ASSERT(pSteps != nullptr);
+      ASSERT(steps != nullptr);
       ScreenPrompt::Prompt(
           SM_None,
           STEPS_WILL_BE_LOST.GetValue() + "\n\n" +
@@ -269,52 +270,51 @@ bool ScreenEditMenu::MenuStart(const InputEventPlus&) {
           PROMPT_YES_NO, ANSWER_NO);
       break;
     case EditMenuAction_LoadAutosave:
-      if (pSong) {
-        FOREACH_PlayerNumber(pn) { GAMESTATE->m_pCurSteps[pn].Set(nullptr); }
-        pSong->LoadAutosaveFile();
-        SONGMAN->Invalidate(pSong);
+      if (song) {
+        FOREACH_PlayerNumber(pn) { GAMESTATE->cur_steps_[pn].Set(nullptr); }
+        song->LoadAutosaveFile();
+        SONGMAN->Invalidate(song);
         SCREENMAN->SendMessageToTopScreen(SM_RefreshSelector);
       }
       break;
     case EditMenuAction_Create:
-      ASSERT(!pSteps);
+      ASSERT(!steps);
       {
-        pSteps = pSong->CreateSteps();
+        steps = song->CreateSteps();
 
-        EditMode mode = m_Selector.EDIT_MODE;
+        EditMode mode = selector_.EDIT_MODE;
         switch (mode) {
           default:
             FAIL_M(ssprintf("Invalid EditMode: %i", mode));
           case EditMode_Full:
             break;
           case EditMode_Home:
-            pSteps->SetLoadedFromProfile(ProfileSlot_Machine);
+            steps->SetLoadedFromProfile(ProfileSlot_Machine);
             break;
           case EditMode_Practice:
             FAIL_M("Cannot create steps in EditMode_Practice");
         }
 
-        std::string sEditName;
-        if (pSourceSteps) {
-          pSteps->CopyFrom(pSourceSteps, st, pSong->m_fMusicLengthSeconds);
-          sEditName = GetCopyDescription(pSourceSteps);
+        std::string edit_name;
+        if (source_steps) {
+          steps->CopyFrom(source_steps, st, song->music_length_seconds_);
+          edit_name = GetCopyDescription(source_steps);
         } else {
-          pSteps->CreateBlank(st);
-          pSteps->SetMeter(1);
-          sEditName = "";
+          steps->CreateBlank(st);
+          steps->SetMeter(1);
+          edit_name = "";
         }
 
-        pSteps->SetDifficulty(
-            dc);  // override difficulty with the user's choice
-        SongUtil::MakeUniqueEditDescription(pSong, st, sEditName);
-        pSteps->SetDescription(sEditName);
-        pSong->AddSteps(pSteps);
+        steps->SetDifficulty(dc);  // override difficulty with the user's choice
+        SongUtil::MakeUniqueEditDescription(song, st, edit_name);
+        steps->SetDescription(edit_name);
+        song->AddSteps(steps);
 
         SCREENMAN->PlayStartSound();
 
-        GAMESTATE->m_pCurSong.Set(pSong);
-        GAMESTATE->m_pCurSteps[PLAYER_1].Set(pSteps);
-        GAMESTATE->m_pCurCourse.Set(nullptr);
+        GAMESTATE->cur_song_.Set(song);
+        GAMESTATE->cur_steps_[PLAYER_1].Set(steps);
+        GAMESTATE->cur_course_.Set(nullptr);
       }
       break;
     default:
@@ -327,13 +327,13 @@ bool ScreenEditMenu::MenuStart(const InputEventPlus&) {
     case EditMenuAction_Create:
     case EditMenuAction_Practice: {
       // Prepare for ScreenEdit
-      ASSERT(pSteps != nullptr);
-      bool bPromptToNameSteps =
+      ASSERT(steps != nullptr);
+      bool prompt_to_name_steps =
           (action == EditMenuAction_Create && dc == Difficulty_Edit);
-      if (bPromptToNameSteps) {
+      if (prompt_to_name_steps) {
         ScreenTextEntry::TextEntry(
             SM_BackFromEditDescription, ENTER_EDIT_DESCRIPTION,
-            GAMESTATE->m_pCurSteps[0]->GetDescription(),
+            GAMESTATE->cur_steps_[0]->GetDescription(),
             MAX_STEPS_DESCRIPTION_LENGTH,
             SongUtil::ValidateCurrentStepsDescription,
             SetCurrentStepsDescription, DeleteCurrentSteps);
@@ -358,15 +358,15 @@ bool ScreenEditMenu::MenuBack(const InputEventPlus& input) {
 }
 
 void ScreenEditMenu::RefreshExplanationText() {
-  m_textExplanation.SetText(EXPLANATION_TEXT(m_Selector.GetSelectedRow()));
-  m_textExplanation.StopTweening();
-  ON_COMMAND(m_textExplanation);
+  text_explanation_.SetText(EXPLANATION_TEXT(selector_.GetSelectedRow()));
+  text_explanation_.StopTweening();
+  ON_COMMAND(text_explanation_);
 }
 
 void ScreenEditMenu::RefreshNumStepsLoadedFromProfile() {
   std::string s =
       ssprintf("edits used: %d", SONGMAN->GetNumStepsLoadedFromProfile());
-  m_textNumStepsLoadedFromProfile.SetText(s);
+  text_num_steps_loaded_from_profile_.SetText(s);
 }
 
 /*

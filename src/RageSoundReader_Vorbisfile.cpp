@@ -1,5 +1,14 @@
 #include "RageSoundReader_Vorbisfile.h"
 
+#include <vorbis/vorbisfile.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdarg>
+#include <cstddef>
+#include <cstring>
+#include <string>
+
 #include "RageException.h"
 #include "RageFileBasic.h"
 #include "RageLog.h"
@@ -10,20 +19,6 @@
 #include "global.h"
 #include "ogg/os_types.h"
 #include "vorbis/codec.h"
-
-#if defined(INTEGER_VORBIS)
-#include <tremor/ivorbisfile.h>
-
-#include <algorithm>
-#include <string>
-#else
-#include <vorbis/vorbisfile.h>
-#endif
-
-#include <cerrno>
-#include <cstdarg>
-#include <cstddef>
-#include <cstring>
 
 static size_t OggRageFile_read_func(
     void* ptr, size_t size, size_t nmemb, void* datasource) {
@@ -106,10 +101,10 @@ static std::string ov_ssprintf(int err, const char* fmt, ...) {
 }
 
 RageSoundReader_FileReader::OpenResult RageSoundReader_Vorbisfile::Open(
-    RageFileBasic* pFile) {
-  m_pFile = pFile;
-  vf = new OggVorbis_File;
-  memset(vf, 0, sizeof(*vf));
+    RageFileBasic* file) {
+  file_ = file;
+  vf_ = new OggVorbis_File;
+  memset(vf_, 0, sizeof(*vf_));
 
   ov_callbacks callbacks;
   callbacks.read_func = OggRageFile_read_func;
@@ -117,11 +112,11 @@ RageSoundReader_FileReader::OpenResult RageSoundReader_Vorbisfile::Open(
   callbacks.close_func = OggRageFile_close_func;
   callbacks.tell_func = OggRageFile_tell_func;
 
-  int ret = ov_open_callbacks(pFile, vf, nullptr, 0, callbacks);
+  int ret = ov_open_callbacks(file, vf_, nullptr, 0, callbacks);
   if (ret < 0) {
     SetError(ov_ssprintf(ret, "ov_open failed"));
-    delete vf;
-    vf = nullptr;
+    delete vf_;
+    vf_ = nullptr;
     switch (ret) {
       case OV_ENOTVORBIS:
         return OPEN_UNKNOWN_FILE_FORMAT;
@@ -130,21 +125,17 @@ RageSoundReader_FileReader::OpenResult RageSoundReader_Vorbisfile::Open(
     }
   }
 
-  eof = false;
-  read_offset = (int)ov_pcm_tell(vf);
+  eof_ = false;
+  read_offset_ = (int)ov_pcm_tell(vf_);
 
-  vorbis_info* vi = ov_info(vf, -1);
-  channels = vi->channels;
+  vorbis_info* vi = ov_info(vf_, -1);
+  channels_ = vi->channels;
 
   return OPEN_OK;
 }
 
 int RageSoundReader_Vorbisfile::GetLength() const {
-#if defined(INTEGER_VORBIS)
-  int len = ov_time_total(vf, -1);
-#else
-  int len = int(ov_time_total(vf, -1) * 1000);
-#endif
+  int len = int(ov_time_total(vf_, -1) * 1000);
   if (len == OV_EINVAL) {
     RageException::Throw(
         "RageSoundReader_Vorbisfile::GetLength: ov_time_total returned "
@@ -154,79 +145,74 @@ int RageSoundReader_Vorbisfile::GetLength() const {
   return len;
 }
 
-int RageSoundReader_Vorbisfile::SetPosition(int iFrame) {
-  eof = false;
+int RageSoundReader_Vorbisfile::SetPosition(int frame) {
+  eof_ = false;
 
-  const ogg_int64_t sample = ogg_int64_t(iFrame);
+  const ogg_int64_t sample = ogg_int64_t(frame);
 
-  int ret = ov_pcm_seek(vf, sample);
+  int ret = ov_pcm_seek(vf_, sample);
   if (ret < 0) {
     /* Returns OV_EINVAL on EOF. */
     if (ret == OV_EINVAL || ret == OV_EOF) {
-      eof = true;
+      eof_ = true;
       return 0;
     }
     SetError(ov_ssprintf(ret, "ogg: SetPosition failed"));
     return -1;
   }
-  read_offset = (int)ov_pcm_tell(vf);
+  read_offset_ = (int)ov_pcm_tell(vf_);
 
   return 1;
 }
 
-int RageSoundReader_Vorbisfile::Read(float* buf, int iFrames) {
+int RageSoundReader_Vorbisfile::Read(float* buf, int frames) {
   int frames_read = 0;
 
-  while (iFrames && !eof) {
-    const int bytes_per_frame = sizeof(float) * channels;
+  while (frames && !eof_) {
+    const int bytes_per_frame = sizeof(float) * channels_;
 
-    int iFramesRead = 0;
+    int i_frames_read = 0;
 
     {
-      int curofs = (int)ov_pcm_tell(vf);
-      if (curofs < read_offset) {
+      int curofs = (int)ov_pcm_tell(vf_);
+      if (curofs < read_offset_) {
         /* The timestamps moved backwards.  Ignore it.  This file probably
          * won't sync correctly. */
         LOG->Trace(
             "p ahead %p %i < %i, we're ahead by %i", static_cast<void*>(this),
-            curofs, read_offset, read_offset - curofs);
-        read_offset = curofs;
-      } else if (curofs > read_offset) {
+            curofs, read_offset_, read_offset_ - curofs);
+        read_offset_ = curofs;
+      } else if (curofs > read_offset_) {
         /* Our offset doesn't match.  We have a hole in the data, or corruption.
          * If we're reading with accurate syncing, insert silence to line it up.
          * That way, corruptions in the file won't casue desyncs. */
 
         /* In bytes: */
-        int iSilentFrames = curofs - read_offset;
-        iSilentFrames = std::min(iSilentFrames, (int)iFrames);
-        int silence = iSilentFrames * bytes_per_frame;
+        int silent_frames = curofs - read_offset_;
+        silent_frames = std::min(silent_frames, (int)frames);
+        int silence = silent_frames * bytes_per_frame;
         CHECKPOINT_M(ssprintf(
-            "p %i,%i: %i frames of silence needed", curofs, read_offset,
+            "p %i,%i: %i frames of silence needed", curofs, read_offset_,
             silence));
 
         memset(buf, 0, silence);
-        iFramesRead = iSilentFrames;
+        i_frames_read = silent_frames;
       }
     }
 
-    if (iFramesRead == 0) {
+    if (i_frames_read == 0) {
       int bstream;
-#if defined(INTEGER_VORBIS)
-      int ret = ov_read(
-          vf, (char*)buf, iFrames * channels * sizeof(int16_t), &bstream);
-#else  // float vorbis decoder
       float** pcm;
-      int ret = ov_read_float(vf, &pcm, iFrames, &bstream);
-#endif
+      int ret = ov_read_float(vf_, &pcm, frames, &bstream);
 
       {
-        vorbis_info* vi = ov_info(vf, -1);
+        vorbis_info* vi = ov_info(vf_, -1);
         ASSERT(vi != nullptr);
 
-        if ((unsigned)vi->channels != channels) {
+        if ((unsigned)vi->channels != channels_) {
           RageException::Throw(
               "File \"%s\" changes channel count from %i to %i; not supported.",
-              filename.c_str(), channels, (int)vi->channels);
+              filename_.c_str(), channels_, (int)vi->channels);
         }
       }
 
@@ -239,45 +225,31 @@ int RageSoundReader_Vorbisfile::Read(float* buf, int iFrames) {
       }
 
       if (ret == 0) {
-        eof = true;
+        eof_ = true;
         continue;
       }
 
-#if defined(INTEGER_VORBIS)
       if (ret > 0) {
-        int iSamplesRead = ret / sizeof(int16_t);
-        iFramesRead = iSamplesRead / channels;
+        i_frames_read = ret;
 
-        /* Convert in reverse, so we can do it in-place. */
-        const int16_t* pIn = (int16_t*)buf;
-        float* pOut = (float*)buf;
-        for (int i = iSamplesRead - 1; i >= 0; --i) {
-          pOut[i] = pIn[i] / 32768.0f;
-        }
-      }
-#else
-      if (ret > 0) {
-        iFramesRead = ret;
-
-        int iNumChannels = channels;
-        for (int iChannel = 0; iChannel < iNumChannels; ++iChannel) {
-          const float* pChannelIn = pcm[iChannel];
-          float* pChannelOut = &buf[iChannel];
-          for (int i = 0; i < iFramesRead; ++i) {
-            *pChannelOut = *pChannelIn;
-            ++pChannelIn;
-            pChannelOut += iNumChannels;
+        int num_channels = channels_;
+        for (int channel = 0; channel < num_channels; ++channel) {
+          const float* channel_in = pcm[channel];
+          float* channel_out = &buf[channel];
+          for (int i = 0; i < i_frames_read; ++i) {
+            *channel_out = *channel_in;
+            ++channel_in;
+            channel_out += num_channels;
           }
         }
       }
-#endif
     }
 
-    read_offset += iFramesRead;
+    read_offset_ += i_frames_read;
 
-    buf += iFramesRead * channels;
-    frames_read += iFramesRead;
-    iFrames -= iFramesRead;
+    buf += i_frames_read * channels_;
+    frames_read += i_frames_read;
+    frames -= i_frames_read;
   }
 
   if (!frames_read) {
@@ -288,38 +260,38 @@ int RageSoundReader_Vorbisfile::Read(float* buf, int iFrames) {
 }
 
 int RageSoundReader_Vorbisfile::GetSampleRate() const {
-  ASSERT(vf != nullptr);
+  ASSERT(vf_ != nullptr);
 
-  vorbis_info* vi = ov_info(vf, -1);
+  vorbis_info* vi = ov_info(vf_, -1);
   ASSERT(vi != nullptr);
 
   return vi->rate;
 }
 
 int RageSoundReader_Vorbisfile::GetNextSourceFrame() const {
-  ASSERT(vf != nullptr);
+  ASSERT(vf_ != nullptr);
 
-  int iFrame = (int)ov_pcm_tell(vf);
-  return iFrame;
+  int frame = (int)ov_pcm_tell(vf_);
+  return frame;
 }
 
-RageSoundReader_Vorbisfile::RageSoundReader_Vorbisfile() { vf = nullptr; }
+RageSoundReader_Vorbisfile::RageSoundReader_Vorbisfile() { vf_ = nullptr; }
 
 RageSoundReader_Vorbisfile::~RageSoundReader_Vorbisfile() {
-  if (vf) {
-    ov_clear(vf);
+  if (vf_) {
+    ov_clear(vf_);
   }
-  delete vf;
+  delete vf_;
 }
 
 RageSoundReader_Vorbisfile* RageSoundReader_Vorbisfile::Copy() const {
-  RageFileBasic* pFile = m_pFile->Copy();
-  pFile->Seek(0);
+  RageFileBasic* file = file_->Copy();
+  file->Seek(0);
   RageSoundReader_Vorbisfile* ret = new RageSoundReader_Vorbisfile;
 
   /* If we were able to open the sound in the first place, we expect to
    * be able to reopen it. */
-  if (ret->Open(pFile) != OPEN_OK) {
+  if (ret->Open(file) != OPEN_OK) {
     FAIL_M(ssprintf("Copying sound failed: %s", ret->GetError().c_str()));
   }
 

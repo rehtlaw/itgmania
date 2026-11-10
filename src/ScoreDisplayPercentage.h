@@ -10,12 +10,12 @@ class ScoreDisplayPercentage : public ScoreDisplay {
  public:
   ScoreDisplayPercentage();
   void Init(
-      const PlayerState* pPlayerState,
-      const PlayerStageStats* pPlayerStageStats);
+      const PlayerState* player_state,
+      const PlayerStageStats* player_stage_stats);
 
  private:
-  AutoActor m_sprFrame;
-  PercentageDisplay m_Percent;
+  AutoActor spr_frame_;
+  PercentageDisplay percent_;
 };
 
 #endif
